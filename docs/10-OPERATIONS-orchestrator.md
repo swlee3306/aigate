@@ -1886,8 +1886,10 @@ sudo ls -a /var/lib/orch-broker | grep -c rollback-tmp || true            # 0
 - **저장소의 웹 주소(GitLab `web_url`, GitHub `html_url`)가 등록한 `base_url`에서 나오는 주소와 다르면, 아무것도 만들지 않고 `bad_url`이다.**
 - orchd는 `bad_url`을 이제 **재시도할 수 있는** 실패로 다룬다(35번 4장 표).
 - 제공자 없는 행(legacy `toy`·`sample-app`)은 예전 경로 그대로다. 실서버 `broker.json`에는 `gitlab` 절이 없으므로 그 행들은 계속 `repo_not_mapped` → `mr_state=skipped`다.
+- **정책 관문(사용자 결정).** orchd는 정책 허용 목록에 **`draft_pr`가 있을 때만** broker에 MR/PR을 요청한다. 정책 파일이 없을 때는 `--publish-allow` 목록을 본다. 없으면 broker를 부르지 않고 `mr_state=skipped`, `mr_code=policy`로 남긴다. **실서버 허용 목록은 `[push_branch]`이므로, 갱신 직후에는 MR/PR 생성이 꺼져 있다.** 켜는 길은 운영자가 `policy.yml`의 허용 목록에 `draft_pr`를 더하는 것뿐이다(3-2).
+- **본문 규칙(사용자 결정).** MR/PR의 제목은 `Draft: orch task <n>`이다. 설명에는 작업 번호·브랜치·head·판정과 "orch never merges" 문장만 들어간다. **작업 요청 문장(제목 힌트·요약)과 요청자는 서버 밖으로 나가지 않는다.** orchd는 그 값을 여전히 broker에 보내고 broker가 비밀 검사만 한 뒤 버린다(선 위의 계약은 그대로). 옛 GitLab 경로도 같다.
 
-**바뀌지 않는 것:** 등록부(v5), orchd DB 스키마(v8), 서명 필드·변경 해시, 유닛·플래그·`broker.json`·방화벽·정책, 오류 코드 목록, `create_mr`의 요청·응답 모양, 원장 모양.
+**바뀌지 않는 것:** 등록부(v5), orchd DB 스키마(v8; skipped가 `mr_code=policy`를 가질 수 있게 된 것은 저장 규칙만의 변화이고 열은 그대로), 서명 필드·변경 해시, 유닛·플래그·`broker.json`·방화벽, 정책 파일의 형식(`draft_pr`는 원래 알려진 종류), 오류 코드 목록, `create_mr`의 요청·응답 모양, 원장 모양.
 
 > **⚠ 먼저 읽을 것.**
 > 1. **갱신 순서: orchd 정지 → 백업 → broker → orchd.** 등록부·DB가 바뀌지 않으므로 **롤백은 옛 바이너리 복원뿐이다**(단계 4).
@@ -1895,8 +1897,8 @@ sudo ls -a /var/lib/orch-broker | grep -c rollback-tmp || true            # 0
 > 3. **이 컷오버에서는 제공자 주소·토큰·등록부를 바꾸지 않는다.** 웹 주소가 다를 때의 `bad_url`은 서버에서 일부러 만들지 않는다(설명만, 3-6).
 > 4. 시험은 **새로 만든 공개 GitHub 시험 저장소로만** 한다(무료 계정의 비공개 저장소는 Draft PR이 422로 거절될 수 있다: 35번 7장 6).
 > 5. 이 도구는 PR/MR을 **만들기만** 한다. 시험 PR을 닫고 브랜치를 지우는 일은 사람이 GitHub 화면에서 한다(단계 3 정리).
-> 6. **PR/MR 본문은 공개된다(사용자 결정 대기).** 제목에는 작업 요청의 첫 줄(120자까지)이 들어간다. 설명에는 다음이 들어간다: 작업 요청 전체를 한 줄로 만든 요약(400자까지), 요청자(`actor`, 예: `session:alice`), 브랜치, head 커밋, 판정. **공개 저장소에서는 누구나 이것을 본다.** 이 내용을 그대로 둘지 줄일지는 사용자 결정을 기다리는 중이다(이 런북은 고르지 않는다). 시험 작업(3-2)의 요청 문장에는 공개해도 되는 말만 쓴다.
-> 7. **Draft MR/PR 생성은 자율 정책과 정책 허용 목록이 다스리지 않는다.** orchd의 MR 훅은 `publishing → done`이 될 때마다 돈다. 정책의 `draft_pr` 항목은 옛 게시기(`publish.go`의 GitLab 직접 경로)의 것이고 이 훅과는 무관하다. 그래서 정책이 `registered=L1`이고 허용 목록이 `[push_branch]`이면, push는 승인 없이 되고 **모든 제공자 연결 프로젝트에서 Draft MR/PR이 자동으로 만들어진다**. **지금 코드에는 MR 생성만 끄는 스위치가 없다.** orchd에서 `--broker-socket`을 빼면 MR은 모두 skipped가 되지만, 등록부·제공자·토큰 같은 broker의 다른 기능도 함께 꺼진다. 이 점도 사용자 결정 대기와 함께 둔다.
+> 6. **PR/MR 본문에는 작업 요청 문장도 요청자도 없다(사용자 결정).** 제목은 `Draft: orch task <n>`, 설명은 작업 번호·브랜치·head·판정과 고정 문장뿐이다. 공개 저장소에서 보이는 것은 이것뿐이다.
+> 7. **갱신 직후 MR/PR 생성은 꺼져 있다(사용자 결정).** orchd는 정책 허용 목록에 `draft_pr`가 있을 때만 broker에 요청한다. 실서버 허용 목록은 `[push_branch]`다. 그래서 갱신 뒤 끝난 작업은 모두 `mr_state=skipped`, `mr_code=policy`이고 broker 호출은 없다. **켜는 스위치는 정책 허용 목록이다.** 시험(3-2)에서만 켜고, 정리에서 다시 끈다(계속 켤지는 사용자 결정). **정책 파일은 orchd가 시작할 때와 각 작업이 시작할 때(준비 단계) 다시 읽는다.** 신호로 다시 읽는 길은 없으므로, 고친 뒤 **orchd를 재시작**하는 것이 확실한 방법이다. 정책 해시가 바뀌면 그때 진행 중인 작업은 게시에서 사람 승인으로 넘어가므로(3장), 작업이 없을 때 고친다.
 
 ### 19.0 시작 전에 모두 참이어야 하는 것
 - **출발점: W3h 컷오버가 끝난 상태(18장, 33번 9장).** broker·orchd가 W3h(main `ac2c1ec`), 등록부 `"version":5`, 제공자 `example-group-gitlab`·`swlee3306-github`, 프로젝트 `toy`·`sample-app`(legacy).
@@ -1913,6 +1915,7 @@ sudo ls -a /var/lib/orch-broker | grep -c rollback-tmp || true            # 0
   - **(h) 토큰의 PR 쓰기 권한 [사용자].** GitHub 화면의 토큰 설정(Settings > Developer settings)에서 `swlee3306-github` 토큰에 **Pull requests: Read and write**(fine-grained) 또는 `repo` 범위(classic)가 있는지 본다. API로는 fine-grained 권한이 보이지 않는다. 없으면 PR 생성이 403 → `upstream_error`다. GitLab은 (f)의 `access_level`로 본다.
   - **(i) 같은 브랜치의 열린 MR/PR.** 기존 프로젝트로 시험하는 경우에만 본다(새 저장소는 없다). 아래 "19.0 (i) 명령"으로 `orch/`로 시작하는 열린 MR/PR을 본다. 특히 **다른 대상 브랜치로 열린 같은 `orch/<n>`**이 있으면, GitLab은 409 → 재조회가 비어 `upstream_error`가 반복된다(35번 7장 1). 있으면 사람이 닫는다.
   - **(j) 등록 행.** 아래 "19.0 (j) 명령" → 시험 프로젝트 행에 `provider`, `remote.path`, `remote.id`가 있고 `remote_deleted_at`이 없다. 하나라도 없으면 제공자 경로를 타지 않는다(`repo_not_mapped` → skipped).
+  - **(k) 정책 허용 목록(MR/PR 생성 스위치).** `sudo grep -n allowlist /home/orch/orchd/policy.yml`, `sudo stat -c '%U:%G %a %n' /home/orch/orchd/policy.yml`(소유자·모드 기록). 예상: **`allowlist: [push_branch]`**(= 갱신 뒤 MR/PR 생성 꺼짐). `draft_pr`가 이미 있으면 갱신 직후부터 모든 제공자 연결 프로젝트에서 Draft MR/PR이 자동으로 만들어진다: 멈추고 사용자에게 묻는다.
 
 **19.0 (f) 명령**(GitLab, `<GLREF>`·`<GLBASE>`·`<GLPATH>` 바꿔 넣기; 출력은 네 필드뿐, 마지막은 프로젝트·그룹 권한 중 큰 값):
 ```
@@ -1993,13 +1996,24 @@ sudo sha256sum /usr/local/lib/aigate/orchd /tmp/w3d1/orchd
 | # | 할 일 | 예상(코드·시험 기준) | 다르면 |
 |---|---|---|---|
 | 3-1 | **[사용자] 새 공개 GitHub 시험 저장소 A.** (a) "새 프로젝트 만들기"로 A를 만든다(18장 3-2 (a)와 같다: GitHub `swlee3306-github`, **공개**, 템플릿 `basic`, 게시 권한 **쓰기**, 이름은 사용자 결정, 예: `w3d1-smoke-a`). (b) **[컨트롤러]** 19.0 (g)·(j) 명령으로 본다 | 등록 행에 `provider`·`remote.path`·`remote.id`가 있다. GitHub `id`가 같고, `html_url`이 `https://github.com/<owner>/<A>`, `private false`, `push true`다 | 웹 주소나 id가 다르면 **작업을 내지 않고 보고**한다(그대로 하면 생성 전 `bad_url`) |
-| 3-2 | **[사용자] 작은 작업 하나.** 아래 "3-2 명령". 종류 `registered`가 정책에 있고, `push_branch`가 사람 승인 없이 허용되는 등급일 때만 한다(15장 3-9와 같은 조건; 아니면 승인 항목이 생기니 `orch approve`로 승인) | `orch show <n>`이 `queued → … → publishing → done`. 게시가 해석기가 만든 원격(`ssh://git@github.com/<owner>/<A>…`)과 A의 키로 `orch/<n>`을 올린다. broker 로그에 `op=create_mr ok` | 게시 실패면 15장 3-9의 "다르면". create_mr 실패는 3-4 |
-| 3-3 | **[컨트롤러] 결과 확인.** 아래 "3-3 명령" | 작업 JSON에 `mr_state: created`, `mr_iid: <PR 번호>`, `mr_url: https://github.com/<owner>/<A>/pull/<번호>`, `branch: orch/<n>`, `mr_code` 없음. `git ls-remote`에 `refs/heads/orch/<n>`. **[사용자]** GitHub 화면: PR이 **Draft**, base가 기본 브랜치(`main`), head가 `orch/<n>`, 제목 `Draft: orch task <n>: …`, 설명 끝이 "orch never merges this merge request." 웹 작업 화면에 PR 주소가 보인다(문구는 아직 "MR"일 수 있다: ⚠ 2) | `mr_state: failed`면 `mr_code`를 보고 3-4 |
+| 3-2 | **[사용자] MR/PR 생성을 켜고 작은 작업 하나.** (a) 아래 "3-2 (a) 정책 켜기"로 `policy.yml`을 백업하고 허용 목록에 `draft_pr`를 더한 뒤 **orchd를 재시작**한다(작업이 없을 때). (b) 아래 "3-2 명령". 종류 `registered`가 정책에 있고, `push_branch`가 사람 승인 없이 허용되는 등급일 때만 한다(15장 3-9와 같은 조건; 아니면 승인 항목이 생기니 `orch approve`로 승인) | `orch show <n>`이 `queued → … → publishing → done`. 게시가 해석기가 만든 원격(`ssh://git@github.com/<owner>/<A>…`)과 A의 키로 `orch/<n>`을 올린다. broker 로그에 `op=create_mr ok` | 게시 실패면 15장 3-9의 "다르면". create_mr 실패는 3-4 |
+| 3-3 | **[컨트롤러] 결과 확인.** 아래 "3-3 명령" | 작업 JSON에 `mr_state: created`, `mr_iid: <PR 번호>`, `mr_url: https://github.com/<owner>/<A>/pull/<번호>`, `branch: orch/<n>`, `mr_code` 없음. `git ls-remote`에 `refs/heads/orch/<n>`. **[사용자]** GitHub 화면: PR이 **Draft**, base가 기본 브랜치(`main`), head가 `orch/<n>`, 제목이 정확히 `Draft: orch task <n>`이고, 설명에 브랜치·head·판정과 "orch never merges this merge request."만 있다(**작업 요청 문장·요청자가 없다**). 웹 작업 화면에 PR 주소가 보인다(문구는 아직 "MR"일 수 있다: ⚠ 2) | `mr_state: failed`면 `mr_code`를 보고 3-4 |
 | 3-4 | **[컨트롤러] 실패했으면 원인 보기(값 없음).** `sudo journalctl -u orch-broker --since '30 min ago' --no-pager \| grep create_mr` | `upstream_error`: 토큰 권한(19.0 (h)), 방화벽(19.0 (e)), 브랜치 없음(3-3의 `ls-remote`가 비면 게시가 다른 곳으로 감: 19.0 (c)), 비공개 무료 저장소의 422(⚠ 4). `bad_url`: 웹 주소 불일치(19.0 (g)). `repo_not_mapped`(→ skipped): 등록 행에 원격이 없음(19.0 (j)) | 원인이 위에 없으면 멈추고 보고 |
 | 3-5 | **[사용자] 재시도(실패했고 원인을 고쳤을 때만).** **먼저 반드시 19.0 (i) 명령으로 같은 `orch/<n>`의 열린 MR/PR이 있는지 본다**(`bad_url`이 생성 뒤 검사에서 났다면 MR/PR이 이미 있을 수 있다: 복구 (b)). 그다음 웹 작업 화면의 병합 요청 재시도 단추, 또는 단추가 없으면(bad_url, ⚠ 2) 아래 "3-5 명령" | 200이고 작업이 `mr_state: created`. 이미 있으면 같은 PR(`created:false`)이 돌아와 중복이 없다 | 502 `upstream_error`면 `reason`의 코드를 보고 3-4 |
 | 3-6 | **[설명만, 서버에서 하지 않음] 웹 주소 불일치.** 제공자 `base_url`과 제공자의 실제 웹 주소가 다르면 create_mr은 (생성 전 검사에서) 아무것도 만들지 않고 `bad_url`, 작업은 `mr_state: failed`, `mr_code: bad_url`(재시도 가능). 고치는 길: 사용자가 제공자 주소를 올바르게 고친 뒤(서명된 `set_provider`) 3-5 | — | 이 컷오버에서는 제공자 주소를 바꾸지 않는다 |
-| 3-7 | **[선택] 제공자 없는 프로젝트(skipped).** `toy`에 작은 작업을 이미 낸다면(평소 운영), 그 작업은 `mr_state: skipped`(실서버에 `gitlab` 절 없음) | skipped, `mr_code` 없음 | failed면 보고 |
+| 3-7 | **[선택] 꺼져 있을 때(skipped).** 3-2 (a) 전, 또는 정리 뒤에 끝난 작업은 broker를 부르지 않는다 | `mr_state: skipped`, `mr_code: policy`, broker 로그에 그 작업의 `create_mr` 없음. 웹은 skipped의 고정 문장만 보인다(코드는 보이지 않는다). 켠 뒤 그 작업을 만들려면 3-5(API 재시도: 웹에는 skipped의 재시도 단추가 없다) | broker에 `create_mr`이 갔으면 멈추고 보고 |
+| 3-7b | **[선택] 제공자 없는 프로젝트.** `toy` 작업은 정책이 켜져 있으면 broker가 `repo_not_mapped` → skipped(`mr_code` 없음), 꺼져 있으면 `mr_code: policy` | 그대로 | failed면 보고 |
 | 3-8 | **[컨트롤러] 누출 점검.** `sudo journalctl -u orch-broker -u orchd --since '1 hour ago' --no-pager \| grep -c -i -e 'ghp_' -e 'github_pat_' -e 'glpat-' -e 'Bearer '` | **0**(종료 코드 1: 정상) | 보이면 멈추고 보고 |
+
+**3-2 (a) 정책 켜기**(작업이 없을 때; 소유자·모드는 19.0 (k)의 기록 그대로 둔다):
+```
+sudo cp -an /home/orch/orchd/policy.yml /root/backup-w3d1/policy.yml.before-draft_pr
+sudo cmp /home/orch/orchd/policy.yml /root/backup-w3d1/policy.yml.before-draft_pr && echo same
+sudoedit /home/orch/orchd/policy.yml          # allowlist: [push_branch]  →  allowlist: [push_branch, draft_pr]
+sudo stat -c '%U:%G %a %n' /home/orch/orchd/policy.yml     # 19.0 (k)와 같아야 한다
+sudo systemctl restart orchd; journalctl -u orchd -n 20 --no-pager | grep -i -e 'allowlist' -e 'policy'
+```
+예상: 시작 로그의 `publish allowlist: push_branch,draft_pr (source: policy file)`와 새 `policy hash`가 보인다. 정책을 읽지 못하면 orchd가 시작하지 않는다. 그때는 백업으로 되돌리고(`sudo cp -a /root/backup-w3d1/policy.yml.before-draft_pr /home/orch/orchd/policy.yml`) 재시작한 뒤 보고한다.
 
 **3-2 명령**(orch 사용자로; `<A>`는 저장소 이름):
 ```
@@ -2016,15 +2030,15 @@ git ls-remote https://github.com/<owner>/<A> refs/heads/orch/<n>
 sudo -u orch curl -sS -X POST --unix-socket /home/orch/orchd/run/orchd.sock http://orchd/api/v1/tasks/<n>/mr
 ```
 
-**정리 [사용자].** (1) GitHub 화면에서 시험 PR을 **닫는다**(병합하지 않는다). 브랜치 `orch/<n>`을 지운다. (2) A를 W3g/W3h 삭제 흐름으로 지운다(18장 3-2 (c)와 같다: "배포 키도 함께 떼기" + 복제본·등록 정리, 원격 저장소 삭제는 사용자 결정). (3) 19.0 (j) 명령으로 행이 없어졌는지 본다.
+**정리 [사용자].** (1) GitHub 화면에서 시험 PR을 **닫는다**(병합하지 않는다). 브랜치 `orch/<n>`을 지운다. (2) A를 W3g/W3h 삭제 흐름으로 지운다(18장 3-2 (c)와 같다: "배포 키도 함께 떼기" + 복제본·등록 정리, 원격 저장소 삭제는 사용자 결정). (3) 19.0 (j) 명령으로 행이 없어졌는지 본다. (4) **MR/PR 생성을 다시 끈다**(계속 켜 두기로 사용자가 정하지 않았다면): 작업이 없을 때 `sudo cp -a /root/backup-w3d1/policy.yml.before-draft_pr /home/orch/orchd/policy.yml` → `sudo grep -n allowlist /home/orch/orchd/policy.yml`(`[push_branch]`) → `sudo systemctl restart orchd` → 시작 로그의 `publish allowlist: push_branch`.
 
 **검증 체크리스트(요약):** 1-5(등록부 sha256 불변), 1-6, 3-3(created, Draft PR, base·head, 웹 화면의 주소), 3-8. 결과는 결과 문서 35번 9장에 남긴다.
 
 ### 혼합 버전 (순서를 지키면 생기지 않는다)
 | 조합 | 동작 |
 |---|---|
-| **W3d-1 broker + W3h orchd** | 요청·응답 모양이 같으므로 MR/PR이 만들어지고 orchd가 `created`로 기록한다. 다만 W3h orchd는 **bad_url을 최종으로** 본다. 웹 주소 불일치(생성 전 `bad_url`) 뒤에 재시도 끝점이 409 `mr_not_applicable`을 준다. 고친 뒤에는 새 작업으로만 만든다 |
-| **W3h broker + W3d-1 orchd** | W3h broker는 제공자 연결 행을 `repo_not_mapped`로 거부한다 → `mr_state: skipped`(예전 동작). orchd 쪽 재시도 규칙만 새것이다(차이가 보이지 않는다) |
+| **W3d-1 broker + W3h orchd** | **정책 관문 없이** MR/PR이 만들어진다. W3h orchd는 `draft_pr`를 보지 않고 끝난 작업마다 create_mr을 부르므로, 제공자 연결 프로젝트에는 허용 목록이 `[push_branch]`여도 Draft MR/PR이 생긴다. **제목·설명은 새 규칙**(broker가 만든다: 요청 문장·요청자 없음)이다. W3h orchd는 **bad_url을 최종으로** 본다(웹 주소 불일치 뒤 재시도 끝점이 409 `mr_not_applicable`). 이 조합은 orchd만 되돌렸을 때 생긴다: 피한다 |
+| **W3h broker + W3d-1 orchd** | 정책 관문은 orchd에 있으므로 `draft_pr`가 없으면 skipped/`policy`다. 있으면 W3h broker가 제공자 연결 행을 `repo_not_mapped`로 거부한다 → skipped(`mr_code` 없음). 제공자 없는 legacy 행에 `gitlab` 절이 있다면 W3h broker의 **옛 제목·설명**(요청 문장 포함)이 쓰인다. 실서버에는 `gitlab` 절이 없다 |
 | 등록부·DB | 두 조합 모두 영향 없음(버전 변화 없음) |
 
 ### 복구 (서버에서 일부러 만들지 않는다)
@@ -2048,7 +2062,7 @@ sudo install -o root -g root -m 0755 /root/backup-w3d1/bin/orch-broker /usr/loca
 ```
 → 1-4와 같은 `-check` → `sudo systemctl start orch-broker` → `for f in orchd orch aigate; do sudo install -o root -g root -m 0755 /root/backup-w3d1/bin/$f /usr/local/lib/aigate/$f; done` → `sudo systemctl start orchd`. 브라우저는 강력 새로고침한다.
 **검증:** `sudo sha256sum /usr/local/bin/orch-broker /usr/local/lib/aigate/orchd`가 19.0 (a)의 값과 같다. 등록부 sha256도 같다. 로그에 오류가 없다.
-**롤백 뒤에 남는 것:** 이미 만들어진 Draft PR/MR은 그대로 남는다(사람이 닫는다). 작업의 `mr_state: created` 기록도 남는다. W3h broker에서는 제공자 연결 행의 새 작업이 다시 skipped가 된다.
+**롤백 뒤에 남는 것:** 이미 만들어진 Draft PR/MR은 그대로 남는다(사람이 닫는다). 작업의 `mr_state: created` 기록도 남는다. W3h broker에서는 제공자 연결 행의 새 작업이 다시 skipped가 된다. W3h orchd는 skipped의 `mr_code=policy` 행을 그대로 읽는다(저장 검증은 쓸 때만 한다). `policy.yml`에 `draft_pr`가 남아 있어도 W3h에서는 효과가 없다. W3h orchd의 옛 게시기는 `--gitlab-url`이 있을 때만 `draft_pr`를 계획하는데, 실서버에는 없다. 그래도 정리 (4)처럼 되돌려 두는 것을 권한다.
 
 ### 관찰 기록 (컷오버 때 채운다: 결과 문서 35번 9장으로 옮긴다)
 | 항목 | 예상 | 본 것 | 판정 |
@@ -2068,4 +2082,7 @@ sudo install -o root -g root -m 0755 /root/backup-w3d1/bin/orch-broker /usr/loca
 | 3-3 결과 | `created`, Draft PR, base 기본 브랜치, head `orch/<n>`, 웹에 주소 | | |
 | 3-5 재시도(했다면) | created, 중복 없음 | | |
 | 3-8 누출 | 0건 | | |
-| 정리 | PR 닫음, 브랜치·프로젝트 지움 | | |
+| 19.0 (k) 허용 목록 | `[push_branch]`(MR/PR 생성 꺼짐) | | |
+| 3-2 (a) 정책 켜기 | 시작 로그 `push_branch,draft_pr`, 새 정책 해시 | | |
+| 3-7 꺼져 있을 때 | skipped/`policy`, broker 호출 없음 | | |
+| 정리 | PR 닫음, 브랜치·프로젝트 지움, 허용 목록 `[push_branch]`로 되돌림 | | |

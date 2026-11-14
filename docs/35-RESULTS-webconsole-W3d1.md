@@ -2,7 +2,7 @@
 
 > 상태: **구현 완료(브랜치 `impl/webconsole-w3d1`), 배포하지 않음.** 코드와 시험은 이 저장소에서 끝났다. 실제 서버(orch-vm)와 실제 GitHub·GitLab에는 아무것도 하지 않았다. 배포·되돌리기 절차는 `10-OPERATIONS-orchestrator.md` 19장, 계획은 `34-PLAN-webconsole-W3d1.md`이다. 출발점은 W3h 컷오버가 끝난 서버다(main `ac2c1ec`, 등록부 v5, 제공자 `example-group-gitlab`·`swlee3306-github`, 프로젝트 `toy`·`sample-app`(legacy): `33-RESULTS-webconsole-W3h.md` 9장).
 > 이 문서의 "확인함"은 이 저장소에서 실제로 돌린 시험만 가리킨다(macOS, **가짜 GitHub·가짜 GitLab·가짜 broker 소켓·임시 폴더·명백한 더미 토큰**). **제공자 경로의 create_mr은 실서버에서도, 실제 GitHub·GitLab에서도 한 번도 돌아간 적이 없다**(6장). 이 작업에서는 실제 키·토큰을 만들거나 요청하지 않았고, 어떤 서버에도 접속하지 않았다.
-> **W3d를 둘로 나눈 것(사용자 결정 2026-11-14)의 첫 단계다.** W3d-1은 **Draft MR/PR을 만드는 데까지만** 한다. 병합(`merge_mr`, 자동 병합 스위치·상한)은 W3d-2에서 하며 **이 브랜치에는 병합 코드가 없다**. 서명 필드, 등록부 버전(v5), orchd DB(v8), 오류 코드 목록, `create_mr`의 요청·응답 모양은 **바뀌지 않는다**.
+> **W3d를 둘로 나눈 것(사용자 결정 2026-11-14)의 첫 단계다.** W3d-1은 **Draft MR/PR을 만드는 데까지만** 한다. 병합(`merge_mr`, 자동 병합 스위치·상한)은 W3d-2에서 하며 **이 브랜치에는 병합 코드가 없다**. **사용자 결정(I2, 2026-11-14):** (1) MR/PR은 orchd 정책 허용 목록에 `draft_pr`가 있을 때만 만든다(실서버는 `[push_branch]`라 갱신 직후 꺼져 있다). (2) 제목·설명에는 작업 요청 문장과 요청자가 들어가지 않는다. 서명 필드, 등록부 버전(v5), orchd DB(v8), 오류 코드 목록, `create_mr`의 요청·응답 모양은 **바뀌지 않는다**.
 
 ## 1. 만든 것
 
@@ -25,7 +25,9 @@
 
 **M2. orchd (`internal/orch`).**
 - 응답 모양이 같으므로 orchd에는 제공자를 가리는 코드가 없다. GitHub PR 응답은 GitLab MR 응답과 같은 길로 기록된다. 이것을 시험으로 고정했다.
-- **바꾼 운영 코드는 한 곳이다(M2a 판정): `bad_url`이 이제 재시도할 수 있는 실패다.** M1 수정 1차 이후 제공자 경로의 `bad_url`은 거의 언제나 아무것도 만들기 **전에** 나오므로, 운영자가 제공자를 고친 뒤 재시도가 성공할 수 있어야 한다. broker가 먼저 조회하므로 재시도해도 중복 생성은 없다.
+- **정책 관문(사용자 결정 I2, M-D10).** orchd는 정책 허용 목록(정책 파일이 없으면 `--publish-allow`)에 `draft_pr`가 있을 때만 broker에 요청한다. 없으면 broker를 부르지 않고 `mr_state=skipped`, `mr_code=policy`로 남긴다. 이 코드는 orchd만의 것이며, 저장 규칙에서 skipped가 가질 수 있는 유일한 코드다(`store.MRCodePolicy`). 관문은 `attemptMR`에 있어서 MR 훅과 재시도 끝점이 함께 지난다. 판단에는 provider가 이미 쓰는 정책(`Live.Current()`)을 쓴다. 정책은 orchd 시작 때와 각 작업의 준비 단계에서 다시 읽고, 신호로 다시 읽는 길은 없다. 그래서 운영자가 `draft_pr`를 더한 뒤 orchd를 재시작(또는 다음 작업이 시작)하면, skipped 작업을 재시도해 만들 수 있다. `cmd/orchd`는 정책 파일이 없을 때 `--publish-allow` 목록을 `MRAllow`로 넘긴다.
+- **본문 규칙(사용자 결정 I2, M-D11, broker).** `buildMRTitle(task)`는 `Draft: orch task <n>`, `buildMRDescription(a, verdict)`는 작업 번호·브랜치·head·판정과 "orch never merges" 문장만 만든다. 제목 힌트·요약·요청자는 보내지 않는다(orchd는 여전히 보내고, broker는 비밀 검사만 하고 버린다). 옛 GitLab 경로와 제공자 경로가 같은 함수를 쓴다.
+- **`bad_url`이 이제 재시도할 수 있는 실패다(M2a 판정).** M1 수정 1차 이후 제공자 경로의 `bad_url`은 거의 언제나 아무것도 만들기 **전에** 나오므로, 운영자가 제공자를 고친 뒤 재시도가 성공할 수 있어야 한다. broker가 먼저 조회하므로 재시도해도 중복 생성은 없다.
 - 웹(`internal/orch/web/static/**`)은 이 브랜치에서 바꾸지 않았다. 문구 일반화는 다른 브랜치(M2b)가 맡는다(7장 12).
 
 **M3.** 적대 시험 8개(broker 7, orchd steps 1), 변이 표(3장), 이 문서, 런북 19장, 17번 문서 D3 정정, 19번 문서 상태 줄.
@@ -38,7 +40,7 @@
 실행 환경은 2026-11-14, macOS(Apple Silicon), `go version` go1.27.1, Node v26.5.0이다. 숫자는 **M3 시험을 더한 작업 트리 위에서 처음부터 다시 돌린 전체 실행**의 것이고, 변이 실행과 겹치지 않게 돌렸다.
 - `gofmt -l internal cmd`: 출력 없음.
 - `go vet ./...`, `GOOS=linux go vet ./...`, `GOOS=darwin go vet ./...`: 통과.
-- `go test ./internal/... ./cmd/... -count=1 -race -timeout 30m`: (`-json`, `e2e` 미포함) **종료 코드 0**, 오류 출력 없음, `DATA RACE` 0건. 시험이 있는 38개 패키지 모두 `ok`. 최상위 시험 함수 **1846 통과, 0 실패, 2 건너뜀**(하위 시험 869개 모두 통과; 최종 검토 수정 뒤 다시 돌린 전체 실행). 건너뜀 2개는 이전과 같다: `internal/orch/web` `TestDevServer`, `internal/pathfold` `TestCollisionsPerformance`. 33번 문서(W3h)와 비교하면 최상위 1813 → 1846(+33)이다: broker 452 → 478(+26 = M1 18 + M3 7 + 최종 검토 1), orchd api 436 → 437(+1), orchd steps +6(M2a 5 + M3 1). 이 마지막 실행에서는 `TestBrokerForeignUidAndOversizeFlood`도 통과했다(7장 9).
+- `go test ./internal/... ./cmd/... -count=1 -race -timeout 30m`: (`-json`, `e2e` 미포함) **종료 코드 0**, 오류 출력 없음, `DATA RACE` 0건. 시험이 있는 38개 패키지 모두 `ok`. 최상위 시험 함수 **1850 통과, 0 실패, 2 건너뜀**(하위 시험 869개 모두 통과; 사용자 결정 I2 반영 뒤 다시 돌린 전체 실행). 건너뜀 2개는 이전과 같다: `internal/orch/web` `TestDevServer`, `internal/pathfold` `TestCollisionsPerformance`. 33번 문서(W3h)와 비교하면 최상위 1813 → 1850(+37)이다: broker 452 → 479(+27 = M1 18 + M3 7 + 최종 검토 1 + I2 1), orchd store +1(I2), orchd api 436 → 437(+1), orchd steps +8(M2a 5 + M3 1 + I2 2). 이 마지막 실행에서는 `TestBrokerForeignUidAndOversizeFlood`도 통과했다(7장 9).
 - `node --test "internal/orch/web/test/*.test.js"`: **318개 전부 통과**(0 실패, 0 건너뜀). 이 브랜치는 웹을 바꾸지 않았다.
 - `go test ./internal/... -run TestConstantsAgreeWithWeb -v`: `--- PASS: TestConstantsAgreeWithWeb`. 하위 `tokens`·`providers`·`w3e`·`w3f` 모두 PASS, **`SKIP` 없음**.
 
@@ -47,10 +49,12 @@
 - broker `adversarial_w3d1_test.go`(M3, 7개): `TestW3d1OnlyProviderPlusRemoteTakesTheProviderPath`, `TestW3d1FullScenarioStaysInsideTheAllowlist`, `TestW3d1BranchSeparatorsRefusedBeforeAnyCall`, `TestW3d1CanaryTokensNeverLeave`, `TestW3d1HostileProviderAnswers`(큰 본문·리다이렉트(따라가지 않음)·HTML·draft:false·포크 head), `TestW3d1QuotaAndConcurrency`(동시 5요청에 생성 요청 1건, 한도 소비), `TestW3d1BadURLThenFixedProviderCreatesOnce`, 그리고 최종 검토 수정의 `TestW3d1GitLabForkMRIsNeverOurs`(포크 MR, 다른 대상 프로젝트, 프로젝트 id 없는 답, 다른 원본 프로젝트를 말하는 생성 응답; id 없는 행은 GET으로 확인한 id로 비교).
 - orchd steps `mr_provider_test.go`: `TestGitHubPRResultRecordedAsCreated`, `TestOddMRURLsRejected`, `TestMRCodeToStateTable`, `TestMRHookRunsEvenWhenNothingWasPushed`, `TestBadURLRetryCanSucceedAfterTheProviderIsFixed`. `adversarial_w3d1_test.go`: `TestW3d1BadURLRetryEndToEndThroughTheBrokerClient`(실제 MR 훅 + 실제 `BrokerMR` + 대본대로 답하는 broker 소켓: bad_url → bad_url → 성공).
 - orchd api `mr_provider_test.go`: `TestTaskViewExposesProviderMRURL`.
+- 사용자 결정 I2: orchd steps `mr_policy_test.go`의 `TestDraftPRPolicyOffMeansNoBrokerCall`(정책 없음·`draft_pr` 없는 목록 → broker 호출 0건, skipped/`policy`, 원장, 재시도도 0건; 목록에 있으면 created), `TestDraftPRPolicyGateAndRetryAfterTurningItOn`(정책 파일 `[push_branch]` → skipped, 재시도 0건 → `draft_pr`를 더하고 다시 읽은 뒤 재시도하면 created; 처음부터 있으면 훅에서 created). store `mr_policy_test.go`의 `TestSkippedMRCarriesOnlyThePolicyCode`. broker `adversarial_w3d1_test.go`의 `TestW3d1NoRequestTextInTitleOrBody`(GitHub·GitLab·legacy가 받은 모든 요청에 카나리 요청 문장·요청자 없음, 제목 정확히 `Draft: orch task 12`, 비밀 검사는 계속).
 
 **기대값을 바꾼 기존 시험(이유와 함께).**
 - `final_w3c_test.go` `TestCreateMRRefusesProviderLinkedProject`: `repo_not_mapped` → `upstream_error`. 제공자 연결 행이 이제 제공자 경로를 타기 때문이다. "legacy GitLab에 연락하지 않는다"는 단언은 그대로다.
 - `gitlabapi_test.go`·`githubapi_test.go`의 off-list 사례 둘: 쿼리 없는 POST는 이제 허용 행이라, 같은 경로에 쿼리를 붙인 사례로 바꿨다.
+- 사용자 결정 I2(본문 규칙): broker `TestCreateMRHappyPath`·`TestMRTitleAndDescriptionBuiltByBrokerOnly`(`mr_test.go`), `TestGitHubPRCreatedAsDraftAgainstDefaultBranch`·`TestGitLabProviderMRCreatedAsDraftAgainstDefaultBranch`(`mr_provider_test.go`). 옛 제목 `Draft: orch task 12: <힌트>`와 설명의 요청자·요약을 기대하던 것을, 새 제목과 "요청 문장 없음" 단언으로 바꿨다. 정책 관문 때문에 MR을 만드는 기존 orchd 시험의 설정 도우미(`withMR`, `newMREnv`, 직접 `cfg.MR`을 쓰는 곳 7군데)에 `MRAllow = {draft_pr}`를 더했다. 기대값은 바뀌지 않았다.
 - orchd의 `TestRetryMRBadURLIsTerminal` → `TestRetryMRBadURLIsRetryable`, `TestMRRetryBadURLIsTerminalOnTheServer` → `TestMRRetryBadURLIsRetryableOnTheServer`, 그리고 `TestOddMRURLsRejected`·`TestMRCodeToStateTable`의 bad_url 행: M2a 판정(bad_url 재시도 가능)에 맞췄다.
 
 ## 3. 변이 시험 (시험이 실제로 잡는지)
@@ -97,12 +101,24 @@
 | F6 | 핸들러가 GET으로 확인한 id를 넘기지 않음 | 잡힘(적대) | FullScenario, QuotaAndConcurrency, BadURLThenFixed, ForkMR |
 | F7 | 조회만 id를 무시(생성은 검사) | 잡힘(적대) | 같은 시험 |
 
-**요약: 33개 중 잡힘 32(그중 3개는 적대 시험을 보강한 뒤), 생존 0, 동등 1(A15).** F1~F7은 최종 검토 수정의 변이다(같은 복사본, `/tmp/w3d1-m3/mutate_fork.py`). 콘텐츠 형식(Content-Type) 검사는 코드에 없다. HTML 응답은 JSON 해석이 실패해 `upstream_error`가 되며, 시험(`gh html`·`gl html`)이 그것을 고정한다. 그래서 따로 변이할 대상이 없다.
+| P1 | orchd 정책 관문 제거(항상 허용) | 잡힘 | TestDraftPRPolicyOffMeansNoBrokerCall, TestDraftPRPolicyGateAndRetryAfterTurningItOn |
+| P2 | 관문이 정책 파일을 무시(`MRAllow`만 봄) | 잡힘 | TestDraftPRPolicyGateAndRetryAfterTurningItOn |
+| P3 | 꺼졌을 때 skipped에 `policy` 코드를 안 남김 | 잡힘 | 두 정책 시험 |
+| P4 | 관문이 훅에만 있고 재시도에는 없음 | 잡힘 | 두 정책 시험 |
+| P5 | 저장소가 skipped의 `policy` 코드를 거부 | 잡힘 | TestSkippedMRCarriesOnlyThePolicyCode |
+| B1 | 제목에 힌트를 다시 붙임(제공자 경로) | 잡힘 | TestW3d1NoRequestTextInTitleOrBody 외 2 |
+| B2 | 제목에 힌트를 다시 붙임(legacy 경로) | 잡힘 | TestW3d1NoRequestTextInTitleOrBody, TestCreateMRHappyPath, TestMRTitleAndDescriptionBuiltByBrokerOnly |
+| B3 | 설명에 요청자를 다시 넣음 | 잡힘 | TestW3d1NoRequestTextInTitleOrBody 외 2 |
+| B4 | 설명에 요약을 다시 넣음 | 잡힘 | TestW3d1NoRequestTextInTitleOrBody 외 2 |
+| B5 | 요청 문장의 비밀 검사 제거(보내지 않아도 검사는 남긴다) | 잡힘 | TestW3d1NoRequestTextInTitleOrBody, TestMRRefusesSecretLookingHintAndSummary |
+
+**요약: 43개 중 잡힘 42(그중 3개는 적대 시험을 보강한 뒤), 생존 0, 동등 1(A15).** F1~F7은 최종 검토 수정의 변이다(같은 복사본, `/tmp/w3d1-m3/mutate_fork.py`). P1~P5·B1~B5는 사용자 결정 I2의 변이다(`mutate_policy.py`; P1·B2·B5는 처음 바꿈이 빌드되지 않거나 두 곳에 걸려서 바꿈 문자열만 고쳐 다시 돌렸다). `cmd/orchd`의 `MRAllow` 연결(정책 파일이 없을 때 `--publish-allow`)에는 시험이 없다. 빠지면 그 구성에서 MR이 꺼질 뿐이다(닫힌 실패). 실서버는 정책 파일을 쓴다. 콘텐츠 형식(Content-Type) 검사는 코드에 없다. HTML 응답은 JSON 해석이 실패해 `upstream_error`가 되며, 시험(`gh html`·`gl html`)이 그것을 고정한다. 그래서 따로 변이할 대상이 없다.
 
 ## 4. 코드 → 상태 → 재시도 표 (orchd, M2a 수정 뒤)
 
 | broker 응답 / 상황 | mr_state | mr_code | 재시도(POST /api/v1/tasks/{id}/mr) |
 |---|---|---|---|
+| **허용 목록에 `draft_pr` 없음**(사용자 결정 I2) | skipped(branch 비움) | policy | broker 호출 없음. 여전히 없으면 아무것도 바꾸지 않고 409 `mr_not_applicable`. 운영자가 더한 뒤(재시작 또는 다음 작업 시작으로 정책을 다시 읽은 뒤) 재시도하면 broker를 부른다 |
 | `{iid>0, url 통과, created}` | created | (없음) | 409 `mr_already_created`, broker 호출 없음 |
 | 성공인데 url이 `validMRURL` 실패 | failed | bad_url(iid·url 저장 안 함) | 가능. 같은 답이면 502 `upstream_error`이고 failed/bad_url 유지 |
 | `bad_url`(broker 코드) | failed | bad_url | 가능. 제공자를 고친 뒤 재시도하면 created |
@@ -113,7 +129,7 @@
 | orchd 25초 초과 / panic | failed | timeout / internal_error | 가능 |
 | broker 설정 없음 | skipped | (없음) | 409 `mr_not_applicable` |
 
-`mr_not_applicable`이 나오는 경우는 이제 넷뿐이다: 작업이 done이 아님, 한 번도 시도하지 않음, broker 설정 없음, skipped를 다시 시도했는데 여전히 `repo_not_mapped`. broker나 제공자의 원문 텍스트는 어디에도 저장하지 않는다.
+`mr_not_applicable`이 나오는 경우는 이제 다섯뿐이다: 작업이 done이 아님, 한 번도 시도하지 않음, broker 설정 없음, skipped를 다시 시도했는데 여전히 `repo_not_mapped`, 또는 여전히 `draft_pr`가 허용되지 않음. 웹은 skipped를 고정 문장 하나("이 저장소는 병합 요청을 만들지 않습니다")로 보이고 코드는 보이지 않는다. skipped에는 재시도 단추가 없으므로 API로 재시도한다. broker나 제공자의 원문 텍스트는 어디에도 저장하지 않는다.
 
 ## 5. 계획의 결정(M-D1~M-D9)과 검토 판정
 
@@ -121,7 +137,7 @@
 |---|---|---|
 | M-D1 | Provider와 Remote가 **모두** 있는 행만 제공자 경로를 탄다(전역 설정보다 우선). 나머지는 legacy 그대로이고, Remote가 없으면 `repo_not_mapped` | 변이 A03·A04 |
 | M-D2 | 대상 브랜치는 제공자에서 매번 읽은 기본 브랜치다. 비거나 의심스러우면 `upstream_error`이고 아무것도 만들지 않는다. 원본은 `orch/<n>` 고정 | `/`가 든 기본 브랜치는 거절(7장 5) |
-| M-D3 | 항상 Draft: GitLab은 `Draft:` 제목 + `draft:true`, GitHub는 `draft:true`. 제목·설명은 기존 `buildMRTitle`·`buildMRDescription` | 변이 A01·A02 |
+| M-D3 | 항상 Draft: GitLab은 `Draft:` 제목 + `draft:true`, GitHub는 `draft:true`. (제목·설명 내용은 M-D11이 대체) | 변이 A01·A02 |
 | M-D4 | 먼저 조회하고 없으면 만든다. 409/422면 다시 조회. `mrLock`·속도 제한은 그대로 | 7장 1·2 |
 | M-D5 | GitHub 행은 둘만 더한다(조회·생성). 소유자는 등록부 원격 경로에서 오고, head·base·state 값을 검사하며, PATCH/PUT/DELETE·`/merge`는 없다 | 변이 A06·A07·A09 |
 | M-D6 | GitLab 등록부 클라이언트에 조회·생성을 더한다. 프로젝트는 `remote.id`, 없으면 인코딩한 경로. 옛 `GitLabClient`는 그대로 | — |
@@ -131,7 +147,9 @@
 | M1 검토 1차(Important) | 웹 주소를 생성 **뒤에만** 확인하면, 주소가 다를 때 Draft를 만든 뒤 `bad_url`이 났다. 그런데 orchd는 bad_url을 최종으로 봐서 작업마다 Draft가 쌓일 수 있었다. → **생성 전에** 저장소 웹 주소를 같은 규칙으로 확인하고, 다르면 POST 없이 `bad_url`. 생성 뒤 확인은 이중 방어로 남긴다 | 변이 A11 |
 | M1 검토 1차 빈틈 4개 | GitLab 조회가 모든 필터 필드를 확인하는지, GitLab 생성 응답의 draft:false 거절, 웹 주소 완전 일치(접두 일치 금지), 제공자 경로의 한도 소비 → 시험 추가 | M1 수정 1차 변이 |
 | M2a 판정 | bad_url은 재시도 가능하다(위 4장). 웹 `task.js`의 `MR_NO_RETRY`·bad_url 문구는 M2b가 고친다 | 7장 12 |
-| 최종 검토 | 병합 가능, Blocker/Critical 없음. Important 1: GitLab 포크 MR 방어(위 1장, 변이 F1~F7). 문서: 복구 (b)의 bad_url 세 경로, (f)의 권한 값, (e)의 샌드박스 밖 점검, 본문 공개(사용자 결정 대기)와 정책 밖의 자동 생성, 본문 마크다운 | 7장 13~15 |
+| 최종 검토 | 병합 가능, Blocker/Critical 없음. Important 1: GitLab 포크 MR 방어(위 1장, 변이 F1~F7). 문서: 복구 (b)의 bad_url 세 경로, (f)의 권한 값, (e)의 샌드박스 밖 점검, 본문 공개와 정책 밖의 자동 생성(→ I2로 결정), 본문 마크다운 | 7장 13~15 |
+| **M-D10 / 사용자 결정 I2 (1)** | **정책 관문**: `draft_pr`가 허용 목록에 있을 때만 MR/PR. 없으면 skipped/`policy`, broker 호출 없음. 예전의 "끝난 작업마다 자동으로" 동작을 대체한다. **스위치는 정책 허용 목록이다** | 변이 P1~P5 |
+| **M-D11 / 사용자 결정 I2 (2)** | **본문 규칙**: 제목 `Draft: orch task <n>`, 설명은 번호·브랜치·head·판정·고정 문장뿐. 요청 문장·요청자는 나가지 않는다. 선 위 인자와 비밀 검사는 그대로 | 변이 B1~B5 |
 
 ## 6. 실서버·실제 GitHub·GitLab에서 확인하지 못한 것 (NOT verified on the real server)
 
@@ -142,6 +160,7 @@
 - **방화벽**: broker 호스트에서 `api.github.com:443`과 GitLab 주소로 PR/MR 호출이 나가는지(W3e·W3c의 저장소 조회는 열려 있었다).
 - **게시가 `orch/<n>`을 제공자 원격으로 실제로 push하는지**: W3e 15장 3-9는 실서버에서 하지 않았다. 브랜치가 없으면 PR 생성이 422 → `upstream_error`다(7장 7).
 - **웹 주소와 `base_url`이 정확히 같은지**: 특히 GitLab `external_url`과 등록한 `example-group-gitlab`의 `base_url`(IP인지 호스트 이름인지)이 같은지. 다르면 매번 생성 전 `bad_url`이 난다.
+- **정책 관문의 실서버 동작**: `policy.yml`에 `draft_pr`를 더하고 재시작한 뒤의 시작 로그, 그 사이 정책 해시 변경이 다른 작업에 주는 영향, 갱신 직후 끝난 작업이 skipped/`policy`인지.
 - **웹 문구**: 이 브랜치의 웹(`task.js`)은 MR 문구가 GitLab 전용이고, bad_url이면 재시도 단추를 숨긴다(`MR_NO_RETRY`). 서버 API는 재시도를 받는다. 다른 브랜치의 문구 정리(M2b)가 병합되기 전까지는 그렇다.
 - **리눅스 동작**: macOS에서만 실행했고, 리눅스는 `GOOS=linux go vet`으로 컴파일만 확인했다.
 
@@ -158,18 +177,20 @@
 10. **외부 주소의 MR/PR이 이미 있는 경우**에는 재시도할 때마다 bad_url이 반복된다(broker 호출 한 번씩, 생성 없음).
 11. **등록부 `Path`가 심볼릭 링크를 포함하면** 작업의 실제 경로와 달라 skipped(그리고 게시는 기본 원격)가 된다. W3d-1 이전부터 있던 문제이고, 실서버 `repo_roots`(`/home/orch/repos`)는 링크가 아니다(컨트롤러 확인).
 12. **웹 문구는 이 브랜치에서 GitLab 전용이다**(6장). M2b가 병합되기 전에 배포하면 bad_url 작업에 재시도 단추가 보이지 않는다. 이때는 CLI·API(`POST /api/v1/tasks/{id}/mr`)로 재시도한다.
-13. **PR/MR 본문은 공개된다(사용자 결정 대기, 고르지 않음).** 제목에는 작업 요청의 첫 줄(120자까지)이 들어간다. 설명에는 요청 전체를 한 줄로 만든 요약(400자까지), 요청자(`actor`), 브랜치, head 커밋, 판정이 들어간다. 공개 저장소에서는 누구나 본다. 비밀 검사(`looks_like_secret`)는 거치지만, 비밀이 아닌 내부 정보는 막지 않는다.
-14. **Draft MR/PR 생성은 자율 정책·정책 허용 목록이 다스리지 않는다.** MR 훅은 `publishing → done`마다 돈다. 정책의 `draft_pr` 항목은 옛 게시기(`publish.go`)의 것이다. 그래서 `registered=L1`, 허용 목록 `[push_branch]`이면 push는 승인 없이 되고, 모든 제공자 연결 프로젝트에서 Draft MR/PR이 자동으로 만들어진다. MR 생성만 끄는 스위치는 없다(`--broker-socket`을 빼면 broker의 다른 기능도 꺼진다).
-15. **본문 마크다운은 이스케이프하지 않는다(legacy 경로와 같다).** 다만 요청에서 온 글자는 모두 `cleanLine`을 거친다. 제목 힌트·요약·판정·요청자에서 `[]()<>`*_~|\!@#%&$^{}`와 제어·서식 문자가 지워지고, `://`와 `www.`는 링크가 되지 않게 바뀐다(`mr.go`). 그래서 요청 문장에서 `@멘션`·`#참조`·링크·이미지는 만들어지지 않는다(최종 검토는 "@멘션·#참조로 알림이 갈 수 있다"고 적었지만, 코드를 다시 읽어 보니 그 글자들은 지워진다). 남는 마크다운은 고정 틀(목록 `- `, 브랜치·head의 백틱)뿐이다. `cleanLine`이 놓치는 표기(예: 그 밖의 플랫폼 자동 링크 규칙)는 시험하지 않았다.
+13. **(해결: 사용자 결정 I2)** PR/MR 본문에 요청 문장·요청자가 들어가던 문제. 이제 보내지 않는다(M-D11). 남는 것은 작업 번호·브랜치·head·판정(`cleanLine`을 거친 orchd 판정 문자열)과 고정 문장이다.
+14. **(해결: 사용자 결정 I2)** Draft MR/PR 생성이 정책 밖에서 자동으로 일어나던 문제. 이제 정책 허용 목록의 `draft_pr`가 스위치다(M-D10). 남는 한계: 켜고 끄는 것은 `policy.yml` 편집과 orchd 재시작(또는 다음 작업 시작)으로만 되고, 정책 해시가 바뀌면 진행 중인 작업의 게시가 사람 승인으로 넘어간다(기존 정책 규칙). 정책을 바꾼 뒤에도 이미 skipped/`policy`가 된 작업은 저절로 만들어지지 않는다(API 재시도).
+15. **본문 마크다운은 이스케이프하지 않는다.** 요청 문장은 더 이상 보내지 않으므로 남는 마크다운은 고정 틀(목록 `- `, 브랜치·head의 백틱)뿐이다. 판정 문자열은 `cleanLine`을 거친다(`@`·`#`·링크 글자 제거).
+16. **웹은 skipped/`policy`를 구분하지 않는다.** 다른 skipped와 같은 고정 문장("이 저장소는 병합 요청을 만들지 않습니다")으로 보이고, skipped에는 재시도 단추가 없다. 문구 구분이 필요하면 웹 작업(M2b 이후)이다.
 
 ## 8. 사용자 결정 목록
 
-이미 정해진 것(2026-11-14): W3d를 둘로 나눔(병합은 W3d-2), 계획 승인, M1 검토 1차 판정(생성 전 웹 주소 검사), M2a 판정(bad_url 재시도 가능).
+이미 정해진 것(2026-11-14): W3d를 둘로 나눔(병합은 W3d-2), 계획 승인, M1 검토 1차 판정(생성 전 웹 주소 검사), M2a 판정(bad_url 재시도 가능), **I2: MR/PR은 `draft_pr`가 허용될 때만, 본문에 요청 문장·요청자 없음**.
 
 컷오버 때 정할 것(런북 19장):
 1. **배포 여부와 시점.** 이 브랜치는 병합·push·배포하지 않았다. M2b(웹 문구)와 함께 배포할지도 정한다.
 2. **시험용 새 공개 GitHub 저장소의 이름**과, GitLab 시험을 할지.
-3. 시험이 끝난 뒤 Draft PR을 닫고 브랜치를 지우는 일(사람이 GitHub 화면에서)과, 시험 프로젝트를 지우는 일(W3g/W3h 삭제 흐름).
+3. **시험 뒤 `draft_pr`를 허용 목록에 남길지**(남기면 모든 제공자 연결 프로젝트에서 Draft MR/PR이 만들어진다; 런북은 정리에서 되돌린다).
+4. 시험이 끝난 뒤 Draft PR을 닫고 브랜치를 지우는 일(사람이 GitHub 화면에서)과, 시험 프로젝트를 지우는 일(W3g/W3h 삭제 흐름).
 
 ## 9. 컷오버 기록
 (아직 없음. 컷오버 때 런북 19장의 관찰 표를 여기로 옮긴다.)
