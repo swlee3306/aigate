@@ -1895,6 +1895,8 @@ sudo ls -a /var/lib/orch-broker | grep -c rollback-tmp || true            # 0
 > 3. **이 컷오버에서는 제공자 주소·토큰·등록부를 바꾸지 않는다.** 웹 주소가 다를 때의 `bad_url`은 서버에서 일부러 만들지 않는다(설명만, 3-6).
 > 4. 시험은 **새로 만든 공개 GitHub 시험 저장소로만** 한다(무료 계정의 비공개 저장소는 Draft PR이 422로 거절될 수 있다: 35번 7장 6).
 > 5. 이 도구는 PR/MR을 **만들기만** 한다. 시험 PR을 닫고 브랜치를 지우는 일은 사람이 GitHub 화면에서 한다(단계 3 정리).
+> 6. **PR/MR 본문은 공개된다(사용자 결정 대기).** 제목에는 작업 요청의 첫 줄(120자까지)이 들어간다. 설명에는 다음이 들어간다: 작업 요청 전체를 한 줄로 만든 요약(400자까지), 요청자(`actor`, 예: `session:alice`), 브랜치, head 커밋, 판정. **공개 저장소에서는 누구나 이것을 본다.** 이 내용을 그대로 둘지 줄일지는 사용자 결정을 기다리는 중이다(이 런북은 고르지 않는다). 시험 작업(3-2)의 요청 문장에는 공개해도 되는 말만 쓴다.
+> 7. **Draft MR/PR 생성은 자율 정책과 정책 허용 목록이 다스리지 않는다.** orchd의 MR 훅은 `publishing → done`이 될 때마다 돈다. 정책의 `draft_pr` 항목은 옛 게시기(`publish.go`의 GitLab 직접 경로)의 것이고 이 훅과는 무관하다. 그래서 정책이 `registered=L1`이고 허용 목록이 `[push_branch]`이면, push는 승인 없이 되고 **모든 제공자 연결 프로젝트에서 Draft MR/PR이 자동으로 만들어진다**. **지금 코드에는 MR 생성만 끄는 스위치가 없다.** orchd에서 `--broker-socket`을 빼면 MR은 모두 skipped가 되지만, 등록부·제공자·토큰 같은 broker의 다른 기능도 함께 꺼진다. 이 점도 사용자 결정 대기와 함께 둔다.
 
 ### 19.0 시작 전에 모두 참이어야 하는 것
 - **출발점: W3h 컷오버가 끝난 상태(18장, 33번 9장).** broker·orchd가 W3h(main `ac2c1ec`), 등록부 `"version":5`, 제공자 `example-group-gitlab`·`swlee3306-github`, 프로젝트 `toy`·`sample-app`(legacy).
@@ -1905,16 +1907,16 @@ sudo ls -a /var/lib/orch-broker | grep -c rollback-tmp || true            # 0
   - **(b) 제공자와 토큰 이름.** 18장 1-6의 `providers` 읽기로 각 제공자의 `base_url`·`token_ref`를 적는다(값은 없다). 아래 `<GLREF>`·`<GHREF>`는 그 `token_ref`, `<GLBASE>`는 GitLab `base_url`이다. 토큰 파일이 있는지는 `sudo ls -l /var/lib/orch-broker/secrets/`의 **이름·모드만** 본다(`orch-broker 400`).
   - **(c) 정적 게시 재정의.** `systemctl cat orchd | grep -o -- '--git-remote-for[= ][^ ]*'` → **legacy `sample-app` 행 하나뿐**(컨트롤러가 확인한 사실). 시험할 제공자 연결 프로젝트에 정적 재정의가 있으면, 게시가 제공자 원격이 아닌 곳으로 가고 create_mr은 매번 `upstream_error`가 된다(35번 7장 7). 게시가 설정되어 있는지(`LocalOnlyPublisher`가 아닌지)는 같은 출력에 `--git-ssh-key`·`--git-ssh-known-hosts`·`--publish-allow` 같은 게시 플래그가 하나라도 있는지로 본다(하나도 없으면 orchd는 아무것도 push하지 않고, create_mr은 브랜치가 없어 실패한다).
   - **(d) 저장소 루트.** `readlink -f /home/orch/repos` → `/home/orch/repos` 그대로(심볼릭 링크 아님; 컨트롤러가 확인한 사실). 링크면 작업 경로와 등록부 `Path`가 달라 MR이 skipped가 되고, 게시는 기본 원격으로 간다.
-  - **(e) 방화벽·접속.** `sudo -u orch-broker curl -sS -o /dev/null -w '%{http_code}\n' https://api.github.com/` → `200`. `sudo -u orch-broker curl -sS -o /dev/null -w '%{http_code}\n' <GLBASE>/api/v4/version` → `401`(토큰 없이 닿는다는 뜻). 연결 오류면 멈추고 보고한다(새 호출은 `upstream_error`로만 보인다).
-  - **(f) GitLab 프로젝트의 웹 주소·기본 브랜치·권한(GitLab 시험을 할 때만).** `<GLPATH>`는 `group%2Fname` 모양으로 인코딩한 프로젝트 경로다. 아래 "19.0 (f) 명령"을 쓴다. 예상: **`web_url`이 정확히 `<GLBASE>/<group>/<name>`**(스킴·호스트·포트까지 같아야 한다; GitLab `external_url`이 등록한 `base_url`과 다르면 여기서 드러나며, 매번 생성 전 `bad_url`이 된다), `default_branch`가 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`에 맞고 `..`가 없으며 `.`·`.lock`으로 끝나지 않음(`/`가 들면 거절된다), `access_level` ≥ 30(Developer, MR 생성 가능).
+  - **(e) 방화벽·접속.** `sudo -u orch-broker curl -sS -o /dev/null -w '%{http_code}\n' https://api.github.com/` → `200`. `sudo -u orch-broker curl -sS -o /dev/null -w '%{http_code}\n' <GLBASE>/api/v4/version` → `401`(토큰 없이 닿는다는 뜻). 연결 오류면 멈추고 보고한다(새 호출은 `upstream_error`로만 보인다). **주의: 이 `curl`은 broker의 systemd 샌드박스 밖에서 돈다.** 그래서 이것은 회귀 점검일 뿐이고, 샌드박스 안의 broker가 연결할 수 있다는 증거가 아니다. 샌드박스 안의 접속은 시험 작업(3-2)에서 처음 실제로 쓰인다.
+  - **(f) GitLab 프로젝트의 웹 주소·기본 브랜치·권한(GitLab 시험을 할 때만).** `<GLPATH>`는 `group%2Fname` 모양으로 인코딩한 프로젝트 경로다. 아래 "19.0 (f) 명령"을 쓴다. 예상: **`web_url`이 정확히 `<GLBASE>/<group>/<name>`**(스킴·호스트·포트까지 같아야 한다; GitLab `external_url`이 등록한 `base_url`과 다르면 여기서 드러나며, 매번 생성 전 `bad_url`이 된다), `default_branch`가 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`에 맞고 `..`가 없으며 `.`·`.lock`으로 끝나지 않음(`/`가 들면 거절된다), `access_level` ≥ 30(Developer, MR 생성 가능; 명령은 `project_access`와 `group_access` 중 큰 값을 찍는다: 그룹에서 물려받은 권한은 `project_access`에 나오지 않는다).
   - **(g) GitHub 저장소의 id·기본 브랜치·웹 주소·권한(시험 저장소를 만든 뒤, 3-1 (b)).** 아래 "19.0 (g) 명령". 예상: `id`가 등록 행의 `remote.id`와 같음, `default_branch` 규칙은 (f)와 같음, `html_url`이 `https://github.com/<owner>/<name>`(대소문자 무시)과 같음, `permissions.push`가 `true`, `private`이 `false`(공개 저장소).
   - **(h) 토큰의 PR 쓰기 권한 [사용자].** GitHub 화면의 토큰 설정(Settings > Developer settings)에서 `swlee3306-github` 토큰에 **Pull requests: Read and write**(fine-grained) 또는 `repo` 범위(classic)가 있는지 본다. API로는 fine-grained 권한이 보이지 않는다. 없으면 PR 생성이 403 → `upstream_error`다. GitLab은 (f)의 `access_level`로 본다.
   - **(i) 같은 브랜치의 열린 MR/PR.** 기존 프로젝트로 시험하는 경우에만 본다(새 저장소는 없다). 아래 "19.0 (i) 명령"으로 `orch/`로 시작하는 열린 MR/PR을 본다. 특히 **다른 대상 브랜치로 열린 같은 `orch/<n>`**이 있으면, GitLab은 409 → 재조회가 비어 `upstream_error`가 반복된다(35번 7장 1). 있으면 사람이 닫는다.
   - **(j) 등록 행.** 아래 "19.0 (j) 명령" → 시험 프로젝트 행에 `provider`, `remote.path`, `remote.id`가 있고 `remote_deleted_at`이 없다. 하나라도 없으면 제공자 경로를 타지 않는다(`repo_not_mapped` → skipped).
 
-**19.0 (f) 명령**(GitLab, `<GLREF>`·`<GLBASE>`·`<GLPATH>` 바꿔 넣기; 출력은 네 필드뿐):
+**19.0 (f) 명령**(GitLab, `<GLREF>`·`<GLBASE>`·`<GLPATH>` 바꿔 넣기; 출력은 네 필드뿐, 마지막은 프로젝트·그룹 권한 중 큰 값):
 ```
-sudo -u orch-broker sh -c 'printf "header = \"PRIVATE-TOKEN: %s\"\n" "$(cat /var/lib/orch-broker/secrets/<GLREF>)" | curl -sS -K - "<GLBASE>/api/v4/projects/<GLPATH>"' | python3 -c 'import json,sys;p=json.load(sys.stdin);print(p.get("id"),p.get("default_branch"),p.get("web_url"),((p.get("permissions") or {}).get("project_access") or {}).get("access_level"))'
+sudo -u orch-broker sh -c 'printf "header = \"PRIVATE-TOKEN: %s\"\n" "$(cat /var/lib/orch-broker/secrets/<GLREF>)" | curl -sS -K - "<GLBASE>/api/v4/projects/<GLPATH>"' | python3 -c 'import json,sys;p=json.load(sys.stdin);pm=p.get("permissions") or {};print(p.get("id"),p.get("default_branch"),p.get("web_url"),max([(pm.get(k) or {}).get("access_level") or 0 for k in ("project_access","group_access")]))'
 ```
 **19.0 (g) 명령**(GitHub; 출력은 다섯 필드뿐):
 ```
@@ -1994,8 +1996,8 @@ sudo sha256sum /usr/local/lib/aigate/orchd /tmp/w3d1/orchd
 | 3-2 | **[사용자] 작은 작업 하나.** 아래 "3-2 명령". 종류 `registered`가 정책에 있고, `push_branch`가 사람 승인 없이 허용되는 등급일 때만 한다(15장 3-9와 같은 조건; 아니면 승인 항목이 생기니 `orch approve`로 승인) | `orch show <n>`이 `queued → … → publishing → done`. 게시가 해석기가 만든 원격(`ssh://git@github.com/<owner>/<A>…`)과 A의 키로 `orch/<n>`을 올린다. broker 로그에 `op=create_mr ok` | 게시 실패면 15장 3-9의 "다르면". create_mr 실패는 3-4 |
 | 3-3 | **[컨트롤러] 결과 확인.** 아래 "3-3 명령" | 작업 JSON에 `mr_state: created`, `mr_iid: <PR 번호>`, `mr_url: https://github.com/<owner>/<A>/pull/<번호>`, `branch: orch/<n>`, `mr_code` 없음. `git ls-remote`에 `refs/heads/orch/<n>`. **[사용자]** GitHub 화면: PR이 **Draft**, base가 기본 브랜치(`main`), head가 `orch/<n>`, 제목 `Draft: orch task <n>: …`, 설명 끝이 "orch never merges this merge request." 웹 작업 화면에 PR 주소가 보인다(문구는 아직 "MR"일 수 있다: ⚠ 2) | `mr_state: failed`면 `mr_code`를 보고 3-4 |
 | 3-4 | **[컨트롤러] 실패했으면 원인 보기(값 없음).** `sudo journalctl -u orch-broker --since '30 min ago' --no-pager \| grep create_mr` | `upstream_error`: 토큰 권한(19.0 (h)), 방화벽(19.0 (e)), 브랜치 없음(3-3의 `ls-remote`가 비면 게시가 다른 곳으로 감: 19.0 (c)), 비공개 무료 저장소의 422(⚠ 4). `bad_url`: 웹 주소 불일치(19.0 (g)). `repo_not_mapped`(→ skipped): 등록 행에 원격이 없음(19.0 (j)) | 원인이 위에 없으면 멈추고 보고 |
-| 3-5 | **[사용자] 재시도(실패했고 원인을 고쳤을 때만).** 웹 작업 화면의 병합 요청 재시도 단추, 또는 단추가 없으면(bad_url, ⚠ 2) 아래 "3-5 명령" | 200이고 작업이 `mr_state: created`. 이미 있으면 같은 PR(`created:false`)이 돌아와 중복이 없다 | 502 `upstream_error`면 `reason`의 코드를 보고 3-4 |
-| 3-6 | **[설명만, 서버에서 하지 않음] 웹 주소 불일치.** 제공자 `base_url`과 제공자의 실제 웹 주소가 다르면 create_mr은 아무것도 만들지 않고 `bad_url`, 작업은 `mr_state: failed`, `mr_code: bad_url`(재시도 가능). 고치는 길: 사용자가 제공자 주소를 올바르게 고친 뒤(서명된 `set_provider`) 3-5 | — | 이 컷오버에서는 제공자 주소를 바꾸지 않는다 |
+| 3-5 | **[사용자] 재시도(실패했고 원인을 고쳤을 때만).** **먼저 반드시 19.0 (i) 명령으로 같은 `orch/<n>`의 열린 MR/PR이 있는지 본다**(`bad_url`이 생성 뒤 검사에서 났다면 MR/PR이 이미 있을 수 있다: 복구 (b)). 그다음 웹 작업 화면의 병합 요청 재시도 단추, 또는 단추가 없으면(bad_url, ⚠ 2) 아래 "3-5 명령" | 200이고 작업이 `mr_state: created`. 이미 있으면 같은 PR(`created:false`)이 돌아와 중복이 없다 | 502 `upstream_error`면 `reason`의 코드를 보고 3-4 |
+| 3-6 | **[설명만, 서버에서 하지 않음] 웹 주소 불일치.** 제공자 `base_url`과 제공자의 실제 웹 주소가 다르면 create_mr은 (생성 전 검사에서) 아무것도 만들지 않고 `bad_url`, 작업은 `mr_state: failed`, `mr_code: bad_url`(재시도 가능). 고치는 길: 사용자가 제공자 주소를 올바르게 고친 뒤(서명된 `set_provider`) 3-5 | — | 이 컷오버에서는 제공자 주소를 바꾸지 않는다 |
 | 3-7 | **[선택] 제공자 없는 프로젝트(skipped).** `toy`에 작은 작업을 이미 낸다면(평소 운영), 그 작업은 `mr_state: skipped`(실서버에 `gitlab` 절 없음) | skipped, `mr_code` 없음 | failed면 보고 |
 | 3-8 | **[컨트롤러] 누출 점검.** `sudo journalctl -u orch-broker -u orchd --since '1 hour ago' --no-pager \| grep -c -i -e 'ghp_' -e 'github_pat_' -e 'glpat-' -e 'Bearer '` | **0**(종료 코드 1: 정상) | 보이면 멈추고 보고 |
 
@@ -2027,7 +2029,12 @@ sudo -u orch curl -sS -X POST --unix-socket /home/orch/orchd/run/orchd.sock http
 
 ### 복구 (서버에서 일부러 만들지 않는다)
 - **(a) `mr_state: failed`, `mr_code: upstream_error`가 반복된다.** 3-4의 원인 목록을 본다. 특히 같은 `orch/<n>`이 다른 대상 브랜치로 열려 있으면(19.0 (i)) 사람이 그 MR/PR을 닫은 뒤 3-5를 한다.
-- **(b) `bad_url`.** 아무것도 만들어지지 않았다(생성 전 검사). 제공자 `base_url`과 실제 웹 주소를 비교하고(19.0 (f)(g)), 제공자 주소를 바꾸는 것은 사용자 결정이다(서명된 `set_provider`). 고친 뒤 3-5.
+- **(b) `bad_url`.** **대개는 아무것도 만들어지지 않았다.** `bad_url`이 나는 길은 셋이다:
+  1. **생성 전 웹 주소 검사**: 저장소의 `web_url`/`html_url`이 `base_url`과 다르다. 아무것도 만들지 않는다.
+  2. **연결 시점의 주소 정책**: 이름이 허용되지 않는 주소로 풀렸다(DNS 바뀜). 그 요청은 보내지지 않는다.
+  3. **생성 뒤 결과 검사**(`mrResult`·`prResult`): POST가 **성공한 뒤** 돌아온 MR/PR 주소가 제공자 밖이다. 이때는 **MR/PR이 이미 있다.**
+
+  그래서 재시도 전에 **반드시 19.0 (i) 명령으로 같은 `orch/<n>`의 열린 MR/PR을 본다.** 있으면 그 주소를 보고 사람이 판단한다(재시도는 그것을 다시 찾아 `bad_url`을 또 낸다. 새로 만들지는 않는다). 제공자 `base_url`과 실제 웹 주소를 비교하고(19.0 (f)(g)), 제공자 주소를 바꾸는 것은 사용자 결정이다(서명된 `set_provider`). 고친 뒤 3-5.
 - **(c) 같은 작업에 Draft PR이 둘 생겼다**(시간 초과와 재시도 사이에 기본 브랜치가 바뀐 드문 경우: 35번 7장 2). 사람이 하나를 닫는다. 이 도구는 닫지 않는다.
 - **(d) PR이 Draft가 아니다**(GitHub가 draft를 무시한 경우). broker는 그 응답을 `upstream_error`로 보지만 PR은 이미 있다. 다음 재시도는 그것을 `created:false`로 돌려준다. 사람이 GitHub에서 "Convert to draft"를 하고 보고한다.
 - W3h의 복구(18장 "복구")는 그대로다.

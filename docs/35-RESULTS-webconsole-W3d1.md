@@ -28,7 +28,8 @@
 - **바꾼 운영 코드는 한 곳이다(M2a 판정): `bad_url`이 이제 재시도할 수 있는 실패다.** M1 수정 1차 이후 제공자 경로의 `bad_url`은 거의 언제나 아무것도 만들기 **전에** 나오므로, 운영자가 제공자를 고친 뒤 재시도가 성공할 수 있어야 한다. broker가 먼저 조회하므로 재시도해도 중복 생성은 없다.
 - 웹(`internal/orch/web/static/**`)은 이 브랜치에서 바꾸지 않았다. 문구 일반화는 다른 브랜치(M2b)가 맡는다(7장 12).
 
-**M3(이 작업).** 적대 시험 8개(broker 7, orchd steps 1), 변이 표(3장), 이 문서, 런북 19장, 17번 문서 D3 정정, 19번 문서 상태 줄.
+**M3.** 적대 시험 8개(broker 7, orchd steps 1), 변이 표(3장), 이 문서, 런북 19장, 17번 문서 D3 정정, 19번 문서 상태 줄.
+**최종 검토 수정(운영 코드 한 곳).** GitLab 제공자 경로에 **포크 MR 방어**를 더했다. GitLab의 프로젝트 MR 목록에는 **포크에서 이 프로젝트로 들어온 MR**도 나온다. 그 MR의 브랜치 이름이 같을 수 있고 `web_url`도 이 프로젝트 아래라 주소 검사를 통과한다. 그래서 제3자가 포크에서 `orch/<n>`으로 연 MR이 작업의 MR로 기록될 수 있었다(GitHub는 `head.repo.full_name`으로 이미 막고 있었다). 이제 MR JSON의 `source_project_id`·`target_project_id`가 둘 다 있어야 하고, 둘 다 이번 호출의 프로젝트 id(저장소 GET이 돌려준 id, `RepoInfo.liveID`)와 같아야 한다. 조회(`matches`)와 생성 응답 모두에 적용한다. 조회에서 다르면 "없음"으로 보고 우리 것을 만든다(포크 MR은 원본 프로젝트가 달라 우리 생성을 막지 않는다). 생성 응답이 다르면 `upstream_error`다.
 
 **커밋(이 브랜치, 기준 `bbd617a` 위).** `eca2644` broker 구현 → `5749854` M1 검토 1차(생성 전 웹 주소 검사, 시험 빈틈 4개) → `c244490` orchd 시험 → `376d9fa` bad_url 재시도 가능 → (이 작업) 적대 시험, 문서.
 
@@ -37,13 +38,13 @@
 실행 환경은 2026-11-14, macOS(Apple Silicon), `go version` go1.27.1, Node v26.5.0이다. 숫자는 **M3 시험을 더한 작업 트리 위에서 처음부터 다시 돌린 전체 실행**의 것이고, 변이 실행과 겹치지 않게 돌렸다.
 - `gofmt -l internal cmd`: 출력 없음.
 - `go vet ./...`, `GOOS=linux go vet ./...`, `GOOS=darwin go vet ./...`: 통과.
-- `go test ./internal/... ./cmd/... -count=1 -race -timeout 30m`: (`-json`, `e2e` 미포함) **종료 코드 0**, 오류 출력 없음, `DATA RACE` 0건. 시험이 있는 38개 패키지 모두 `ok`. 최상위 시험 함수 **1845 통과, 0 실패, 2 건너뜀**(하위 시험 869개 모두 통과). 건너뜀 2개는 이전과 같다: `internal/orch/web` `TestDevServer`, `internal/pathfold` `TestCollisionsPerformance`. 33번 문서(W3h)와 비교하면 최상위 1813 → 1845(+32)이다: broker 452 → 477(+25 = M1 18 + M3 7), orchd api 436 → 437(+1), orchd steps +6(M2a 5 + M3 1). 이 마지막 실행에서는 `TestBrokerForeignUidAndOversizeFlood`도 통과했다(7장 9).
+- `go test ./internal/... ./cmd/... -count=1 -race -timeout 30m`: (`-json`, `e2e` 미포함) **종료 코드 0**, 오류 출력 없음, `DATA RACE` 0건. 시험이 있는 38개 패키지 모두 `ok`. 최상위 시험 함수 **1846 통과, 0 실패, 2 건너뜀**(하위 시험 869개 모두 통과; 최종 검토 수정 뒤 다시 돌린 전체 실행). 건너뜀 2개는 이전과 같다: `internal/orch/web` `TestDevServer`, `internal/pathfold` `TestCollisionsPerformance`. 33번 문서(W3h)와 비교하면 최상위 1813 → 1846(+33)이다: broker 452 → 478(+26 = M1 18 + M3 7 + 최종 검토 1), orchd api 436 → 437(+1), orchd steps +6(M2a 5 + M3 1). 이 마지막 실행에서는 `TestBrokerForeignUidAndOversizeFlood`도 통과했다(7장 9).
 - `node --test "internal/orch/web/test/*.test.js"`: **318개 전부 통과**(0 실패, 0 건너뜀). 이 브랜치는 웹을 바꾸지 않았다.
 - `go test ./internal/... -run TestConstantsAgreeWithWeb -v`: `--- PASS: TestConstantsAgreeWithWeb`. 하위 `tokens`·`providers`·`w3e`·`w3f` 모두 PASS, **`SKIP` 없음**.
 
 **W3d-1에서 더한 시험(이름).**
 - broker `mr_provider_test.go`(M1, 18개): `TestCreateMRUsesTheRegistryProviderWithoutGlobalGitLabConfig`, `TestCreateMRLegacyPathUnchanged`, `TestCreateMRRemoteNilIsNotMapped`, `TestGitHubPRCreatedAsDraftAgainstDefaultBranch`, `TestGitHubPRExistingOpenPRIsReused`, `TestGitHubPRCreateConflictRereadsTheOpenPR`, `TestGitLabProviderMRCreatedAsDraftAgainstDefaultBranch`, `TestGitHubPRAllowlistExactAndNoMerge`, `TestGitLabMRAllowlistExactAndNoMerge`, `TestPRQueryInjectionRefused`, `TestDefaultBranchSuspiciousRefused`, `TestMRUpstreamFailuresAreFixedCodesWithoutLeaks`, `TestMRConcurrentRequestsCreateOne`, 그리고 1차 수정의 `TestMRWebAddressMismatchRefusedBeforeCreate`, `TestGitHubWebAddressExactOnGitHubCom`, `TestGitLabWebAddressExact`, `TestGitLabLookupChecksEveryFilteredField`, `TestMRProviderPathConsumesTheRateLimit`.
-- broker `adversarial_w3d1_test.go`(M3, 7개): `TestW3d1OnlyProviderPlusRemoteTakesTheProviderPath`, `TestW3d1FullScenarioStaysInsideTheAllowlist`, `TestW3d1BranchSeparatorsRefusedBeforeAnyCall`, `TestW3d1CanaryTokensNeverLeave`, `TestW3d1HostileProviderAnswers`(큰 본문·리다이렉트(따라가지 않음)·HTML·draft:false·포크 head), `TestW3d1QuotaAndConcurrency`(동시 5요청에 생성 요청 1건, 한도 소비), `TestW3d1BadURLThenFixedProviderCreatesOnce`.
+- broker `adversarial_w3d1_test.go`(M3, 7개): `TestW3d1OnlyProviderPlusRemoteTakesTheProviderPath`, `TestW3d1FullScenarioStaysInsideTheAllowlist`, `TestW3d1BranchSeparatorsRefusedBeforeAnyCall`, `TestW3d1CanaryTokensNeverLeave`, `TestW3d1HostileProviderAnswers`(큰 본문·리다이렉트(따라가지 않음)·HTML·draft:false·포크 head), `TestW3d1QuotaAndConcurrency`(동시 5요청에 생성 요청 1건, 한도 소비), `TestW3d1BadURLThenFixedProviderCreatesOnce`, 그리고 최종 검토 수정의 `TestW3d1GitLabForkMRIsNeverOurs`(포크 MR, 다른 대상 프로젝트, 프로젝트 id 없는 답, 다른 원본 프로젝트를 말하는 생성 응답; id 없는 행은 GET으로 확인한 id로 비교).
 - orchd steps `mr_provider_test.go`: `TestGitHubPRResultRecordedAsCreated`, `TestOddMRURLsRejected`, `TestMRCodeToStateTable`, `TestMRHookRunsEvenWhenNothingWasPushed`, `TestBadURLRetryCanSucceedAfterTheProviderIsFixed`. `adversarial_w3d1_test.go`: `TestW3d1BadURLRetryEndToEndThroughTheBrokerClient`(실제 MR 훅 + 실제 `BrokerMR` + 대본대로 답하는 broker 소켓: bad_url → bad_url → 성공).
 - orchd api `mr_provider_test.go`: `TestTaskViewExposesProviderMRURL`.
 
@@ -88,7 +89,15 @@
 | O01 | orchd: bad_url을 다시 최종으로 | 잡힘(적대) | TestW3d1BadURLRetryEndToEndThroughTheBrokerClient |
 | O02 | orchd: create_mr에 repo를 보내지 않음 | 잡힘(적대) | 같은 시험 |
 
-**요약: 26개 중 잡힘 25(그중 2개는 적대 시험을 보강한 뒤), 생존 0, 동등 1(A15).** 콘텐츠 형식(Content-Type) 검사는 코드에 없다. HTML 응답은 JSON 해석이 실패해 `upstream_error`가 되며, 시험(`gh html`·`gl html`)이 그것을 고정한다. 그래서 따로 변이할 대상이 없다.
+| F1 | GitLab MR의 프로젝트 id 검사 빼기(조회·생성 모두) | 잡힘(적대) | TestW3d1GitLabForkMRIsNeverOurs |
+| F2 | `source_project_id` 검사만 빼기 | 잡힘(적대) | 같은 시험 |
+| F3 | `target_project_id` 검사만 빼기 | 잡힘(적대, 보강 후) | 처음에는 살아남았다 → "다른 대상 프로젝트로 가는 MR" 사례를 더해 잡았다 |
+| F4 | 생성 응답의 id 검사 빼기 | 잡힘(적대) | 같은 시험 |
+| F5 | id가 없는 답을 받아들이기 | 잡힘(적대) | 같은 시험 |
+| F6 | 핸들러가 GET으로 확인한 id를 넘기지 않음 | 잡힘(적대) | FullScenario, QuotaAndConcurrency, BadURLThenFixed, ForkMR |
+| F7 | 조회만 id를 무시(생성은 검사) | 잡힘(적대) | 같은 시험 |
+
+**요약: 33개 중 잡힘 32(그중 3개는 적대 시험을 보강한 뒤), 생존 0, 동등 1(A15).** F1~F7은 최종 검토 수정의 변이다(같은 복사본, `/tmp/w3d1-m3/mutate_fork.py`). 콘텐츠 형식(Content-Type) 검사는 코드에 없다. HTML 응답은 JSON 해석이 실패해 `upstream_error`가 되며, 시험(`gh html`·`gl html`)이 그것을 고정한다. 그래서 따로 변이할 대상이 없다.
 
 ## 4. 코드 → 상태 → 재시도 표 (orchd, M2a 수정 뒤)
 
@@ -122,6 +131,7 @@
 | M1 검토 1차(Important) | 웹 주소를 생성 **뒤에만** 확인하면, 주소가 다를 때 Draft를 만든 뒤 `bad_url`이 났다. 그런데 orchd는 bad_url을 최종으로 봐서 작업마다 Draft가 쌓일 수 있었다. → **생성 전에** 저장소 웹 주소를 같은 규칙으로 확인하고, 다르면 POST 없이 `bad_url`. 생성 뒤 확인은 이중 방어로 남긴다 | 변이 A11 |
 | M1 검토 1차 빈틈 4개 | GitLab 조회가 모든 필터 필드를 확인하는지, GitLab 생성 응답의 draft:false 거절, 웹 주소 완전 일치(접두 일치 금지), 제공자 경로의 한도 소비 → 시험 추가 | M1 수정 1차 변이 |
 | M2a 판정 | bad_url은 재시도 가능하다(위 4장). 웹 `task.js`의 `MR_NO_RETRY`·bad_url 문구는 M2b가 고친다 | 7장 12 |
+| 최종 검토 | 병합 가능, Blocker/Critical 없음. Important 1: GitLab 포크 MR 방어(위 1장, 변이 F1~F7). 문서: 복구 (b)의 bad_url 세 경로, (f)의 권한 값, (e)의 샌드박스 밖 점검, 본문 공개(사용자 결정 대기)와 정책 밖의 자동 생성, 본문 마크다운 | 7장 13~15 |
 
 ## 6. 실서버·실제 GitHub·GitLab에서 확인하지 못한 것 (NOT verified on the real server)
 
@@ -148,6 +158,9 @@
 10. **외부 주소의 MR/PR이 이미 있는 경우**에는 재시도할 때마다 bad_url이 반복된다(broker 호출 한 번씩, 생성 없음).
 11. **등록부 `Path`가 심볼릭 링크를 포함하면** 작업의 실제 경로와 달라 skipped(그리고 게시는 기본 원격)가 된다. W3d-1 이전부터 있던 문제이고, 실서버 `repo_roots`(`/home/orch/repos`)는 링크가 아니다(컨트롤러 확인).
 12. **웹 문구는 이 브랜치에서 GitLab 전용이다**(6장). M2b가 병합되기 전에 배포하면 bad_url 작업에 재시도 단추가 보이지 않는다. 이때는 CLI·API(`POST /api/v1/tasks/{id}/mr`)로 재시도한다.
+13. **PR/MR 본문은 공개된다(사용자 결정 대기, 고르지 않음).** 제목에는 작업 요청의 첫 줄(120자까지)이 들어간다. 설명에는 요청 전체를 한 줄로 만든 요약(400자까지), 요청자(`actor`), 브랜치, head 커밋, 판정이 들어간다. 공개 저장소에서는 누구나 본다. 비밀 검사(`looks_like_secret`)는 거치지만, 비밀이 아닌 내부 정보는 막지 않는다.
+14. **Draft MR/PR 생성은 자율 정책·정책 허용 목록이 다스리지 않는다.** MR 훅은 `publishing → done`마다 돈다. 정책의 `draft_pr` 항목은 옛 게시기(`publish.go`)의 것이다. 그래서 `registered=L1`, 허용 목록 `[push_branch]`이면 push는 승인 없이 되고, 모든 제공자 연결 프로젝트에서 Draft MR/PR이 자동으로 만들어진다. MR 생성만 끄는 스위치는 없다(`--broker-socket`을 빼면 broker의 다른 기능도 꺼진다).
+15. **본문 마크다운은 이스케이프하지 않는다(legacy 경로와 같다).** 다만 요청에서 온 글자는 모두 `cleanLine`을 거친다. 제목 힌트·요약·판정·요청자에서 `[]()<>`*_~|\!@#%&$^{}`와 제어·서식 문자가 지워지고, `://`와 `www.`는 링크가 되지 않게 바뀐다(`mr.go`). 그래서 요청 문장에서 `@멘션`·`#참조`·링크·이미지는 만들어지지 않는다(최종 검토는 "@멘션·#참조로 알림이 갈 수 있다"고 적었지만, 코드를 다시 읽어 보니 그 글자들은 지워진다). 남는 마크다운은 고정 틀(목록 `- `, 브랜치·head의 백틱)뿐이다. `cleanLine`이 놓치는 표기(예: 그 밖의 플랫폼 자동 링크 규칙)는 시험하지 않았다.
 
 ## 8. 사용자 결정 목록
 
