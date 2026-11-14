@@ -1358,3 +1358,8 @@ test('TestRetryCloneAlreadyClonedNeedsChecking', async () => {
   assert.ok(!(note.className || '').toString().split(' ').includes('ok'), 'no success styling');
   assert.ok(byData(c.root, 'step', 'clone').every((e) => !/done|ok/.test(e.getAttribute('data-state') || '')), 'the clone step is not ticked');
 });
+
+test('TestEditWarningSaysNewTokenPermissionsApplyP2', () => {
+  // fix round 1: replacing the token is a permission change, said in the visible warning
+  assert.ok(P.EDIT_WARNING.includes('새 토큰의 권한이 적용됩니다') && P.EDIT_WARNING.includes('바로 적용'), P.EDIT_WARNING);
+});

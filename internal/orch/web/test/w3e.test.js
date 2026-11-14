@@ -735,6 +735,7 @@ test('TestLinkProjectFlow', async () => {
   await until(() => byData(c3.root, 'result', 'error').length === 1, 'link_partial');
   assert.ok(text(c3.root).includes(P.ERROR_TEXT.link_partial));
   assert.match(text(byData(c3.root, 'orphan', 'notice')[0]), /원래 있던 저장소입니다\. 지우지 마세요\. 배포 키만 직접 떼세요/);
+  assert.match(text(byData(c3.root, 'orphan', 'notice')[0]), /이 도구는 이 저장소를 지우지 않습니다/, 'fix round 1: says the tool never deletes it');
   assert.ok(!text(c3.root).includes('이 도구가 만든 것'));
   assert.equal(text(byData(c3.root, 'orphan', 'project')[0]).trim(), 'octo/Hello-World');
   assert.ok(!text(c3.root).includes('SERVER-WORDS'));

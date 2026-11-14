@@ -1702,6 +1702,8 @@ test('TestRemoveFlowErrorTextsW3g', async () => {
     const t = text(byData(c.root, 'result', 'unknown')[0]);
     if (detach) assert.ok(t === RT.unknownDetach && t.includes('이미 떼어졌을 수'), t);
     else assert.equal(t, D.DEL_TEXT.unknown.remove_project);
+    // fix round 1: the visible line says the clone may have been deleted and that nothing is retried
+    if (!detach) assert.ok(t.split('\n')[0].includes('복제본') && t.includes('지워졌을 수도') && t.split('\n')[0].includes('자동으로 다시 시도하지 않았습니다'), t);
     await sleep(30);
     assert.equal(posts(c, '/api/v1/projects/remove/apply').length, 1, 'never retried');
   }
@@ -1711,7 +1713,7 @@ test('TestRemoveFlowErrorTextsW3g', async () => {
   await sign(c3);
   await until(() => byData(c3.root, 'result', 'unknown').length === 1, 'partial detach');
   const t3 = text(c3.root);
-  assert.ok(t3.includes(RT.partialDetach) && RT.partialDetach.includes('이미 떼어졌을 수') && RT.partialDetach.includes('지우지 않았습니다'), t3);
+  assert.ok(t3.includes(RT.partialDetach) && RT.partialDetach.includes('이미 떼어졌을 수') && RT.partialDetach.includes('지우지 않았') && RT.partialDetach.split('\n')[0].includes('자동으로 다시 시도하지 않았습니다'), t3);
   assert.ok(!t3.includes('원격 저장소 삭제 결과'), 'not the remote deletion screen');
   assert.equal(fkey(c3, 'again-remote'), undefined);
   assert.equal(fkey(c3, 'again-local'), undefined);
@@ -1959,7 +1961,37 @@ test('TestChoiceScreenOneShortLinePerOptionP2', async () => {
   }
   const remote = byData(ctx.root, 'choice', 'remote')[0];
   assert.ok(text(byTag(remote, 'p')[0]).includes('되돌릴 수 없음'), 'the irreversible option says so');
-  assert.ok(text(byTag(byData(ctx.root, 'choice', 'local')[0], 'p')[0]).includes('원격 저장소는 남습니다'), 'what stays');
+  // true with and without a remote (fix round 1)
+  assert.ok(text(byTag(byData(ctx.root, 'choice', 'local')[0], 'p')[0]).includes('원격은 건드리지 않습니다'), 'what stays');
   // the details (typing the name, counts, what is kept) are on the next screen, not here
   assert.ok(!text(ctx.root).includes('직접 입력'), text(ctx.root));
+});
+
+test('TestFixRound1SafetyWordingP2', async () => {
+  // the detach hint never claims "nothing is deleted" for an unknown outcome (the key may already be off)
+  assert.ok(D.DEL_TEXT.detachHint.includes('결과를 알 수 없으면 등록과 복제본은 지우지 않습니다'), D.DEL_TEXT.detachHint);
+  assert.ok(!D.DEL_TEXT.detachHint.includes('아무것도 지우지 않습니다'), D.DEL_TEXT.detachHint);
+  // the remote target says the screen does not know the visibility; the also_local fact names the key folder
+  const ctx = await mountProjects();
+  await toConfirm(ctx, 'mine', 'remote', async () => { typeInto(typed(ctx), 'Hello-World'); await alsoAndAck(ctx); });
+  assert.ok(factsOf(ctx).also_local !== undefined);
+  const lbl = text(findAll(ctx.root, (e) => e.getAttribute && e.getAttribute('data-field') === 'also_local')[0]);
+  assert.ok(lbl.includes('배포 키 폴더') && lbl.includes('also_local'), lbl);
+  const c2 = await mountProjects();
+  await openDelete(c2, 'mine');
+  await pick(c2, 'remote');
+  assert.ok(text(byData(c2.root, 'targets', 'list')[0]).includes('공개 여부는 알 수 없음'), text(byData(c2.root, 'targets', 'list')[0]));
+  // every disclosure has a name of its own; a repaint keeps it open
+  const R = await import('../static/render.js');
+  const a = R.whyBox('원인 하나. 둘', null, '첫 메시지입니다. 다음');
+  const b = R.whyBox('다른 원인', null, '둘째 메시지');
+  assert.equal(a.childNodes[0].getAttribute('aria-label'), '자세히: 첫 메시지입니다');
+  assert.notEqual(a.childNodes[0].getAttribute('aria-label'), b.childNodes[0].getAttribute('aria-label'));
+  assert.equal(a.childNodes[0].textContent, '자세히', 'the visible text stays');
+  a.open = true;
+  for (const fn of a.listeners.toggle) fn();
+  assert.equal(R.whyBox('원인 하나. 둘').hasAttribute('open'), true, 'reopened after a repaint');
+  a.open = false;
+  for (const fn of a.listeners.toggle) fn();
+  assert.equal(R.whyBox('원인 하나. 둘').hasAttribute('open'), false);
 });

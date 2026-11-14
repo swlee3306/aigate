@@ -709,7 +709,7 @@ export function orphanNotice(origin, kind) {
   const host = hostName(kind);
   if (origin !== 'linked' && origin !== 'created') return ORPHAN_UNKNOWN_NOTICE;
   if (origin === 'linked') {
-    return '원래 있던 저장소입니다. 지우지 마세요. 배포 키만 직접 떼세요: ' + host + ' 저장소의 Deploy keys에서 제목이 orchd로 시작하는 키';
+    return '원래 있던 저장소입니다. 지우지 마세요. 배포 키만 직접 떼세요: ' + host + ' 저장소의 Deploy keys에서 제목이 orchd로 시작하는 키. 이 도구는 이 저장소를 지우지 않습니다';
   }
   return '이 도구가 만든 것: ' + host + '에서 직접 지우세요(등록되지 않아 이 도구는 지우지 않습니다)\n같은 이름으로 다시 만들려면 먼저 그 ' + (kind === 'github' ? '저장소' : '프로젝트') + '를 정리하세요';
 }
@@ -1040,7 +1040,7 @@ export function makeFlow(ctx, cfg) {
 export const li = (k, v, attrs) => el('li', attrs || {}, [el('b', {}, k), ': ', el('span', { class: 'mono' }, v)]);
 
 export function noteNode(note) {
-  return note ? [el('p', { class: note.error ? ['note', 'err'] : ['note', 'ok'], role: note.error ? 'alert' : 'status' }, note.text), whyBox(note.why)] : null;
+  return note ? [el('p', { class: note.error ? ['note', 'err'] : ['note', 'ok'], role: note.error ? 'alert' : 'status' }, note.text), whyBox(note.why, null, note.text)] : null;
 }
 
 // confirmPanel draws the confirmation screen of a flow in the `confirm` phase.
@@ -1085,7 +1085,7 @@ export function confirmPanel(flow, opts) {
 
 export { TEXT as FLOW_TEXT };
 
-export const EDIT_WARNING = '서명하면 이 제공자를 쓰는 모든 프로젝트의 만들기·복제·게시에 바로 적용됩니다\n사용 중인 제공자는 주소를 바꿀 수 없고 토큰만 바꿀 수 있습니다';
+export const EDIT_WARNING = '서명하면 이 제공자를 쓰는 모든 프로젝트의 만들기·복제·게시에 바로 적용됩니다\n토큰을 바꾸면 새 토큰의 권한이 적용됩니다. 사용 중인 제공자는 주소를 바꿀 수 없습니다';
 
 // --- the providers screen ----------------------------------------------------
 

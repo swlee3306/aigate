@@ -328,6 +328,10 @@ body { min-height: 100vh; min-height: 100dvh; }
   .rail nav::-webkit-scrollbar { display: none; }
   .rail a.nav { flex: none; margin: 0; padding: 0 12px; gap: 8px; white-space: nowrap; }
   .rail a.nav svg { display: none; }
+  /* the menu scrolls sideways (overflow clips): keep the focus ring inside the tab, and keep focused content below the sticky row */
+  .rail nav { padding: 3px 0; }
+  .rail a.nav:focus-visible { outline-offset: -2px; }
+  html { scroll-padding-top: 72px; }
   .rail .badge { margin-left: 0; }
   .top { padding: 4px 8px; }
   .pills { flex-wrap: wrap; justify-content: flex-end; }
@@ -363,6 +367,6 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .why > summary:hover { color: var(--muted); }
 .why > p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .trunc .why { color: var(--muted); }
-@media (pointer: coarse) { .why > summary { padding: 10px 0; } }
+@media (pointer: coarse) { .why > summary { display: flex; align-items: center; min-height: 44px; padding: 0; } }
 /* a fixed message keeps its two lines (state, then what to do): "\n" in the text is a line break */
 .note, .lead, .hint, .trunc, .banner, .why > p { white-space: pre-line; }
