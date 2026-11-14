@@ -11,7 +11,8 @@
 //   ctx.get/post     API helpers from ./api.js (errors are ApiError)
 //   ctx.poll(fn, ms) poll() bound to the live pill and pause button; stopped
 //                    automatically when the user leaves the view
-//   ctx.setCrumb(s)  text of the breadcrumb
+//   ctx.setCrumb(s)  name of the screen, shown in the tab title (the h1 is
+//                    the only on-page title)
 //   ctx.onLeave(cb)  cleanup callback, run before the next view
 //   ctx.signal       AbortSignal, aborted on leave
 //   ctx.onAuthenticated(session)   (login view) enter the console
@@ -112,9 +113,15 @@ function setAuthUI(authed) {
 
 function setNav(name) {
   const item = navItem(name);
+  let cur = null;
   for (const a of document.querySelectorAll('#mainnav a.nav')) {
-    if (a.getAttribute('data-nav') === item) a.setAttribute('aria-current', 'page');
-    else a.removeAttribute('aria-current');
+    if (a.getAttribute('data-nav') === item) { a.setAttribute('aria-current', 'page'); cur = a; } else a.removeAttribute('aria-current');
+  }
+  // On a phone the menu is one scrollable row: keep the current tab in view
+  // (scrollLeft only, so the page itself never scrolls).
+  const nav = $('mainnav');
+  if (cur && nav.scrollWidth > nav.clientWidth) {
+    nav.scrollLeft = Math.max(0, cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2);
   }
 }
 
@@ -127,7 +134,7 @@ function makeCtx(params, authed) {
     get,
     post,
     poll: bindPoll,
-    setCrumb: (s) => { $('crumb').textContent = ''; $('crumb').append(el('b', {}, String(s))); },
+    setCrumb: (s) => { document.title = String(s) + ' · orch 콘솔'; },
     onLeave: (cb) => { if (typeof cb === 'function') state.cleanups.push(cb); },
     setLeaveGuard: (fn) => { state.guard = typeof fn === 'function' ? fn : null; },
     signal: state.ctl.signal,
