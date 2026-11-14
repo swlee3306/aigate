@@ -112,7 +112,7 @@ test('TestMRStatesRendered', async () => {
   for (const u of ['javascript:alert(1)', 'data:text/html,x', 'http://u:p@h/x', 'http://h/a b', '']) {
     const c = renderTask({ ...created, task: { ...created.task, mr_url: u } }, {});
     assert.equal(links(mrSection(c)).length, 0, JSON.stringify(u));
-    assert.match(text(mrSection(c)), /GitLab에서 확인/);
+    assert.match(text(mrSection(c)), /GitLab·GitHub 화면에서 확인/);
     assert.doesNotMatch(text(c), /javascript|data:text/);
   }
 
@@ -130,12 +130,13 @@ test('TestMRStatesRendered', async () => {
 
   // failed: fixed sentence (never the server's code text) and a retry button
   const f = mrSection(renderTask({ ...failed, task: { ...failed.task, mr_code: '<img src=x onerror=alert(1)>' } }, {}));
-  assert.match(text(f), /병합 요청을 만들지 못했습니다/);
+  assert.match(text(f), /병합 요청\(MR\/PR\)을 만들지 못했습니다/);
   assert.doesNotMatch(text(f), /onerror|<img/, 'the code is not echoed unless it is a known one');
   assert.ok(btn(f, '다시 시도'));
   noHostile(f);
   const known = mrSection(renderTask(failed, {}));
-  assert.match(text(known), /병합 요청을 만들지 못했습니다/);
+  assert.match(text(known), /병합 요청\(MR\/PR\)을 만들지 못했습니다/);
+  assert.match(text(known), /GitLab·GitHub 호출에 실패했습니다/, 'upstream_error names both providers');
 
   // retry: ONE POST on a double click, then the page is refreshed with the new state
   const g = gate();
@@ -168,6 +169,7 @@ test('TestMRRetryErrorsFixedTexts', async () => {
     [409, 'mr_not_applicable', /만들 수 없습니다/],
     [409, 'mr_already_created', /이미 만들어/],
     [502, 'upstream_error', /만들지 못했습니다/],
+    [502, 'bad_url', /주소를 확인하지 못해 저장하지 않았습니다/],
     [404, 'not_found', /찾을 수 없습니다/],
     [429, 'rate_limited', /요청이 많아/],
     [0, 'network', /서버에 연결하지 못했습니다/],
@@ -188,4 +190,66 @@ test('TestMRRetryErrorsFixedTexts', async () => {
     assert.equal(ctx.posts.length, 1);
     assert.equal(ctx.posts[0].opts && ctx.posts[0].opts.noRetry429, true, 'no automatic 429 retry');
   }
+});
+
+// ===== M2b: GitHub pull requests, provider-neutral words, bad_url retryable =====
+
+test('TestMRCreatedLinkWordsFollowTheURLKindM2b', () => {
+  // GitLab merge request
+  const gl = mrSection(renderTask(created, {}));
+  assert.match(text(links(gl)[0]), /^GitLab에서 병합 요청\(MR\) !7 보기/);
+  assert.match(text(gl), /초안\(Draft\).*GitLab에서 사람이/);
+  // GitHub pull request: a normal safe link with fixed attributes
+  const pr = { ...created, task: { ...created.task, mr_url: 'https://github.com/o/r/pull/3', mr_iid: 3 } };
+  const sec = mrSection(renderTask(pr, {}));
+  const a = links(sec);
+  assert.equal(a.length, 1);
+  assert.equal(a[0].getAttribute('href'), 'https://github.com/o/r/pull/3');
+  assert.equal(a[0].getAttribute('target'), '_blank');
+  assert.equal(a[0].getAttribute('rel'), 'noopener noreferrer');
+  assert.match(text(a[0]), /^GitHub에서 병합 요청\(PR\) #3 보기/);
+  assert.match(text(sec), /초안\(Draft\).*GitHub에서 사람이/);
+  // neither shape: neutral words, still a link when the URL is safe
+  const odd = mrSection(renderTask({ ...created, task: { ...created.task, mr_url: 'https://git.example.com/x', mr_iid: 9 } }, {}));
+  assert.match(text(links(odd)[0]), /병합 요청\(MR\/PR\) 9 보기/);
+  // unsafe URLs on a GitHub-looking value are refused as before
+  for (const u of ['javascript:alert(1)//github.com/o/r/pull/3', 'https://u:p@github.com/o/r/pull/3', 'https://github.com/o/r/pull/3 x']) {
+    const c = mrSection(renderTask({ ...pr, task: { ...pr.task, mr_url: u } }, {}));
+    assert.equal(links(c).length, 0, u);
+    assert.doesNotMatch(text(c), /javascript/);
+  }
+  // skipped says MR/PR, not GitLab
+  const sk = mrSection(renderTask(skipped, {}));
+  if (sk) assert.match(text(sk), /MR\/PR/);
+});
+
+test('TestMRBadUrlIsRetryableM2b', async () => {
+  const bad = { ...failed, task: { ...failed.task, mr_code: 'bad_url' } };
+  const sec = mrSection(renderTask(bad, {}));
+  const note = findAll(sec, (e) => e.getAttribute('data-mr-code') === 'bad_url')[0];
+  const lines = text(note).split('\n');
+  assert.equal(lines.length, 2, 'state, then what to do');
+  assert.match(lines[0], /MR\/PR/);
+  assert.match(lines[0], /저장하지 않았습니다/);
+  assert.match(lines[0], /브랜치\)는 그대로/, 'the work result is kept');
+  assert.match(lines[1], /제공자 주소를 확인한 뒤 다시 시도/);
+  assert.match(lines[1], /이미 만들어졌을 수/, 'it may already exist at the provider');
+  assert.doesNotMatch(text(note), /GitLab이 돌려준/, 'no GitLab-only wording');
+  const d = findAll(sec, (e) => e.tagName === 'DETAILS')[0];
+  assert.ok(d && !d.hasAttribute('open') && /두 번 만들어지지 않습니다/.test(text(d)), 'the cause is one tap away');
+  assert.ok(btn(sec, '다시 시도'), 'bad_url now has a retry');
+  // created and skipped still have no retry button
+  assert.equal(btn(mrSection(renderTask(created, {})), '다시 시도'), undefined);
+  const sk = mrSection(renderTask(skipped, {}));
+  if (sk) assert.equal(btn(sk, '다시 시도'), undefined);
+  // the retry posts once and the refreshed task shows the PR link
+  let made = false;
+  const ctx = await mount(bad, {
+    'POST /api/v1/tasks/52/mr': async () => { made = true; return {}; },
+    '/api/v1/tasks/52/events': () => (!made ? structuredClone(bad) : { ...created, task: { ...created.task, id: 52, mr_url: 'https://github.com/o/r/pull/3', mr_iid: 3 } }),
+  });
+  click(btn(ctx.root, '다시 시도'));
+  await ctx.settle();
+  assert.equal(ctx.posts.length, 1);
+  assert.match(text(links(mrSection(ctx.root))[0]), /GitHub에서 병합 요청\(PR\) #3/);
 });

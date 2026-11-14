@@ -176,6 +176,34 @@ func TestDevServer(t *testing.T) {
 		file := name
 		mux.HandleFunc("/api/v1/tasks/"+id+"/events", func(w http.ResponseWriter, r *http.Request) { serve(w, fixture(file)) })
 	}
+	// M2b: a bad_url failure (now retryable; the retry here creates a GitHub PR) and a created GitHub PR,
+	// both derived in memory from the golden fixtures (which stay as they are).
+	withTask := func(file string, id int, over map[string]any) []byte {
+		var doc map[string]any
+		_ = stdjson.Unmarshal(fixture(file), &doc)
+		task, _ := doc["task"].(map[string]any)
+		task["id"] = id
+		for k, v := range over {
+			task[k] = v
+		}
+		b, _ := stdjson.Marshal(doc)
+		return b
+	}
+	var badURLRetried bool
+	mux.HandleFunc("/api/v1/tasks/55/events", func(w http.ResponseWriter, r *http.Request) {
+		if badURLRetried {
+			serve(w, withTask("task-mr-created.json", 55, map[string]any{"mr_url": "https://github.com/o/r/pull/3", "mr_iid": 3}))
+			return
+		}
+		serve(w, withTask("task-mr-failed.json", 55, map[string]any{"mr_code": "bad_url"}))
+	})
+	mux.HandleFunc("/api/v1/tasks/55/mr", func(w http.ResponseWriter, r *http.Request) {
+		badURLRetried = true
+		json(w, `{"mr_state":"created"}`)
+	})
+	mux.HandleFunc("/api/v1/tasks/56/events", func(w http.ResponseWriter, r *http.Request) {
+		serve(w, withTask("task-mr-created.json", 56, map[string]any{"mr_url": "https://github.com/o/r/pull/3", "mr_iid": 3}))
+	})
 	mux.HandleFunc("/api/v1/tasks/52/mr", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(502)
 		json(w, `{"error":{"code":"upstream_error","message":"dev <img src=x onerror=alert(1)>","reason":"코드: upstream_error"}}`)
