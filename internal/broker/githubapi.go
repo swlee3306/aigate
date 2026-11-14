@@ -36,6 +36,10 @@ import (
 //	PUT  /repos/{owner}/{repo}/branches/{branch}/protection   only for a repo created in THIS flow
 //	POST /repos/{owner}/{repo}/keys                     deploy key
 //
+// W3d-1 adds two rows (githubMRRows): GET and POST /repos/{owner}/{repo}/pulls,
+// to find the open pull request of an orch branch and to create a DRAFT one.
+// Nothing reads, edits, merges or closes a single pull request (/pulls/{n}...).
+//
 // There is no DELETE, no PATCH, no merge, no fork/transfer/hook and no token
 // endpoint anywhere in this file. (PUT appears twice, both create-only:
 // a new file without `sha`, and the protection of a repository this flow just
@@ -120,8 +124,35 @@ var githubDeleteRows = []allowEntry{
 	gal("DELETE", `repos/`+ghOwner+`/`+ghRepo+`/keys/`+reID),
 }
 
+// githubMRRows are the W3d-1 rows (create_mr through a GitHub provider), kept
+// apart like githubDeleteRows; githubAllowed consults them too.
+// TestGitHubPRAllowlistExactAndNoMerge pins the exact set.
+//
+//	GET  /repos/{owner}/{repo}/pulls   ?head={owner}:orch/<n>&base={default branch}&state=open (all three, nothing else)
+//	POST /repos/{owner}/{repo}/pulls   body title, head, base, body, draft:true
+//
+// The row's path ends at /pulls: no /pulls/{n}, /merge, /reviews or
+// /update-branch shape can pass, and PATCH/PUT/DELETE have no row.
+var githubMRRows = []allowEntry{
+	gal("GET", `repos/`+ghOwner+`/`+ghRepo+`/pulls`, "head", "base", "state"),
+	gal("POST", `repos/`+ghOwner+`/`+ghRepo+`/pulls`),
+}
+
+// ghPullsQueryOK checks the VALUES of the pull request list query: exactly one
+// head, base and state; head is the repository owner of the path, a colon and
+// an orch branch (no other owner, so no fork); base is a plain branch name;
+// state is open.
+func ghPullsQueryOK(owner string, q url.Values) bool {
+	if len(q) != 3 || len(q["head"]) != 1 || len(q["base"]) != 1 || len(q["state"]) != 1 {
+		return false
+	}
+	o, br, ok := strings.Cut(q.Get("head"), ":")
+	return ok && o == owner && mrBranchRE.MatchString(br) && validBaseBranch(q.Get("base")) && q.Get("state") == "open"
+}
+
 func githubAllowed(method, path string, q url.Values) bool {
-	for _, e := range append(append([]allowEntry(nil), githubAllowlist...), githubDeleteRows...) {
+	rows := append(append([]allowEntry(nil), githubAllowlist...), githubDeleteRows...)
+	for _, e := range append(rows, githubMRRows...) {
 		if e.method != method || !e.path.MatchString(path) {
 			continue
 		}
@@ -146,6 +177,9 @@ func githubAllowed(method, path string, q url.Values) bool {
 			if !ok {
 				return false
 			}
+		}
+		if e.path == githubMRRows[0].path && e.method == http.MethodGet && !ghPullsQueryOK(segs[1], q) {
+			return false
 		}
 		return true
 	}
@@ -715,4 +749,105 @@ func (a *GitHubAPI) AddDeployKey(ctx context.Context, repo RepoInfo, title, key 
 		return ghBadResponse()
 	}
 	return nil
+}
+
+// ---------- pull requests (W3d-1) ----------
+
+type ghRefJSON struct {
+	Ref  *string `json:"ref"`
+	Repo *struct {
+		FullName *string `json:"full_name"`
+	} `json:"repo"`
+}
+
+type ghPRJSON struct {
+	Number  *int64     `json:"number"`
+	HTMLURL *string    `json:"html_url"`
+	State   *string    `json:"state"`
+	Draft   *bool      `json:"draft"`
+	Head    *ghRefJSON `json:"head"`
+	Base    *ghRefJSON `json:"base"`
+}
+
+// matches: an open pull request from branch of THIS repository (not a fork's
+// branch of the same name) into base. GitHub's filter is checked, not trusted.
+func (p ghPRJSON) matches(full, branch, base string) bool {
+	return p.State != nil && *p.State == "open" &&
+		p.Head != nil && p.Head.Ref != nil && *p.Head.Ref == branch &&
+		p.Head.Repo != nil && p.Head.Repo.FullName != nil && strings.EqualFold(*p.Head.Repo.FullName, full) &&
+		p.Base != nil && p.Base.Ref != nil && *p.Base.Ref == base
+}
+
+// webRoot is where GitHub serves the web pages of this API host: github.com
+// for api.github.com, the host itself for an Enterprise Server.
+func (a *GitHubAPI) webRoot() string {
+	if a.prefix == "" {
+		return "https://github.com"
+	}
+	return a.base
+}
+
+// prResult checks number and html_url: the URL must be the pull request page
+// of this repository on this provider's web host (ErrBadURL otherwise).
+func (a *GitHubAPI) prResult(p ghPRJSON, full string) (MR, error) {
+	if p.Number == nil || *p.Number <= 0 || p.HTMLURL == nil {
+		return MR{}, ghBadResponse()
+	}
+	root := a.webRoot()
+	want := root + "/" + full + "/pull/" + strconv.FormatInt(*p.Number, 10)
+	u := *p.HTMLURL
+	if !printable(u) || !strings.HasPrefix(u, root+"/") || !strings.EqualFold(u, want) {
+		return MR{}, ErrBadURL
+	}
+	return MR{IID: *p.Number, WebURL: u}, nil
+}
+
+// FindOpenMR finds the open pull request of repo from branch (an orch branch of
+// the same repository) into base. found is false when there is none.
+func (a *GitHubAPI) FindOpenMR(ctx context.Context, repo RepoInfo, branch, base string) (MR, bool, error) {
+	owner, name, ok := splitGH(repo.Path)
+	if !ok || !mrBranchRE.MatchString(branch) || !validBaseBranch(base) {
+		return MR{}, false, ErrBadInput
+	}
+	q := url.Values{"head": {owner + ":" + branch}, "base": {base}, "state": {"open"}}
+	raw, err := a.do(ctx, http.MethodGet, "/repos/"+owner+"/"+name+"/pulls", q, nil, http.StatusOK)
+	if err != nil {
+		return MR{}, false, err
+	}
+	var list []ghPRJSON
+	if !decodeFields(raw, &list) {
+		return MR{}, false, ghBadResponse()
+	}
+	for _, p := range list {
+		if !p.matches(repo.Path, branch, base) {
+			continue
+		}
+		mr, err := a.prResult(p, repo.Path)
+		return mr, err == nil, err
+	}
+	return MR{}, false, nil
+}
+
+// CreateDraftMR creates a DRAFT pull request from in.SourceBranch (same
+// repository: head carries no owner) into in.TargetBranch. A request that is
+// not a draft is refused before anything is sent. errConflict: GitHub answered
+// 422 (most often: an open pull request for the branch exists already).
+func (a *GitHubAPI) CreateDraftMR(ctx context.Context, repo RepoInfo, in MRCreate) (MR, error) {
+	owner, name, ok := splitGH(repo.Path)
+	if !ok || !in.Draft || !mrBranchRE.MatchString(in.SourceBranch) || !validBaseBranch(in.TargetBranch) || in.Title == "" {
+		return MR{}, ErrBadInput
+	}
+	body := map[string]any{"title": in.Title, "head": in.SourceBranch, "base": in.TargetBranch, "body": in.Description, "draft": true}
+	raw, err := a.do(ctx, http.MethodPost, "/repos/"+owner+"/"+name+"/pulls", nil, postJSON(body), http.StatusCreated)
+	if err != nil {
+		if ErrCode(err) == CodeGitHubRefused && ErrStatus(err) == http.StatusUnprocessableEntity {
+			return MR{}, errConflict
+		}
+		return MR{}, err
+	}
+	var p ghPRJSON
+	if !decodeFields(raw, &p) || !p.matches(repo.Path, in.SourceBranch, in.TargetBranch) || p.Draft == nil || !*p.Draft {
+		return MR{}, ghBadResponse()
+	}
+	return a.prResult(p, repo.Path)
 }

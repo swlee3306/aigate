@@ -37,6 +37,11 @@ import (
 //	POST /api/v4/projects/{id}/protected_branches
 //	POST /api/v4/projects/{id}/deploy_keys
 //
+// W3d-1 adds two rows (gitlabMRRows): GET and POST
+// /api/v4/projects/{id or path}/merge_requests, to find the open merge request
+// of an orch branch and to create a DRAFT one. No single merge request
+// (/merge_requests/{iid}...) is read, edited, approved, merged or closed.
+//
 // There is no DELETE, no PUT/PATCH, no project/group update, no merge and no
 // token endpoint anywhere in this file.
 //
@@ -371,8 +376,34 @@ var gitlabDeleteRows = []allowEntry{
 	al("DELETE", `projects/`+reID+`/deploy_keys/`+reID),
 }
 
+// reProjRef names a project by numeric id or by its escaped full path.
+const reProjRef = `(?:` + reID + `|` + reProj + `)`
+
+// gitlabMRRows are the W3d-1 rows (create_mr through a GitLab provider), kept
+// apart like gitlabDeleteRows; allowed consults them too.
+// TestGitLabMRAllowlistExactAndNoMerge pins the exact set.
+//
+//	GET  /projects/{id|path}/merge_requests  ?state=opened&source_branch=orch/<n>&target_branch={default branch} (all three)
+//	POST /projects/{id|path}/merge_requests  body of MRCreate (draft true, title "Draft: ...")
+//
+// The path ends at /merge_requests: no /merge_requests/{iid}, /merge or
+// /approve shape can pass, and PUT/PATCH/DELETE have no row.
+var gitlabMRRows = []allowEntry{
+	al("GET", `projects/`+reProjRef+`/merge_requests`, "state", "source_branch", "target_branch"),
+	al("POST", `projects/`+reProjRef+`/merge_requests`),
+}
+
+// glMRQueryOK checks the VALUES of the merge request list query.
+func glMRQueryOK(q url.Values) bool {
+	if len(q) != 3 || len(q["state"]) != 1 || len(q["source_branch"]) != 1 || len(q["target_branch"]) != 1 {
+		return false
+	}
+	return q.Get("state") == "opened" && mrBranchRE.MatchString(q.Get("source_branch")) && validBaseBranch(q.Get("target_branch"))
+}
+
 func allowed(method, path string, q url.Values) bool {
-	for _, e := range append(append([]allowEntry(nil), allowlist...), gitlabDeleteRows...) {
+	rows := append(append([]allowEntry(nil), allowlist...), gitlabDeleteRows...)
+	for _, e := range append(rows, gitlabMRRows...) {
 		if e.method != method || !e.path.MatchString(path) {
 			continue
 		}
@@ -393,6 +424,9 @@ func allowed(method, path string, q url.Values) bool {
 			if !ok {
 				return false
 			}
+		}
+		if e.path == gitlabMRRows[0].path && e.method == http.MethodGet && !glMRQueryOK(q) {
+			return false
 		}
 		return true
 	}
@@ -1021,4 +1055,97 @@ func (a *GitLabAPI) AddDeployKey(ctx context.Context, projectID int64, title, ke
 		return badResponse()
 	}
 	return nil
+}
+
+// ---------- merge requests (W3d-1) ----------
+
+type glMRJSON struct {
+	IID          *int64  `json:"iid"`
+	WebURL       *string `json:"web_url"`
+	State        *string `json:"state"`
+	SourceBranch *string `json:"source_branch"`
+	TargetBranch *string `json:"target_branch"`
+	Draft        *bool   `json:"draft"`
+}
+
+func (m glMRJSON) matches(branch, base string) bool {
+	return m.State != nil && *m.State == "opened" && m.SourceBranch != nil && *m.SourceBranch == branch &&
+		m.TargetBranch != nil && *m.TargetBranch == base
+}
+
+// mrProjectRef is the project part of a merge request path: the numeric id
+// when the registry has one, else the escaped full path. The path must be a
+// valid project path either way (the web_url is checked against it).
+func mrProjectRef(repo RepoInfo) (string, bool) {
+	i := strings.LastIndexByte(repo.Path, '/')
+	if i < 0 || !registrymsg.ValidGroupPath(repo.Path[:i]) || !registrymsg.ValidName(repo.Path[i+1:]) || repo.ID < 0 {
+		return "", false
+	}
+	if repo.ID > 0 {
+		return strconv.FormatInt(repo.ID, 10), true
+	}
+	return esc(repo.Path), true
+}
+
+// mrResult checks iid and web_url: the URL must be the merge request page of
+// this project under this provider's base URL (ErrBadURL otherwise).
+func (a *GitLabAPI) mrResult(m glMRJSON, repo RepoInfo) (MR, error) {
+	if m.IID == nil || *m.IID <= 0 || m.WebURL == nil {
+		return MR{}, badResponse()
+	}
+	want := a.base + "/" + repo.Path + "/-/merge_requests/" + strconv.FormatInt(*m.IID, 10)
+	if *m.WebURL != want || !printable(*m.WebURL) {
+		return MR{}, ErrBadURL
+	}
+	return MR{IID: *m.IID, WebURL: *m.WebURL}, nil
+}
+
+// FindOpenMR finds the open merge request of repo from branch into base.
+// found is false when there is none.
+func (a *GitLabAPI) FindOpenMR(ctx context.Context, repo RepoInfo, branch, base string) (MR, bool, error) {
+	ref, ok := mrProjectRef(repo)
+	if !ok || !mrBranchRE.MatchString(branch) || !validBaseBranch(base) {
+		return MR{}, false, ErrBadInput
+	}
+	q := url.Values{"state": {"opened"}, "source_branch": {branch}, "target_branch": {base}}
+	raw, err := a.do(ctx, http.MethodGet, "/api/v4/projects/"+ref+"/merge_requests", q, nil, http.StatusOK)
+	if err != nil {
+		return MR{}, false, err
+	}
+	var list []glMRJSON
+	if !decodeFields(raw, &list) {
+		return MR{}, false, badResponse()
+	}
+	for _, m := range list {
+		if !m.matches(branch, base) {
+			continue
+		}
+		mr, err := a.mrResult(m, repo)
+		return mr, err == nil, err
+	}
+	return MR{}, false, nil
+}
+
+// CreateDraftMR creates a DRAFT merge request (draft true and a "Draft: "
+// title; source branch kept, no squash). A request that is not a draft is
+// refused before anything is sent. errConflict: GitLab answered 409 (an open
+// merge request for the branch exists).
+func (a *GitLabAPI) CreateDraftMR(ctx context.Context, repo RepoInfo, in MRCreate) (MR, error) {
+	ref, ok := mrProjectRef(repo)
+	if !ok || !in.Draft || !strings.HasPrefix(in.Title, "Draft: ") || !mrBranchRE.MatchString(in.SourceBranch) || !validBaseBranch(in.TargetBranch) {
+		return MR{}, ErrBadInput
+	}
+	in.RemoveSourceBranch, in.Squash = false, false
+	raw, err := a.do(ctx, http.MethodPost, "/api/v4/projects/"+ref+"/merge_requests", nil, postJSON(in), http.StatusCreated)
+	if err != nil {
+		if ErrCode(err) == CodeGitLabRefused && ErrStatus(err) == http.StatusConflict {
+			return MR{}, errConflict
+		}
+		return MR{}, err
+	}
+	var m glMRJSON
+	if !decodeFields(raw, &m) || !m.matches(in.SourceBranch, in.TargetBranch) || (m.Draft != nil && !*m.Draft) {
+		return MR{}, badResponse()
+	}
+	return a.mrResult(m, repo)
 }

@@ -16,6 +16,11 @@ import (
 // create_mr (decision D9). The project path and target branch come only from
 // the broker config; title and description are built here from a fixed
 // template; the merge request is a draft and is never merged.
+//
+// W3d-1 (M-D1): a registry row that has BOTH a provider and a remote takes the
+// provider path instead (GitLab MR or GitHub PR through the registry-era
+// client; the target is the repository's default branch, read live). Every
+// other row takes the legacy path above, unchanged.
 
 const (
 	maxTitleHintRunes = 120
@@ -135,9 +140,14 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 	if s.Registry.Err() != nil {
 		return fail("registry_unavailable")
 	}
-	project, mapped := s.Registry.GitLabProject(a.Repo)
-	if !mapped || !s.Config.GitLab.Configured() {
-		return fail("repo_not_mapped")
+	linked, viaProvider := s.providerLinkedRow(a.Repo)
+	var project string
+	if !viaProvider {
+		p, mapped := s.Registry.GitLabProject(a.Repo)
+		if !mapped || !s.Config.GitLab.Configured() {
+			return fail("repo_not_mapped")
+		}
+		project = p
 	}
 	// The branch must be exactly orch/<task> (this also rejects orch/012).
 	if !mrBranchRE.MatchString(a.Branch) || (a.Task >= 1 && a.Branch != "orch/"+strconv.FormatInt(a.Task, 10)) {
@@ -182,6 +192,14 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 	case <-ctx.Done():
 		return fail("upstream_error")
 	}
+	if viaProvider {
+		return s.createProviderMR(ctx, linked, MRCreate{
+			SourceBranch: a.Branch,
+			Title:        buildMRTitle(a.Task, hint),
+			Description:  buildMRDescription(a, summary, verdict, actor),
+			Draft:        true,
+		})
+	}
 	gl := s.GitLab
 	mr, found, err := gl.FindOpenMR(ctx, project, a.Branch, s.Config.GitLab.TargetBranch)
 	if err != nil {
@@ -223,4 +241,90 @@ func mrFail(err error) (any, *OpError) {
 
 func mrResult(mr MR, created bool) map[string]any {
 	return map[string]any{"iid": mr.IID, "url": mr.WebURL, "created": created}
+}
+
+// ---------- W3d-1: the registry provider path ----------
+
+// providerLinkedRow returns the registry row of repo path when it has both a
+// provider and a remote (the provider path); ok false otherwise.
+func (s *Server) providerLinkedRow(path string) (Project, bool) {
+	snap := s.Registry.Snapshot()
+	for _, p := range snap.Projects {
+		if p.Path == path {
+			return p, p.Provider != nil && p.Remote != nil
+		}
+	}
+	return Project{}, false
+}
+
+// validBaseBranch: the default branch a provider names is used as the target
+// only when it is a plain branch name: the client's branch rule (letters,
+// digits, '.', '_', '-', at most 64, starting with a letter or digit) and no
+// "..", no trailing "." or ".lock".
+func validBaseBranch(b string) bool {
+	return b != "" && len(b) <= 64 && branchNameRE.MatchString(b) && !strings.Contains(b, "..") &&
+		!strings.HasSuffix(b, ".") && !strings.HasSuffix(b, ".lock")
+}
+
+// createProviderMR runs under s.mrLock with the rate limit already spent. The
+// provider entry is read now and one client instance is built from it; the
+// repository is read live for its default branch (never cached), then the open
+// MR/PR is looked up and, when there is none, a draft one is created. Every
+// failure is upstream_error (or bad_url for an address the client refused or a
+// web URL outside the provider): no provider code, text or token goes out.
+func (s *Server) createProviderMR(ctx context.Context, row Project, in MRCreate) (any, *OpError) {
+	prov, ok := s.Registry.ProviderByID(*row.Provider)
+	if !ok {
+		return fail("upstream_error")
+	}
+	rp, err := s.repoProviderForEntry(prov)
+	if err != nil {
+		return providerMRFail(err)
+	}
+	repo := RepoInfo{Path: row.Remote.Path}
+	if row.Remote.ID != nil {
+		repo.ID = *row.Remote.ID
+	}
+	info, err := rp.GetRepo(ctx, repo.Path)
+	if err != nil {
+		return providerMRFail(err)
+	}
+	if repo.ID != 0 && info.ID != repo.ID {
+		return fail("upstream_error") // the name now belongs to another repository
+	}
+	if !validBaseBranch(info.DefaultBranch) {
+		return fail("upstream_error")
+	}
+	in.TargetBranch = info.DefaultBranch
+	mr, found, err := rp.FindOpenMR(ctx, repo, in.SourceBranch, in.TargetBranch)
+	if err != nil {
+		return providerMRFail(err)
+	}
+	if found {
+		return mrResult(mr, false), nil
+	}
+	mr, err = rp.CreateDraftMR(ctx, repo, in)
+	if errors.Is(err, errConflict) {
+		// Someone created it in between: return that one.
+		mr, found, err = rp.FindOpenMR(ctx, repo, in.SourceBranch, in.TargetBranch)
+		if err == nil && !found {
+			err = errUpstream
+		}
+		if err != nil {
+			return providerMRFail(err)
+		}
+		return mrResult(mr, false), nil
+	}
+	if err != nil {
+		return providerMRFail(err)
+	}
+	return mrResult(mr, true), nil
+}
+
+// providerMRFail maps a provider client error to create_mr's fixed codes.
+func providerMRFail(err error) (any, *OpError) {
+	if errors.Is(err, ErrBadURL) {
+		return fail("bad_url")
+	}
+	return fail("upstream_error")
 }

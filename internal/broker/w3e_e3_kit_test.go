@@ -22,7 +22,13 @@ type e3env struct {
 
 func newE3(t *testing.T) *e3env {
 	t.Helper()
-	c := newC3(t)
+	return newE3Cfg(t, nil)
+}
+
+// newE3Cfg is newE3 with a change to the broker config first.
+func newE3Cfg(t *testing.T, cfg func(*testEnv, *testing.T)) *e3env {
+	t.Helper()
+	c := newC3CfgMod(t, cfg, nil)
 	gh := newFakeGH(t)
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		const pre = "/api/v3"

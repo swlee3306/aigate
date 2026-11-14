@@ -40,6 +40,68 @@ type fakeGH struct {
 	defBranch  string            // default branch GitHub reports ("" = main)
 	orgPages   int               // when >0: GET /user/orgs answers 100 entries for every page
 	login      string            // the authenticated account's login ("" = alice)
+	prs        []fakePR          // W3d-1: pull requests (GET/POST /repos/{o}/{r}/pulls)
+}
+
+// fakePR is one pull request of the fake GitHub (W3d-1).
+type fakePR struct {
+	Number           int64
+	Repo, Head, Base string // Repo as it was asked ("owner/repo"), Head the branch
+	State            string
+	Draft            bool
+}
+
+// servePulls answers GET (filtered like GitHub: head=owner:branch, base, state)
+// and POST (422 when an open pull request for the same head and base exists).
+// html_url is built on the host the client used.
+func (f *fakeGH) servePulls(w http.ResponseWriter, r *http.Request, repo string, req map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	owner, _, _ := strings.Cut(repo, "/")
+	js := func(p fakePR) string {
+		return fmt.Sprintf(`{"number":%d,"html_url":%q,"state":%q,"draft":%v,"title":"t","head":{"ref":%q,"label":%q,"repo":{"full_name":%q}},"base":{"ref":%q,"repo":{"full_name":%q}}}`,
+			p.Number, "http://"+r.Host+"/"+p.Repo+"/pull/"+fmt.Sprint(p.Number), p.State, p.Draft, p.Head, owner+":"+p.Head, p.Repo, p.Base, p.Repo)
+	}
+	if r.Method == "GET" {
+		q := r.URL.Query()
+		ho, hb, _ := strings.Cut(q.Get("head"), ":")
+		var parts []string
+		for _, p := range f.prs {
+			if strings.EqualFold(p.Repo, repo) && strings.EqualFold(ho, owner) && p.Head == hb && (q.Get("base") == "" || p.Base == q.Get("base")) &&
+				(q.Get("state") == "" || q.Get("state") == "all" || p.State == q.Get("state")) {
+				parts = append(parts, js(p))
+			}
+		}
+		fmt.Fprint(w, "["+strings.Join(parts, ",")+"]")
+		return
+	}
+	head, _ := req["head"].(string)
+	base, _ := req["base"].(string)
+	draft, _ := req["draft"].(bool)
+	for _, p := range f.prs {
+		if strings.EqualFold(p.Repo, repo) && p.Head == head && p.Base == base && p.State == "open" {
+			w.WriteHeader(422)
+			fmt.Fprint(w, `{"message":"A pull request already exists `+ghCanary+`-REFLECT"}`)
+			return
+		}
+	}
+	p := fakePR{Number: int64(41 + len(f.prs)), Repo: repo, Head: head, Base: base, State: "open", Draft: draft}
+	f.prs = append(f.prs, p)
+	w.WriteHeader(201)
+	fmt.Fprint(w, js(p))
+}
+
+// addPR puts an open pull request into the fake (as if someone made it).
+func (f *fakeGH) addPR(p fakePR) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prs = append(f.prs, p)
+}
+
+func (f *fakeGH) prCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.prs)
 }
 
 func newFakeGH(t *testing.T) *fakeGH {
@@ -145,6 +207,8 @@ func (f *fakeGH) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(201)
 		ro, _ := req["read_only"].(bool)
 		fmt.Fprintf(w, `{"id":5,"title":"x","read_only":%v}`, ro)
+	case (r.Method == "GET" || r.Method == "POST") && len(segs) == 4 && segs[0] == "repos" && segs[3] == "pulls":
+		f.servePulls(w, r, segs[1]+"/"+segs[2], req)
 	default:
 		w.WriteHeader(404)
 	}
@@ -287,7 +351,9 @@ func TestGitHubDoRefusesOffList(t *testing.T) {
 		{"PUT", "/repos/alice/demo/keys", ""},
 		{"POST", "/repos/alice/demo/merges", ""},
 		{"PUT", "/repos/alice/demo/pulls/1/merge", ""},
-		{"POST", "/repos/alice/demo/pulls", ""},
+		// W3d-1: POST /pulls (no query) is an allowlisted row now (githubMRRows);
+		// with a query it is still refused
+		{"POST", "/repos/alice/demo/pulls", "state=open"},
 		{"POST", "/repos/alice/demo/forks", ""},
 		{"POST", "/repos/alice/demo/transfer", ""},
 		{"POST", "/repos/alice/demo/hooks", ""},

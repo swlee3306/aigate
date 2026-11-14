@@ -233,7 +233,9 @@ func TestDoRefusesOffListRequests(t *testing.T) {
 		{"PUT", "/api/v4/projects/21", ""},
 		{"PATCH", "/api/v4/projects/21/protected_branches/main", ""},
 		{"PUT", "/api/v4/groups/team", ""},
-		{"POST", "/api/v4/projects/21/merge_requests", ""},
+		// W3d-1: POST .../merge_requests (no query) is an allowlisted row now
+		// (gitlabMRRows); with a query it is still refused
+		{"POST", "/api/v4/projects/21/merge_requests", "state=opened"},
 		{"POST", "/api/v4/projects/21/merge_requests/1/merge", ""},
 		{"PUT", "/api/v4/projects/21/merge_requests/1/merge", ""},
 		{"GET", "/api/v4/user", ""},

@@ -2,10 +2,14 @@ package broker
 
 import "testing"
 
-// Final review I4: until W3d moves the merge-request path to providers, a
-// project that is linked to a provider must never take the W2b create_mr path
-// (which would use the legacy gitlab section and token file of broker.json).
-// Legacy projects (no provider) are unchanged.
+// Final review I4: a project that is linked to a provider must never take the
+// W2b create_mr path (which would use the legacy gitlab section and token file
+// of broker.json). Legacy projects (no provider) are unchanged.
+//
+// W3d-1 changed the expected code: such a row now takes the provider path
+// (M-D1). Here the provider's token "gl-admin" is not in the token store, so
+// the answer is the fixed upstream_error (it was repo_not_mapped before W3d-1);
+// what this test guards, "the legacy GitLab is never contacted", is unchanged.
 func TestCreateMRRefusesProviderLinkedProject(t *testing.T) {
 	m := newMREnv(t, nil)
 	if _, oerr := m.call(t, m.args()); oerr != nil {
@@ -21,7 +25,7 @@ func TestCreateMRRefusesProviderLinkedProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, oerr := m.call(t, m.args())
-	wantCode(t, oerr, "repo_not_mapped")
+	wantCode(t, oerr, "upstream_error")
 	if len(m.gl.Reqs()) != n {
 		t.Fatal("GitLab was contacted for a provider-linked project")
 	}

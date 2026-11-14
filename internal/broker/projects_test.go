@@ -160,7 +160,11 @@ func newWEnv(t *testing.T) *wenv { return newWEnvMod(t, nil) }
 
 // newWEnvMod is newWEnv with an extra change to the server before it listens
 // (test seams such as PeerUID/AllowUID).
-func newWEnvMod(t *testing.T, mod func(*Server)) *wenv {
+func newWEnvMod(t *testing.T, mod func(*Server)) *wenv { return newWEnvCfgMod(t, nil, mod) }
+
+// newWEnvCfgMod is newWEnvMod with a change to the broker config before the
+// server is built (W3d-1: a broker without the legacy gitlab section).
+func newWEnvCfgMod(t *testing.T, cfg func(*testEnv, *testing.T), mod func(*Server)) *wenv {
 	t.Helper()
 	e := newTestEnv(t)
 	root := filepath.Join(e.Dir, "roots")
@@ -168,6 +172,9 @@ func newWEnvMod(t *testing.T, mod func(*Server)) *wenv {
 		t.Fatal(err)
 	}
 	e.set(t, []string{"repo_roots"}, []string{root})
+	if cfg != nil {
+		cfg(e, t)
+	}
 	w := &wenv{t: t, e: e, root: root, now: wNow, alice: newSSHTestSigner(t, "alice")}
 	sdir := filepath.Join(e.Dir, "etc")
 	if err := os.Mkdir(sdir, 0o755); err != nil {

@@ -92,6 +92,17 @@ type RepoProvider interface {
 	// RemoveDeployKey takes one listed key off THIS repository. GitLab: the key is
 	// disabled for this project only; no call deletes a key everywhere.
 	RemoveDeployKey(ctx context.Context, repo RepoInfo, key DeployKeyInfo) error
+
+	// W3d-1: the change request half of create_mr (GitLab merge request, GitHub
+	// pull request). repo carries the registry's remote path and, when known,
+	// its numeric id. Nothing here merges, edits or closes anything.
+	//
+	// FindOpenMR finds the open MR/PR from branch (orch/<n>, same repository)
+	// into base; found false when there is none.
+	FindOpenMR(ctx context.Context, repo RepoInfo, branch, base string) (mr MR, found bool, err error)
+	// CreateDraftMR creates a DRAFT MR/PR (in.Draft must be true). errConflict
+	// means the provider said one exists already (GitLab 409, GitHub 422).
+	CreateDraftMR(ctx context.Context, repo RepoInfo, in MRCreate) (MR, error)
 }
 
 // DeployKeyInfo is one deploy key of a repository: the provider's id, its title
@@ -204,6 +215,14 @@ func (g gitlabRepoProvider) ListDeployKeys(ctx context.Context, repo RepoInfo) (
 
 func (g gitlabRepoProvider) RemoveDeployKey(ctx context.Context, repo RepoInfo, key DeployKeyInfo) error {
 	return g.api.removeDeployKey(ctx, repo, key)
+}
+
+func (g gitlabRepoProvider) FindOpenMR(ctx context.Context, repo RepoInfo, branch, base string) (MR, bool, error) {
+	return g.api.FindOpenMR(ctx, repo, branch, base)
+}
+
+func (g gitlabRepoProvider) CreateDraftMR(ctx context.Context, repo RepoInfo, in MRCreate) (MR, error) {
+	return g.api.CreateDraftMR(ctx, repo, in)
 }
 
 // RepoProviderFor builds a NEW client of the configured provider id for its kind

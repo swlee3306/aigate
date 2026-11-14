@@ -42,6 +42,60 @@ type c3GL struct {
 	listAll []string                 // raw group list pages override: page body by index (1-based)
 	onReq   func(r glReq)
 	files   int
+	mrs     []fakeMR // W3d-1: merge requests (GET/POST /projects/:id/merge_requests)
+	mrProj  string   // the project path the merge requests belong to ("" = team/exist)
+}
+
+// fakeMR is one merge request of the fake GitLab (W3d-1).
+type fakeMR struct {
+	IID                   int64
+	Source, Target, State string
+	Draft                 bool
+	Title                 string
+}
+
+// serveMRs answers GET (filtered like GitLab: state, source_branch,
+// target_branch) and POST (409 when an open MR for the same branches exists).
+// Called with f.mu held.
+func (f *c3GL) serveMRs(w http.ResponseWriter, r *http.Request, b []byte) {
+	proj := f.mrProj
+	if proj == "" {
+		proj = "team/exist"
+	}
+	js := func(m fakeMR) string {
+		return fmt.Sprintf(`{"iid":%d,"web_url":%q,"state":%q,"source_branch":%q,"target_branch":%q,"draft":%v,"title":%q}`,
+			m.IID, "http://"+r.Host+"/"+proj+"/-/merge_requests/"+fmt.Sprint(m.IID), m.State, m.Source, m.Target, m.Draft, m.Title)
+	}
+	if r.Method == "GET" {
+		q := r.URL.Query()
+		var parts []string
+		for _, m := range f.mrs {
+			if (q.Get("state") == "" || m.State == q.Get("state")) && (q.Get("source_branch") == "" || m.Source == q.Get("source_branch")) &&
+				(q.Get("target_branch") == "" || m.Target == q.Get("target_branch")) {
+				parts = append(parts, js(m))
+			}
+		}
+		fmt.Fprint(w, "["+strings.Join(parts, ",")+"]")
+		return
+	}
+	var body struct {
+		Source string `json:"source_branch"`
+		Target string `json:"target_branch"`
+		Title  string `json:"title"`
+		Draft  bool   `json:"draft"`
+	}
+	json.Unmarshal(b, &body)
+	for _, m := range f.mrs {
+		if m.Source == body.Source && m.Target == body.Target && m.State == "opened" {
+			w.WriteHeader(409)
+			fmt.Fprint(w, `{"message":["Another open merge request already exists `+c3Canary+`-REFLECT"]}`)
+			return
+		}
+	}
+	m := fakeMR{IID: int64(7 + len(f.mrs)), Source: body.Source, Target: body.Target, State: "opened", Draft: body.Draft, Title: body.Title}
+	f.mrs = append(f.mrs, m)
+	w.WriteHeader(201)
+	fmt.Fprint(w, js(m))
 }
 
 func newC3GL(t *testing.T) *c3GL {
@@ -161,6 +215,8 @@ func (f *c3GL) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && strings.HasSuffix(p, "/deploy_keys"):
 		w.WriteHeader(201)
 		fmt.Fprint(w, `{"id":5}`)
+	case (r.Method == "GET" || r.Method == "POST") && strings.HasPrefix(p, "/api/v4/projects/") && strings.HasSuffix(p, "/merge_requests") && strings.Count(p, "/") == 5:
+		f.serveMRs(w, r, b)
 	default:
 		w.WriteHeader(404)
 	}
@@ -220,8 +276,14 @@ func newC3(t *testing.T) *c3env {
 
 func newC3Mod(t *testing.T, mod func(*Server)) *c3env {
 	t.Helper()
+	return newC3CfgMod(t, nil, mod)
+}
+
+// newC3CfgMod is newC3Mod with a change to the broker config first.
+func newC3CfgMod(t *testing.T, cfg func(*testEnv, *testing.T), mod func(*Server)) *c3env {
+	t.Helper()
 	f := newC3GL(t)
-	w := newWEnvMod(t, func(s *Server) {
+	w := newWEnvCfgMod(t, cfg, func(s *Server) {
 		s.apiSeams = &apiSeams{policy: allowLoopback}
 		if mod != nil {
 			mod(s)
@@ -293,4 +355,10 @@ func repoRootEntries(t *testing.T, root string) []string {
 		out = append(out, filepath.Join(root, e.Name()))
 	}
 	return out
+}
+
+func (f *c3GL) mrCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.mrs)
 }
