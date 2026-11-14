@@ -42,11 +42,12 @@ type c3GL struct {
 	listAll    []string                 // raw group list pages override: page body by index (1-based)
 	onReq      func(r glReq)
 	files      int
-	mrs        []fakeMR // W3d-1: merge requests (GET/POST /projects/:id/merge_requests)
-	mrProj     string   // the project path the merge requests belong to ("" = team/exist)
-	webBase    string   // M1 fix 1: web root in the project answer's web_url ("" = http://<host the client used>)
-	mrNoFilter bool     // M1 fix 2a: GET merge_requests ignores every filter (returns all)
-	mrUndraft  bool     // M1 fix 2b: the create answer says draft:false
+	mrs        []fakeMR                                          // W3d-1: merge requests (GET/POST /projects/:id/merge_requests)
+	mrProj     string                                            // the project path the merge requests belong to ("" = team/exist)
+	webBase    string                                            // M1 fix 1: web root in the project answer's web_url ("" = http://<host the client used>)
+	mrNoFilter bool                                              // M1 fix 2a: GET merge_requests ignores every filter (returns all)
+	mrUndraft  bool                                              // M1 fix 2b: the create answer says draft:false
+	override   func(w http.ResponseWriter, r *http.Request) bool // W3d-1 M3: answer a request itself (true = handled)
 }
 
 // fakeMR is one merge request of the fake GitLab (W3d-1).
@@ -121,6 +122,12 @@ func (f *c3GL) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	if hook != nil {
 		hook(rq)
+	}
+	f.mu.Lock()
+	ov := f.override
+	f.mu.Unlock()
+	if ov != nil && ov(w, r) {
+		return
 	}
 	key := r.Method + " " + r.URL.EscapedPath()
 	for k, d := range f.delay {
