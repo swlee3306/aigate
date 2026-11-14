@@ -549,24 +549,27 @@ func TestBrokerMRRefusesSecretPromptWithoutCalling(t *testing.T) {
 	}
 }
 
-func TestRetryMRBadURLIsTerminal(t *testing.T) {
+// W3d-1 (M2a ruling): bad_url used to be terminal ("the MR exists on GitLab").
+// Since the broker checks the provider's web address BEFORE creating anything,
+// a bad_url almost always means nothing was created (the provider's web host
+// differs from its registered base URL): after the operator fixes that, a
+// retry must be able to succeed. The broker looks an open MR/PR up first, so a
+// retry never duplicates one.
+func TestRetryMRBadURLIsRetryable(t *testing.T) {
 	f := &fakeMR{res: MRResult{IID: 5, URL: "https://gl.example/g/p/-/merge_requests/5", Created: true}}
 	e := newEnv(t, withMR(f))
 	e.drain()
 	e.sql(`UPDATE tasks SET mr_state='failed', mr_code='bad_url', mr_iid=NULL, mr_url=NULL WHERE id=?`, e.id)
 	before := f.calls()
-	if _, err := e.p.RetryMR(context.Background(), e.id); !errors.Is(err, ErrMRNotApplicable) {
-		t.Fatalf("retry of bad_url: %v", err)
+	tk, err := e.p.RetryMR(context.Background(), e.id)
+	if err != nil || tk.MRState != store.MRCreated || tk.MRIID != 5 {
+		t.Fatalf("retry of bad_url: %+v %v", tk, err)
 	}
-	if f.calls() != before {
-		t.Fatal("the creator was called for a terminal bad_url task")
+	if f.calls() != before+1 {
+		t.Fatal("the creator was not called for a bad_url task")
 	}
-	tk, _ := e.st.GetTask(context.Background(), e.id)
-	if tk.MRState != store.MRFailed || tk.MRCode != "bad_url" {
-		t.Fatalf("state changed: %+v", tk)
-	}
-	// other failure codes are still retryable
-	e.sql(`UPDATE tasks SET mr_code='upstream_error' WHERE id=?`, e.id)
+	// other failure codes are retryable too
+	e.sql(`UPDATE tasks SET mr_state='failed', mr_code='upstream_error', mr_iid=NULL, mr_url=NULL WHERE id=?`, e.id)
 	if tk, err := e.p.RetryMR(context.Background(), e.id); err != nil || tk.MRState != store.MRCreated {
 		t.Fatalf("upstream_error retry: %+v %v", tk, err)
 	}

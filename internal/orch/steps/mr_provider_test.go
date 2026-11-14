@@ -81,9 +81,14 @@ func TestOddMRURLsRejected(t *testing.T) {
 		if tk.State != "done" || tk.MRState != store.MRFailed || tk.MRCode != "bad_url" || tk.MRURL != "" || tk.MRIID != 0 {
 			t.Fatalf("%q stored: %+v", u, tk)
 		}
-		// bad_url is terminal for the retry endpoint
-		if _, err := e.p.RetryMR(context.Background(), e.id); !errors.Is(err, ErrMRNotApplicable) {
+		// bad_url is retryable (M2a ruling); the same hostile answer is
+		// refused again and nothing is stored
+		var me *MRError
+		if _, err := e.p.RetryMR(context.Background(), e.id); !errors.As(err, &me) || me.Code != "bad_url" {
 			t.Fatalf("%q: retry %v", u, err)
+		}
+		if tk := e.task(); tk.MRState != store.MRFailed || tk.MRCode != "bad_url" || tk.MRURL != "" || tk.MRIID != 0 {
+			t.Fatalf("%q stored on retry: %+v", u, tk)
 		}
 	}
 }
@@ -100,7 +105,8 @@ func TestMRCodeToStateTable(t *testing.T) {
 	errReply := func(c string) string { return `{"ok":false,"code":"` + c + `","message":"glpat-SECRET text"}` }
 	rows := []row{
 		{errReply("repo_not_mapped"), store.MRSkipped, "", true},
-		{errReply("bad_url"), store.MRFailed, "bad_url", false},
+		// bad_url is retryable since the M2a ruling (it was final)
+		{errReply("bad_url"), store.MRFailed, "bad_url", true},
 		{errReply("upstream_error"), store.MRFailed, "upstream_error", true},
 		{errReply("looks_like_secret"), store.MRFailed, "looks_like_secret", true},
 		{errReply("rate_limited"), store.MRFailed, "rate_limited", true},
@@ -113,7 +119,7 @@ func TestMRCodeToStateTable(t *testing.T) {
 		{"garbage", store.MRFailed, "broker_unavailable", true},
 		{`{"ok":true,"result":{"iid":1,"url":"https://github.com/a/b/pull/1","created":true,"extra":1}}`, store.MRFailed, "upstream_error", true},
 		{`{"ok":true,"result":{"iid":0,"url":"https://github.com/a/b/pull/1","created":true}}`, store.MRFailed, "upstream_error", true},
-		{`{"ok":true,"result":{"iid":1,"url":"javascript:x","created":true}}`, store.MRFailed, "bad_url", false},
+		{`{"ok":true,"result":{"iid":1,"url":"javascript:x","created":true}}`, store.MRFailed, "bad_url", true},
 	}
 	for _, r := range rows {
 		e, got := brokerEnv(t, r.reply)
@@ -164,5 +170,33 @@ func TestMRHookRunsEvenWhenNothingWasPushed(t *testing.T) {
 	}
 	if a := got(); len(a) != 1 || a[0]["repo"] != e.repo {
 		t.Fatalf("create_mr args %v", a)
+	}
+}
+
+// After the operator fixed the provider (its base URL now matches its web
+// address), a retry of a bad_url task succeeds.
+func TestBadURLRetryCanSucceedAfterTheProviderIsFixed(t *testing.T) {
+	f := &fakeMR{err: &MRError{Code: "bad_url"}}
+	e := newEnv(t, withMR(f))
+	if tk := e.drain(); tk.MRState != store.MRFailed || tk.MRCode != "bad_url" {
+		t.Fatalf("first: %+v", tk)
+	}
+	// still misconfigured: failed again, still retryable
+	var me *MRError
+	if _, err := e.p.RetryMR(context.Background(), e.id); !errors.As(err, &me) || me.Code != "bad_url" {
+		t.Fatalf("second: %v", err)
+	}
+	f.mu.Lock()
+	f.err, f.res = nil, MRResult{IID: 41, URL: "https://github.com/alice/webapp/pull/41", Created: true}
+	f.mu.Unlock()
+	tk, err := e.p.RetryMR(context.Background(), e.id)
+	if err != nil || tk.MRState != store.MRCreated || tk.MRIID != 41 || tk.MRURL != "https://github.com/alice/webapp/pull/41" || tk.MRCode != "" {
+		t.Fatalf("after the fix: %+v %v", tk, err)
+	}
+	if f.calls() != 3 {
+		t.Fatalf("calls %d", f.calls())
+	}
+	if l := e.ledgerMR(t); len(l) != 3 || l[2].Payload["state"] != "created" {
+		t.Fatalf("ledger %+v", l)
 	}
 }

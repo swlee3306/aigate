@@ -771,15 +771,25 @@ func TestRefineRefundsOnlyWhenNothingWasSent(t *testing.T) {
 	}
 }
 
-func TestMRRetryBadURLIsTerminalOnTheServer(t *testing.T) {
+// W3d-1 (M2a ruling): bad_url is retryable now (it was terminal: 409
+// mr_not_applicable without a broker call). A broker that answers bad_url
+// again gives 502 upstream_error with the code, the task stays failed/bad_url
+// and can be retried once more; a good answer then creates it.
+func TestMRRetryBadURLIsRetryableOnTheServer(t *testing.T) {
 	e := newMREnv(t, true)
 	id := e.doneTask(t, "failed", "bad_url")
+	e.fake.set(steps.MRResult{}, &steps.MRError{Code: "bad_url"})
 	c, _, b := e.sockDo(t, "POST", mrPath(id), "", nil)
-	if c != 409 || v1Code(b) != "mr_not_applicable" || e.fake.calls != 0 {
-		t.Fatalf("%d %s calls %d", c, b, e.fake.calls)
+	if c != 502 || v1Code(b) != "upstream_error" || !strings.Contains(string(b), "bad_url") || e.fake.calls != 1 {
+		t.Fatalf("bad_url again: %d %s calls %d", c, b, e.fake.calls)
 	}
-	other := e.doneTask(t, "failed", "upstream_error")
-	if c, _, b := e.sockDo(t, "POST", mrPath(other), "", nil); c != 200 || e.fake.calls != 1 {
-		t.Fatalf("control: %d %s calls %d", c, b, e.fake.calls)
+	if tk, _ := e.st.GetTask(context.Background(), id); tk.MRState != store.MRFailed || tk.MRCode != "bad_url" {
+		t.Fatalf("after bad_url again: %+v", tk)
+	}
+	e.fake.set(steps.MRResult{IID: 7, URL: "https://github.com/alice/webapp/pull/7", Created: true}, nil)
+	c, _, b = e.sockDo(t, "POST", mrPath(id), "", nil)
+	var v TaskView
+	if c != 200 || json.Unmarshal(b, &v) != nil || v.MRState != "created" || v.MRIID != 7 || e.fake.calls != 2 {
+		t.Fatalf("after the fix: %d %s calls %d", c, b, e.fake.calls)
 	}
 }

@@ -13,9 +13,9 @@ import (
 // requesting principal. Answers 200 with the task view; 409 mr_not_applicable
 // (not a done task with a failed/skipped MR, no broker, repository not
 // mapped) or mr_already_created; 502 upstream_error when the broker failed
-// (the failure is recorded on the task with its fixed code; for bad_url a
-// retry only reaches the same answer). The sentences are fixed; no broker or
-// GitLab text is ever echoed.
+// (the failure is recorded on the task with its fixed code; every failure
+// code, bad_url included, may be retried again). The sentences are fixed; no
+// broker or provider text is ever echoed.
 func (h *handler) mrRetry(w http.ResponseWriter, r *http.Request) {
 	id, err := taskID(r)
 	if err != nil {

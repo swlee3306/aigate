@@ -136,7 +136,8 @@ func (p *Provider) MRConfigured() bool { return p.cfg.MR != nil }
 
 // RetryMR is the retry endpoint's work: it creates the merge request of a
 // done task whose MR failed or was skipped, as the actor of ctx. It returns
-// the updated task. Errors: store.ErrNotFound; ErrMRNotApplicable (not done,
+// the updated task (any failure code, bad_url included, may be retried).
+// Errors: store.ErrNotFound; ErrMRNotApplicable (not done,
 // never attempted, no broker, repository not mapped); ErrMRAlreadyCreated; or
 // an *MRError (the broker failed; the failure is recorded as mr_state=failed
 // with its fixed code, together with the task so the caller can show it).
@@ -151,11 +152,13 @@ func (p *Provider) RetryMR(ctx context.Context, id int64) (store.Task, error) {
 	if p.cfg.MR == nil || t.State != machine.StateDone || (t.MRState != store.MRFailed && t.MRState != store.MRSkipped) {
 		return t, ErrMRNotApplicable
 	}
-	// bad_url is terminal: the MR exists on GitLab and the broker would answer
-	// the same foreign URL again. No broker call, no MR slot.
-	if t.MRState == store.MRFailed && t.MRCode == mrCodeBadURL {
-		return t, ErrMRNotApplicable
-	}
+	// bad_url is retryable like every other failure (W3d-1): the broker checks
+	// the provider's web address BEFORE it creates anything, so a bad_url
+	// almost always means nothing was created (the provider's web host differs
+	// from its registered base URL) and a retry after the operator fixed that
+	// can succeed. The broker looks an open MR/PR up first, so a retry never
+	// makes a second one; if one exists with a foreign URL the answer is simply
+	// bad_url again.
 	state, code, serr := p.attemptMR(ctx, t, []string{store.MRFailed, store.MRSkipped}, mrRetryTimeout)
 	if serr != nil {
 		// Lost a race (another retry created it, or the task changed).
