@@ -8,9 +8,9 @@ const doc = () => globalThis.document;
 // --- el ---------------------------------------------------------------
 
 const TAGS = new Set([
-  'a', 'article', 'aside', 'b', 'br', 'button', 'caption', 'code', 'dd', 'div', 'dl', 'dt', 'em',
+  'a', 'article', 'aside', 'b', 'br', 'button', 'caption', 'code', 'dd', 'details', 'div', 'dl', 'dt', 'em',
   'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'i', 'input', 'label', 'li', 'main',
-  'nav', 'ol', 'option', 'p', 'pre', 'section', 'select', 'small', 'span', 'strong', 'sub', 'sup',
+  'nav', 'ol', 'option', 'p', 'pre', 'section', 'select', 'small', 'span', 'strong', 'sub', 'summary', 'sup',
   'table', 'tbody', 'td', 'textarea', 'th', 'thead', 'tr', 'ul',
 ]);
 const PLAIN_ATTRS = new Set([
@@ -132,6 +132,15 @@ export function el(tag, attrs, children) {
   }
   appendChild(node, children);
   return node;
+}
+
+// whyBox: the background of a message (causes, how the server decided), one tap away behind a
+// native, closed <details> with a quiet '자세히' summary. It is always a sibling AFTER the message
+// itself (never inside a role=alert/status node) and never holds the next action. null when there
+// is nothing to add.
+export function whyBox(text, attrs) {
+  if (typeof text !== 'string' || text === '') return null;
+  return el('details', { class: 'why', ...(attrs || {}) }, [el('summary', {}, '자세히'), el('p', {}, text)]);
 }
 
 export function clear(node) {
@@ -393,11 +402,12 @@ export function formatLive(state, lastUpdated, failures) {
   const t = lastUpdated instanceof Date && !Number.isNaN(lastUpdated.getTime())
     ? pad(lastUpdated.getHours()) + ':' + pad(lastUpdated.getMinutes()) + ':' + pad(lastUpdated.getSeconds())
     : null;
-  if (state === 'paused') return '일시정지됨' + (t ? ' · 마지막 갱신 ' + t : '');
-  if (state === 'hidden') return '탭이 가려져 멈춤' + (t ? ' · 마지막 갱신 ' + t : '');
+  // short enough for one top-bar row at 320 px beside the pause and logout pills; the time is the last success
+  if (state === 'paused') return '멈춤' + (t ? ' · ' + t : '');
+  if (state === 'hidden') return '탭 숨김 · 멈춤';
   if (state === 'stopped') return '갱신 중지';
-  if (failures > 0) return '갱신 실패, 다시 시도 중' + (t ? ' · 마지막 성공 ' + t : '');
-  return t ? '실시간 · ' + t + ' 갱신' : '갱신 대기 중';
+  if (failures > 0) return '갱신 실패 · 재시도 중';
+  return t ? '실시간 · ' + t : '갱신 대기';
 }
 
 // --- text safety -------------------------------------------------------

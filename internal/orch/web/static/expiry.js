@@ -21,8 +21,12 @@ export function expiringRows(rows, warnDays) {
   return (Array.isArray(rows) ? rows : []).filter((r) => r !== null && typeof r === 'object' && Number.isInteger(r.days_left) && r.days_left <= w);
 }
 
+// EXPIRY_NOTE: how the days are counted, said once per screen (the token screen says it under its table).
+export const EXPIRY_NOTE = '직접 적은 날짜(UTC)라 GitLab·GitHub에 확인하지 않은 값입니다. 실제 만료는 발급 화면에서 보세요';
+
 // expiryBanner returns the banner node, or null when nothing is due.
-// opts.link adds a link to the token screen (used on the project screen).
+// opts.link adds a link to the token screen (used on the project screen); opts.note === false leaves out
+// EXPIRY_NOTE (the token screen, whose footnote says it).
 export function expiryBanner(rows, warnDays, opts) {
   const due = expiringRows(rows, warnDays);
   if (due.length === 0) return null;
@@ -30,12 +34,12 @@ export function expiryBanner(rows, warnDays, opts) {
   const past = due.filter((r) => r.days_left < 0).length;
   const names = due.slice(0, MAX_NAMES).map((r) => inline(r.ref, 40));
   const more = due.length > MAX_NAMES ? ' 외 ' + (due.length - MAX_NAMES) + '개' : '';
-  const head = '토큰 ' + due.length + '개가 ' + w + '일 안에 만료됩니다.' +
-    (past > 0 ? ' 이미 만료일이 지난 토큰이 ' + past + '개 있습니다.' : '');
+  const head = '토큰 ' + due.length + '개가 ' + w + '일 안에 만료됩니다' +
+    (past > 0 ? '. 이미 만료일이 지난 토큰이 ' + past + '개 있습니다' : '');
   return el('div', { class: 'expbar', role: 'status', 'data-banner': 'expiry' }, [
     el('p', { class: 'expbar-head' }, head),
-    el('p', { class: 'expbar-names mono' }, '대상: ' + names.join(', ') + more),
-    el('p', { class: 'note' }, '남은 일수는 UTC 날짜로 셉니다. 만료일은 사용자가 직접 적은 날짜이며 서버가 GitLab·GitHub에 확인한 값이 아니라서, 실제 만료와 다를 수 있습니다. 확인하지 않은 날짜이니 토큰 발급 화면에서 직접 보세요.'),
+    el('p', { class: 'expbar-names mono' }, names.join(', ') + more),
+    opts && opts.note === false ? null : el('p', { class: 'note' }, EXPIRY_NOTE),
     opts && opts.link ? el('p', {}, [el('a', { href: '#/tokens', class: 'btn' }, '토큰 화면으로')]) : null,
   ]);
 }

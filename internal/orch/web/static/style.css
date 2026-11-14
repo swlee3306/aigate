@@ -357,3 +357,12 @@ body { min-height: 100vh; min-height: 100dvh; }
 p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 /* visually hidden text inside a scrolled table is clipped by the table's box, not placed past the page edge */
 .tscroll { position: relative; }
+/* details behind a message: quiet, one tap away (render.js whyBox) */
+.why { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+.why > summary { cursor: pointer; color: var(--faint); width: fit-content; padding: 2px 0; }
+.why > summary:hover { color: var(--muted); }
+.why > p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.trunc .why { color: var(--muted); }
+@media (pointer: coarse) { .why > summary { padding: 10px 0; } }
+/* a fixed message keeps its two lines (state, then what to do): "\n" in the text is a line break */
+.note, .lead, .hint, .trunc, .banner, .why > p { white-space: pre-line; }

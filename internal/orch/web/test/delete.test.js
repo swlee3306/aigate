@@ -543,7 +543,7 @@ test('TestLegacyDeleteNeedsSecondConfirmationAndLegacyAck', async () => {
   click(byLabel(ctx.root, '다음: 두 번째 확인')[0]);
   await until(() => byData(ctx.root, 'screen', 'legacy-confirm').length === 1, 'second screen');
   const t = text(ctx.root);
-  assert.ok(t.includes('이것은 처음부터 있던 프로젝트입니다') && t.includes('서버의 복제본과 등록이 지워지고') && t.includes('더 작업을 낼 수 없습니다'), t);
+  assert.ok(t.includes('처음부터 있던 프로젝트입니다') && t.includes('복제본과 등록을 지우면') && t.includes('더 작업을 낼 수 없습니다') && t.includes('원격 저장소와 작업 기록은 남습니다'), t);
   assert.ok(text(byData(ctx.root, 'counts', 'legacy')[0]).includes('2개') && text(byData(ctx.root, 'counts', 'legacy')[0]).includes('5개'));
   // the project name must be typed again, exactly
   assert.equal(proposeBtn(ctx).hasAttribute('disabled'), true);
@@ -732,7 +732,8 @@ test('TestOutcomeUnknownNoAutoRetry', async () => {
   await sign(ctx);
   await until(() => byData(ctx.root, 'note', 'partial-remote').length === 1, 'partial remote');
   const t = text(ctx.root);
-  assert.ok(t.includes('지워졌을 수도, 아닐 수도 있습니다') && t.includes('GitHub·GitLab 화면에서') && t.includes('복제본과 등록 지우기'), t);
+  // P2 copy: state line (unknown, no automatic retry, clone untouched), then the two next steps
+  assert.ok(t.includes('지워졌는지 알 수 없습니다') && t.includes('자동으로 다시 시도하지 않았') && t.includes('복제본은 지우지 않았습니다') && t.includes('GitHub·GitLab에서 확인') && t.includes('복제본과 등록 지우기'), t);
   await sleep(40);
   assert.equal(posts(ctx, '/api/v1/projects/delete-remote/apply').length, 1);
   assert.equal(auth.gets.length, 1);
@@ -788,7 +789,7 @@ test('TestRemoveDeployKeyFlow', async () => {
   await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'result');
   assert.deepEqual(posts(ctx, '/api/v1/projects/remove-key/apply')[0].body.fields, { remote_path: 'team/app-one' });
   assert.equal(posts(ctx, '/api/v1/projects/remove-key/apply')[0].opts.timeoutMs, 130000);
-  assert.ok(text(ctx.root).includes('배포 키를 제공자 저장소에서 뗐습니다'));
+  assert.ok(text(ctx.root).includes('원격 저장소에서 배포 키를 뗐습니다'));
   // key_not_found
   const c2 = await mountProjects({ 'POST /api/v1/projects/remove-key/apply': () => { throw apiError(404, 'key_not_found', SECRET); } });
   await toConfirm(c2, 'linked-app', 'key');
@@ -815,7 +816,7 @@ test('TestOrphanClearOriginAwareTexts', async () => {
     click(signBtn(c));
     await until(() => byData(c.root, 'result', 'ok').length === 1, 'cleared ' + i);
     assert.deepEqual(posts(c, '/api/v1/orphans/clear/apply')[0].body.fields, { project: subj[i][1] });
-    assert.ok(text(c.root).includes('제공자에는 아무것도 하지 않았습니다'));
+    assert.ok(text(c.root).includes('원격에는 아무것도 하지 않았습니다'));
   }
   assert.ok(D.DEL_TEXT.orphanCreated.includes('직접 지운 뒤') && D.DEL_TEXT.orphanLinked.includes('절대 지우지 마세요') && D.DEL_TEXT.orphanUnknown.includes('먼저 확인'));
   // a hostile orphan record (bad project path) gets no button at all
@@ -1676,7 +1677,9 @@ test('TestRemoveFlowErrorTextsW3g', async () => {
   await until(() => byData(c1b.root, 'note', 'del').length === 1, 'key flow');
   assert.equal(text(byData(c1b.root, 'note', 'del')[0]), P.ERROR_TEXT.key_unavailable_for_removal);
   // a mixed-version or changed-state refusal (broker_unavailable 503): nothing deleted, read the list, not an unknown outcome
-  assert.ok(RT.brokerUnavailable.includes('버전') && RT.brokerUnavailable.includes('상태가 바뀌었') && RT.brokerUnavailable.includes('아무것도 지우지 않았습니다'), RT.brokerUnavailable);
+  // P2 copy: the nothing-deleted fact stays in the message; the causes moved behind the '자세히' disclosure
+  assert.ok(RT.brokerUnavailable.includes('아무것도 지우지 않았습니다') && !RT.brokerUnavailable.includes('버전'), RT.brokerUnavailable);
+  assert.ok(D.DEL_REMOVE_WHY.brokerUnavailable.includes('버전') && D.DEL_REMOVE_WHY.brokerUnavailable.includes('상태가 바뀌었'), D.DEL_REMOVE_WHY.brokerUnavailable);
   for (const [route, key] of [['POST /api/v1/projects/remove/apply', 'local'], ['POST /api/v1/projects/delete-remote/apply', 'remote']]) {
     const c = await mountProjects({ ...pvAvail('mine'), [route]: () => { throw apiError(503, 'broker_unavailable', SECRET); } });
     await toConfirm(c, 'mine', key, key === 'remote' ? async () => { typeInto(typed(c), 'Hello-World'); await until(() => !proposeBtn(c).hasAttribute('disabled'), 'en'); } : undefined);
@@ -1725,7 +1728,9 @@ test('TestRemoveFlowErrorTextsW3g', async () => {
     const st = findAll(c.root, (e) => e.getAttribute('data-step') === 'remote-key')[0];
     assert.ok(st && text(st).includes(want), st ? text(st) : 'no key row');
     const todo = text(byData(c.root, 'note', 'todo')[0]);
-    assert.ok(todo.includes('등록은 이미 지워져') && todo.includes('"배포 키도 함께 떼기"를 끄고'), todo);
+    // P2 copy: what to do first stays in the note; the alternative recovery (re-register, option off) is behind '자세히'
+    const alt = text(byData(c.root, 'why', 'todo')[0]);
+    assert.ok(todo.includes('등록은 이미 지워져') && alt.includes('"배포 키도 함께 떼기"를 끄고') && alt.includes('배포 키는 이미 처리되었습니다'), todo + ' / ' + alt);
   }
   for (const bad of [{ key_state: 'weird', key_detached: true }, { key_state: 'removed', key_detached: false }, { key_state: 'removed' }, { key_detached: true }]) {
     const detail = { remaining: ['clone'], clone: 'kept_in_place', key: 'removed', registry_removed: true, remote_deleted: false, reason: 'remove_failed', ...bad };
@@ -1742,7 +1747,8 @@ test('TestRemoveFlowErrorTextsW3g', async () => {
   await sign(c4);
   await until(() => byData(c4.root, 'result', 'partial-local').length === 1, 'also_local partial');
   const todo4 = text(byData(c4.root, 'note', 'todo')[0]);
-  assert.ok(todo4.includes('등록은 이미 지워져') && todo4.includes('"배포 키도 함께 떼기"를 끄고'), todo4);
+  const alt4 = text(byData(c4.root, 'why', 'todo')[0]);
+  assert.ok(todo4.includes('등록은 이미 지워져') && alt4.includes('"배포 키도 함께 떼기"를 끄고') && alt4.includes('원격 저장소는 이미 지워졌습니다'), todo4 + ' / ' + alt4);
   // delete_partial on the remote flow: the local path is taken with the option off (the repository may be gone)
   assert.ok(D.DEL_TEXT.partialRemoteDo.includes('"배포 키도 함께 떼기"를 끄고'), D.DEL_TEXT.partialRemoteDo);
   assert.ok(!text(c4.root).includes('SERVER-WORDS'));
@@ -1752,9 +1758,10 @@ test('TestRemoveFlowErrorTextsW3g', async () => {
 
 test('TestDetachRefusedAfterSignatureSaysNothingChangedR1', async () => {
   const RT = D.DEL_REMOVE_TEXT;
-  assert.ok(RT.detachRefused.includes('등록과 서버의 파일은 그대로') && RT.detachRefused.includes('"배포 키도 함께 떼기"를 끄고') && RT.detachRefused.includes('새 변경'), RT.detachRefused);
-  // W3h: one more possible cause in the same sentence (deploy_key_mismatch), no per-cause branching
-  assert.ok(RT.detachRefused.includes('이 서버의 배포 키가 등록할 때의 키와 다름'), RT.detachRefused);
+  assert.ok(RT.detachRefused.includes('아무것도 지우지 않았습니다') && RT.detachRefused.includes('등록과 복제본은 그대로') && RT.detachRefused.includes('"배포 키도 함께 떼기"를 끄고') && RT.detachRefused.includes('새 변경'), RT.detachRefused);
+  // W3h: one more possible cause (deploy_key_mismatch), no per-cause branching; P2: the causes sit behind '자세히'
+  assert.ok(D.DEL_REMOVE_WHY.detachRefused.includes('이 서버의 배포 키가 등록할 때의 키와 다름'), D.DEL_REMOVE_WHY.detachRefused);
+  assert.ok(!RT.detachRefused.includes('제공자가 거부'), 'the cause list is not in the message itself');
   for (const [code, status] of [['remove_refused', 502], ['remote_changed', 409], ['provider_unreachable', 502], ['provider_rate_limited', 429], ['github_refused', 502], ['gitlab_refused', 502], ['key_not_found', 404], ['deploy_key_mismatch', 409]]) {
     const c = await mountProjects({ ...pvAvail('mine'), 'POST /api/v1/projects/remove/apply': () => { throw apiError(status, code, SECRET); } });
     await toConfirm(c, 'mine', 'local');
@@ -1927,4 +1934,32 @@ test('TestDeployKeyMismatchTextForDetach', async () => {
   await sign(c4);
   await until(() => byData(c4.root, 'result', 'error').length === 1, 'detach refused at apply');
   assert.equal(text(byData(c4.root, 'result', 'error')[0]), RT.detachRefused);
+  // the causes are one tap away: a closed native <details> right after the alert, never inside it
+  const why = byTag(c4.root, 'details');
+  assert.equal(why.length, 1, 'one disclosure');
+  assert.equal(why[0].hasAttribute('open'), false, 'closed by default');
+  assert.equal(text(byTag(why[0], 'summary')[0]), '자세히');
+  assert.ok(text(why[0]).includes('등록할 때의 키와 다름'), text(why[0]));
+  assert.equal(byTag(byData(c4.root, 'result', 'error')[0], 'details').length, 0, 'not inside the alert');
+  assert.equal(byTag(why[0], 'button').length, 0, 'the next action is never hidden in it');
+});
+
+// ===== P2 copy pass =====
+
+test('TestChoiceScreenOneShortLinePerOptionP2', async () => {
+  const ctx = await mountProjects();
+  await openDelete(ctx, 'mine');
+  const secs = byData(ctx.root, 'choice');
+  assert.ok(secs.length >= 2, 'local and remote options');
+  for (const sec of findAll(ctx.root, (e) => e.tagName === 'SECTION' && e.hasAttribute('data-choice'))) {
+    const ps = byTag(sec, 'p');
+    assert.equal(ps.length, 1, sec.getAttribute('data-choice') + ': one line');
+    const t = text(ps[0]);
+    assert.ok(!t.includes('\n') && t.length <= 70, sec.getAttribute('data-choice') + ': short: ' + t);
+  }
+  const remote = byData(ctx.root, 'choice', 'remote')[0];
+  assert.ok(text(byTag(remote, 'p')[0]).includes('되돌릴 수 없음'), 'the irreversible option says so');
+  assert.ok(text(byTag(byData(ctx.root, 'choice', 'local')[0], 'p')[0]).includes('원격 저장소는 남습니다'), 'what stays');
+  // the details (typing the name, counts, what is kept) are on the next screen, not here
+  assert.ok(!text(ctx.root).includes('직접 입력'), text(ctx.root));
 });

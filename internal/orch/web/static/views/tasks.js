@@ -83,7 +83,7 @@ export function renderTasks(tasks, opts) {
 
   return el('div', { class: ['panel', 'canvas'] }, [
     el('h1', { id: 'h-tasks' }, '작업'),
-    el('p', { class: 'lead' }, all.length === 0 ? '제출된 작업이 아직 없습니다.' : '최근 작업 ' + all.length + '건 (최대 200건). 번호를 누르면 상세로 이동합니다.'),
+    el('p', { class: 'lead' }, all.length === 0 ? '제출된 작업이 아직 없습니다.' : '최근 ' + all.length + '건(최대 200건)'),
     el('div', { class: 'card' }, [
       el('div', { class: 'card-h' }, [el('h2', {}, '작업 목록')]),
       filters,

@@ -308,13 +308,13 @@ function renderPlan(env) {
     return el('div', { class: 'ws' }, [
       el('div', { class: ['panel', 'canvas', 'form'] }, [
         el('h1', { id: 'h-plan' }, 'AI로 계획서 만들기'),
-        el('p', { class: 'lead' }, '한 줄로 요구사항을 적으면 AI가 확인할 수 있는 계획서(체크리스트)를 만듭니다. AI로 보내기 전에 어떤 파일이 나가는지 먼저 보여 드립니다.'),
+        el('p', { class: 'lead' }, '요구사항 한 줄로 AI가 체크리스트 계획서를 만듭니다. 보내기 전에 나갈 파일을 먼저 보여 줍니다'),
         el('div', { class: 'sec' }, [
           el('div', { class: 'field' }, [el('label', { for: 'p-repo' }, '저장소'), h.repo]),
           el('div', { class: 'field' }, [
             el('label', { for: 'p-text' }, '요구사항(한 줄)'),
             h.text,
-            el('small', { class: 'hint', id: 'p-text-hint' }, '최대 2000자. 글 그대로 AI로 전송됩니다. 비밀번호·키 같은 값은 적지 마세요.'),
+            el('small', { class: 'hint', id: 'p-text-hint' }, '최대 2000자. 글 그대로 AI로 전송됩니다. 비밀번호·키는 적지 마세요'),
           ]),
           h.problem,
           el('div', { class: 'row' }, [go, el('a', { class: 'btn', href: '#/new' }, '← 일반 작성으로')]),
@@ -330,7 +330,7 @@ function renderPlan(env) {
       el('li', {}, [el('span', {}, '2단계'), el('span', {}, '계획서 확인')]),
       el('li', {}, [el('span', {}, '3단계'), el('span', {}, '확정·제출')]),
     ]),
-    el('p', { class: 'note' }, '계획서는 이 화면에만 있습니다. 새로고침하거나 나가면 사라집니다. 제출하면 보통 작업 하나가 만들어집니다.'),
+    el('p', { class: 'note' }, '계획서는 이 화면에만 있어 새로고침하거나 나가면 사라집니다. 제출하면 보통 작업 하나가 생깁니다'),
   ]);
 
   // checkInput: the same shape the server enforces (2000 characters, no
@@ -394,7 +394,7 @@ function renderPlan(env) {
         el('div', { class: ['panel', 'canvas', 'form'] }, [
           el('h1', { id: 'h-plan' }, 'AI 전송 미리보기'),
           summary,
-          el('p', { class: 'todo', role: 'status' }, '이 저장소는 AI 전송이 허용되어 있지 않습니다. 서버 설정에서 허용한 저장소만 AI 계획서를 만들 수 있습니다. 아무것도 전송되지 않았습니다.'),
+          el('p', { class: 'todo', role: 'status' }, '이 저장소는 AI 전송이 허용되어 있지 않습니다. 아무것도 전송되지 않았습니다'),
           el('div', { class: 'row' }, [back, el('a', { class: 'btn', href: '#/new' }, '일반 작성으로')]),
         ]),
         aside(),
@@ -426,7 +426,7 @@ function renderPlan(env) {
           pv.files.length ? files : note('보낼 파일이 없습니다. 요구사항 글만 전송됩니다.'),
         ]),
         pv.excluded.length ? el('div', { class: 'sec' }, [el('h2', {}, '제외된 파일 ' + pv.excluded.length + '개'), excluded]) : null,
-        el('p', { class: ['note', 'plan-warn'] }, '위 파일의 내용과 요구사항 글이 AI 서비스로 전송됩니다. 확인 단추를 누르기 전에는 아무것도 전송되지 않습니다.'),
+        el('p', { class: ['note', 'plan-warn'] }, '위 파일 내용과 요구사항 글이 AI 서비스로 전송됩니다. 확인 단추 전에는 아무것도 보내지 않습니다'),
         st.err ? el('p', { class: ['note', 'err'], role: 'alert', 'data-focus-key': 'p-err' }, st.err.text) : null,
         el('div', { class: 'row' }, [action, back]),
       ]),
@@ -500,7 +500,7 @@ function renderPlan(env) {
     st.ctl = null;
     st.busy = false;
     st.stage = 'preview';
-    st.err = { text: '계획서 만들기를 취소했습니다. 서버에서 이미 처리 중이었다면 사용량이 반영될 수 있습니다. 다시 보내려면 확인 단추를 누르세요.', stale: false };
+    st.err = { text: '계획서 만들기를 취소했습니다. 이미 처리 중이었다면 사용량은 반영될 수 있습니다\n다시 보내려면 확인 단추를 누르세요', stale: false };
     paint();
   }
 
@@ -508,7 +508,7 @@ function renderPlan(env) {
   function buildLoading() {
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-plan' }, 'AI 계획서 만드는 중'),
-      el('p', { class: 'lead', role: 'status' }, 'AI가 계획서를 만들고 있습니다. 최대 약 1분 걸립니다. 이 화면을 닫지 마세요.'),
+      el('p', { class: 'lead', role: 'status' }, 'AI가 계획서를 만들고 있습니다(최대 약 1분). 이 화면을 닫지 마세요'),
       el('div', { class: 'row' }, [el('button', { type: 'button', class: 'btn', id: 'p-cancel', 'data-focus-key': 'p-cancel', on: { click: onCancel } }, '취소')]),
     ]);
   }
@@ -622,7 +622,7 @@ function renderPlan(env) {
 
     const main = el('div', { class: ['panel', 'canvas', 'form'] }, [
       el('h1', { id: 'h-plan' }, '계획서 확인'),
-      el('p', { class: 'lead' }, 'AI가 만든 계획서입니다. 필요 없는 항목은 체크를 풀고, 제목·설명은 고칠 수 있습니다. 체크를 푼 항목은 에이전트에게 "하지 말 것"으로 전달됩니다.'),
+      el('p', { class: 'lead' }, '필요 없는 항목은 체크를 푸세요(에이전트에게 "하지 말 것"으로 전달). 제목·설명은 고칠 수 있습니다'),
       el('div', { class: 'sec' }, [el('h2', {}, '목표 요약'), el('p', { class: 'plan-summary' }, pl.summary || '(요약 없음)')]),
       el('div', { class: 'sec' }, [el('h2', {}, '항목 ' + pl.items.length + '개'), ...itemNodes]),
       el('div', { class: 'sec' }, [el('h2', {}, '추가한 항목'), ...extraNodes, add]),

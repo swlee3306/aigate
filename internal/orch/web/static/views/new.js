@@ -92,10 +92,10 @@ export function newIdempotencyKey() {
 // exception: queue_full, whose two fixed sentences (my queue is full / the
 // server queue is full) the server owns; they are shown as sanitized text
 // before the fixed advice, and the fixed text below is the fallback.
-const QUEUE_FULL_ADVICE = '앞의 작업이 진행된 뒤 다시 제출하세요. 같은 내용으로 다시 눌러도 중복되지 않습니다.';
+const QUEUE_FULL_ADVICE = '앞의 작업이 진행된 뒤 다시 제출하세요(같은 내용은 중복되지 않습니다)';
 const SUBMIT_ERRORS = {
   unknown_class: '정책에 없는 작업 종류입니다. 종류를 다시 고르세요.',
-  queue_full: '대기 중인 작업이 가득 찼습니다(queue full). 앞의 작업이 진행된 뒤 다시 제출하세요. 같은 내용으로 다시 눌러도 중복되지 않습니다.',
+  queue_full: '대기 중인 작업이 가득 찼습니다(queue full)\n앞의 작업이 진행된 뒤 다시 제출하세요(같은 내용은 중복되지 않습니다)',
   bad_request: '요청 형식이 올바르지 않습니다. 저장소, 기준 커밋, 종류, 요구사항을 확인하세요.',
   idempotency_conflict: '같은 제출 키로 다른 내용이 이미 처리되었습니다. 이 화면을 새로 열어 다시 제출하세요.',
   body_too_large: '요구사항이 너무 큽니다(64 KiB 초과). 줄여서 다시 제출하세요.',
@@ -353,7 +353,7 @@ function renderNewForm(env) {
   const root = el('div', { class: 'ws' }, [
     el('div', { class: ['panel', 'canvas', 'form'] }, [
       el('h1', { id: 'h-new' }, '새 작업'),
-      el('p', { class: 'lead' }, '요구사항을 네 칸에 나누어 적으면 고정 템플릿으로 프롬프트를 만듭니다. 아래 미리보기가 그대로 전송됩니다.'),
+      el('p', { class: 'lead' }, '네 칸을 채우면 고정 템플릿으로 프롬프트를 만듭니다. 아래 미리보기가 그대로 전송됩니다'),
       el('p', { class: 'row' }, [
         el('a', { class: 'btn', href: '#/new/plan', 'data-focus-key': 'to-plan' }, 'AI로 계획서 만들기'),
         el('span', { class: 'note' }, '한 줄만 적으면 AI가 체크리스트 계획서를 만듭니다.'),
@@ -391,7 +391,7 @@ function renderNewForm(env) {
         el('li', {}, [el('span', {}, '프롬프트 상한'), el('span', { class: 'mono' }, '64 KiB')]),
         el('li', {}, [el('span', {}, '중복 제출'), el('span', {}, '같은 내용은 한 번만')]),
       ]),
-      el('p', { class: 'note' }, '제출하면 작업이 대기열에 들어가고, 승인이 필요한 변경은 승인 화면에서 사람이 확인합니다.'),
+      el('p', { class: 'note' }, '제출하면 대기열에 들어갑니다. 승인이 필요한 변경은 승인 화면에서 확인합니다'),
     ]),
   ]);
   setBaseFromRepo();
