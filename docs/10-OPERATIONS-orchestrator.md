@@ -1868,3 +1868,197 @@ sudo ls -a /var/lib/orch-broker | grep -c rollback-tmp || true            # 0
 | 3-3 전환 전 GitLab 행 | (없을 것으로 예상) 있으면 선택지 없음 | | |
 | 3-4 GitLab 키 떼기 | (선택) | | |
 | 3-5 원장·로그 | 키 5개뿐·키 본문 0건·거부 줄에 `?` 0건 | | |
+
+## 19. W3d-1 컷오버 런북 (제공자에 연결된 프로젝트의 Draft MR/PR 자동 생성: GitLab MR, GitHub PR, `orch-broker`·`orchd` 갱신)
+계획은 `34-PLAN-webconsole-W3d1.md`, 결과·시험·한계는 `35-RESULTS-webconsole-W3d1.md`("실서버에서 확인하지 못한 것"은 거기 6장, 한계는 7장). **이 절차는 아직 실제 서버에서 한 번도 실행하지 않았다.** 아래 "예상"은 코드와 이 저장소의 시험(가짜 GitHub·가짜 GitLab·가짜 broker 소켓·임시 폴더)을 읽고 쓴 것이고, 서버나 실제 GitHub·GitLab에서 본 출력이 아니다(11~18장과 같은 원칙). **제공자 경로의 create_mr은 실서버와 실제 GitHub·GitLab에서 한 번도 돌아간 적이 없다.** 표기·경로·비밀 취급은 18장과 같다:
+- 표기는 **[사용자]**, **[컨트롤러]**(읽기 전용), **[되돌림 가능]**, **[주의]**다.
+- 리다이렉트는 `sudo sh -c '…'`로 쓴다. 원격 셸로 인용해서 보내는 명령은 **`sudo sh -c "…" | sudo tee 파일`** 모양으로 쓴다(W3h 컷오버 1-2에서 `sudo sh -c "find … > 파일"`이 ssh 인용 때문에 바깥 셸에서 리다이렉트되어 권한 오류가 났다: 33번 9장).
+- **토큰 값은 어떤 명령 줄 인자에도 넣지 않고, 출력하지 않으며, 채팅·터미널에 붙이지 않는다.** 아래 제공자 GET은 토큰을 `curl -K -`(표준 입력의 설정)로 넘기고 셸 내장 `printf`만 값을 만지므로 프로세스 목록에도 나오지 않는다. 응답에서는 정해 둔 필드만 찍는다.
+- 키 줄의 sha256은 앞 8자리까지만 옮긴다.
+
+**바뀌는 것.** broker의 `create_mr`이 등록부에서 행을 찾는다. 행에 **제공자와 원격이 모두** 있으면, 그 제공자의 등록부 시대 클라이언트로 다음을 한다:
+1. 저장소를 GET으로 읽는다(기본 브랜치와 웹 주소 확인).
+2. 열린 MR/PR을 조회한다.
+3. 없으면 **Draft MR/PR을 만든다**(GitLab `Draft:` 제목 + `draft:true`, GitHub `draft:true`).
+
+대상은 제공자가 말하는 기본 브랜치이고, 원본은 `orch/<작업번호>`다.
+- 허용 목록에 더한 행은 클라이언트마다 둘(조회·생성)이다. 병합·수정·닫기는 없다.
+- **저장소의 웹 주소(GitLab `web_url`, GitHub `html_url`)가 등록한 `base_url`에서 나오는 주소와 다르면, 아무것도 만들지 않고 `bad_url`이다.**
+- orchd는 `bad_url`을 이제 **재시도할 수 있는** 실패로 다룬다(35번 4장 표).
+- 제공자 없는 행(legacy `toy`·`sample-app`)은 예전 경로 그대로다. 실서버 `broker.json`에는 `gitlab` 절이 없으므로 그 행들은 계속 `repo_not_mapped` → `mr_state=skipped`다.
+
+**바뀌지 않는 것:** 등록부(v5), orchd DB 스키마(v8), 서명 필드·변경 해시, 유닛·플래그·`broker.json`·방화벽·정책, 오류 코드 목록, `create_mr`의 요청·응답 모양, 원장 모양.
+
+> **⚠ 먼저 읽을 것.**
+> 1. **갱신 순서: orchd 정지 → 백업 → broker → orchd.** 등록부·DB가 바뀌지 않으므로 **롤백은 옛 바이너리 복원뿐이다**(단계 4).
+> 2. **이 브랜치의 웹 문구는 아직 GitLab 전용이다.** bad_url이면 재시도 단추를 숨긴다(`task.js`의 `MR_NO_RETRY`). 서버 API는 재시도를 받는다. 문구 정리 브랜치(M2b)를 함께 배포할지는 사용자 결정이다. 함께가 아니면 재시도는 API로 한다(3-5).
+> 3. **이 컷오버에서는 제공자 주소·토큰·등록부를 바꾸지 않는다.** 웹 주소가 다를 때의 `bad_url`은 서버에서 일부러 만들지 않는다(설명만, 3-6).
+> 4. 시험은 **새로 만든 공개 GitHub 시험 저장소로만** 한다(무료 계정의 비공개 저장소는 Draft PR이 422로 거절될 수 있다: 35번 7장 6).
+> 5. 이 도구는 PR/MR을 **만들기만** 한다. 시험 PR을 닫고 브랜치를 지우는 일은 사람이 GitHub 화면에서 한다(단계 3 정리).
+
+### 19.0 시작 전에 모두 참이어야 하는 것
+- **출발점: W3h 컷오버가 끝난 상태(18장, 33번 9장).** broker·orchd가 W3h(main `ac2c1ec`), 등록부 `"version":5`, 제공자 `example-group-gitlab`·`swlee3306-github`, 프로젝트 `toy`·`sample-app`(legacy).
+- **실행 중·대기·게시 대기·승인 대기 작업이 없다**(`orch list`, `orch approvals`).
+- **백업은 `/root/backup-w3d1`(root 0700)에만 한다.** 복사는 모두 `cp -an`(덮어쓰지 않음)으로 한다.
+- **사전 점검(단계 1 전, 전부 읽기 전용, [컨트롤러]가 broker 호스트에서). 하나라도 예상과 다르면 시작하지 않고 보고한다.**
+  - **(a) W3h 상태.** `systemctl is-active orch-broker orchd` → `active` 둘. `sudo sha256sum /usr/local/bin/orch-broker /usr/local/lib/aigate/orchd /var/lib/orch-broker/registry.json`을 기록한다(롤백 비교와 1-5의 "등록부 불변" 확인에 쓴다). `sudo grep -o '"version": *[0-9]*' /var/lib/orch-broker/registry.json` → **`"version":5`**.
+  - **(b) 제공자와 토큰 이름.** 18장 1-6의 `providers` 읽기로 각 제공자의 `base_url`·`token_ref`를 적는다(값은 없다). 아래 `<GLREF>`·`<GHREF>`는 그 `token_ref`, `<GLBASE>`는 GitLab `base_url`이다. 토큰 파일이 있는지는 `sudo ls -l /var/lib/orch-broker/secrets/`의 **이름·모드만** 본다(`orch-broker 400`).
+  - **(c) 정적 게시 재정의.** `systemctl cat orchd | grep -o -- '--git-remote-for[= ][^ ]*'` → **legacy `sample-app` 행 하나뿐**(컨트롤러가 확인한 사실). 시험할 제공자 연결 프로젝트에 정적 재정의가 있으면, 게시가 제공자 원격이 아닌 곳으로 가고 create_mr은 매번 `upstream_error`가 된다(35번 7장 7). 게시가 설정되어 있는지(`LocalOnlyPublisher`가 아닌지)는 같은 출력에 `--git-ssh-key`·`--git-ssh-known-hosts`·`--publish-allow` 같은 게시 플래그가 하나라도 있는지로 본다(하나도 없으면 orchd는 아무것도 push하지 않고, create_mr은 브랜치가 없어 실패한다).
+  - **(d) 저장소 루트.** `readlink -f /home/orch/repos` → `/home/orch/repos` 그대로(심볼릭 링크 아님; 컨트롤러가 확인한 사실). 링크면 작업 경로와 등록부 `Path`가 달라 MR이 skipped가 되고, 게시는 기본 원격으로 간다.
+  - **(e) 방화벽·접속.** `sudo -u orch-broker curl -sS -o /dev/null -w '%{http_code}\n' https://api.github.com/` → `200`. `sudo -u orch-broker curl -sS -o /dev/null -w '%{http_code}\n' <GLBASE>/api/v4/version` → `401`(토큰 없이 닿는다는 뜻). 연결 오류면 멈추고 보고한다(새 호출은 `upstream_error`로만 보인다).
+  - **(f) GitLab 프로젝트의 웹 주소·기본 브랜치·권한(GitLab 시험을 할 때만).** `<GLPATH>`는 `group%2Fname` 모양으로 인코딩한 프로젝트 경로다. 아래 "19.0 (f) 명령"을 쓴다. 예상: **`web_url`이 정확히 `<GLBASE>/<group>/<name>`**(스킴·호스트·포트까지 같아야 한다; GitLab `external_url`이 등록한 `base_url`과 다르면 여기서 드러나며, 매번 생성 전 `bad_url`이 된다), `default_branch`가 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`에 맞고 `..`가 없으며 `.`·`.lock`으로 끝나지 않음(`/`가 들면 거절된다), `access_level` ≥ 30(Developer, MR 생성 가능).
+  - **(g) GitHub 저장소의 id·기본 브랜치·웹 주소·권한(시험 저장소를 만든 뒤, 3-1 (b)).** 아래 "19.0 (g) 명령". 예상: `id`가 등록 행의 `remote.id`와 같음, `default_branch` 규칙은 (f)와 같음, `html_url`이 `https://github.com/<owner>/<name>`(대소문자 무시)과 같음, `permissions.push`가 `true`, `private`이 `false`(공개 저장소).
+  - **(h) 토큰의 PR 쓰기 권한 [사용자].** GitHub 화면의 토큰 설정(Settings > Developer settings)에서 `swlee3306-github` 토큰에 **Pull requests: Read and write**(fine-grained) 또는 `repo` 범위(classic)가 있는지 본다. API로는 fine-grained 권한이 보이지 않는다. 없으면 PR 생성이 403 → `upstream_error`다. GitLab은 (f)의 `access_level`로 본다.
+  - **(i) 같은 브랜치의 열린 MR/PR.** 기존 프로젝트로 시험하는 경우에만 본다(새 저장소는 없다). 아래 "19.0 (i) 명령"으로 `orch/`로 시작하는 열린 MR/PR을 본다. 특히 **다른 대상 브랜치로 열린 같은 `orch/<n>`**이 있으면, GitLab은 409 → 재조회가 비어 `upstream_error`가 반복된다(35번 7장 1). 있으면 사람이 닫는다.
+  - **(j) 등록 행.** 아래 "19.0 (j) 명령" → 시험 프로젝트 행에 `provider`, `remote.path`, `remote.id`가 있고 `remote_deleted_at`이 없다. 하나라도 없으면 제공자 경로를 타지 않는다(`repo_not_mapped` → skipped).
+
+**19.0 (f) 명령**(GitLab, `<GLREF>`·`<GLBASE>`·`<GLPATH>` 바꿔 넣기; 출력은 네 필드뿐):
+```
+sudo -u orch-broker sh -c 'printf "header = \"PRIVATE-TOKEN: %s\"\n" "$(cat /var/lib/orch-broker/secrets/<GLREF>)" | curl -sS -K - "<GLBASE>/api/v4/projects/<GLPATH>"' | python3 -c 'import json,sys;p=json.load(sys.stdin);print(p.get("id"),p.get("default_branch"),p.get("web_url"),((p.get("permissions") or {}).get("project_access") or {}).get("access_level"))'
+```
+**19.0 (g) 명령**(GitHub; 출력은 다섯 필드뿐):
+```
+sudo -u orch-broker sh -c 'printf "header = \"Authorization: Bearer %s\"\nheader = \"Accept: application/vnd.github+json\"\n" "$(cat /var/lib/orch-broker/secrets/<GHREF>)" | curl -sS -K - "https://api.github.com/repos/<owner>/<name>"' | python3 -c 'import json,sys;p=json.load(sys.stdin);print(p.get("id"),p.get("default_branch"),p.get("html_url"),(p.get("permissions") or {}).get("push"),p.get("private"))'
+```
+**19.0 (i) 명령**(번호·브랜치·대상만 찍는다):
+```
+sudo -u orch-broker sh -c 'printf "header = \"PRIVATE-TOKEN: %s\"\n" "$(cat /var/lib/orch-broker/secrets/<GLREF>)" | curl -sS -K - "<GLBASE>/api/v4/projects/<GLPATH>/merge_requests?state=opened&per_page=100"' | python3 -c 'import json,sys;[print(m["iid"],m["source_branch"],m["target_branch"]) for m in json.load(sys.stdin) if m["source_branch"].startswith("orch/")]'
+sudo -u orch-broker sh -c 'printf "header = \"Authorization: Bearer %s\"\n" "$(cat /var/lib/orch-broker/secrets/<GHREF>)" | curl -sS -K - "https://api.github.com/repos/<owner>/<name>/pulls?state=open&per_page=100"' | python3 -c 'import json,sys;[print(p["number"],p["head"]["ref"],p["base"]["ref"]) for p in json.load(sys.stdin) if p["head"]["ref"].startswith("orch/")]'
+```
+**19.0 (j) 명령**(`<A>`는 프로젝트 이름; 값 없음):
+```
+sudo -u orch python3 -c 'import socket,json,sys;s=socket.socket(socket.AF_UNIX);s.connect("/run/orch-broker/broker.sock");s.sendall(b"{\"v\":1,\"op\":\"projects\"}\n");r=json.loads(s.makefile().readline());p=[x for x in r["result"]["projects"] if x["id"]==sys.argv[1]][0];rm=p.get("remote") or {};print(p.get("provider"),rm.get("path"),rm.get("id"),p.get("remote_deleted_at"))' <A>
+```
+
+### 컷오버에서만 확인할 수 있는 것 (사전 목록: 결과 문서 35번 6장에 "확인함/못 함"으로 남긴다)
+1. 실제 GitHub의 기본 브랜치·`html_url` 응답 모양과, **Draft PR이 실제로 만들어지는지**(base = 기본 브랜치, head = `orch/<n>`).
+2. 토큰의 PR 쓰기 권한과 방화벽(새 호출 두 종류).
+3. **게시가 `orch/<n>`을 제공자 원격으로 실제로 push하는지**(W3e 15장 3-9도 실서버에서 하지 않았다).
+4. 작업 화면에 PR 주소가 보이는지, 작업이 `mr_state=created`가 되는지.
+5. (GitLab을 고르면) GitLab `web_url`과 등록한 `base_url`이 같은지, Draft MR이 만들어지는지.
+
+### 단계 1. broker 갱신 [사용자]
+**순서: (Mac) 게이트·빌드 → orchd 정지 → 백업 → 옛 broker 정지 → 새 바이너리 설치 → 샌드박스 안 `-check` → 시작 → 읽기 점검.** `broker.json`·등록부는 바뀌지 않는다.
+
+**1-0. 빌드 전 게이트 (Mac, 저장소에서).** 18장 1-0과 같은 명령. 결과 문서 35번 2장의 숫자와 같은 커밋인지 본다.
+
+**1-1. 새 바이너리 (Mac).** `GOOS=linux GOARCH=amd64 go build -o /tmp/w3d1/<이름> ./cmd/<이름>`을 `orch-broker`, `orchd`, `orch`, `aigate`에 대해 하고, `scp`로 VM `/tmp/w3d1/`에 보낸다. **아직 설치하지 않는다.**
+
+**1-2. orchd 정지와 백업. [사용자]** 작업이 없는지 본 뒤 `sudo systemctl stop orchd`(이 시점부터 단계 2 끝까지 웹 콘솔이 멈춘다).
+```
+B=/root/backup-w3d1
+sudo install -d -m 0700 -o root -g root $B $B/bin
+sudo stat -c '%U:%G %a %n' $B          # root:root 700
+sudo cp -an /usr/local/bin/orch-broker $B/bin/orch-broker
+for f in orchd orch aigate; do sudo cp -an /usr/local/lib/aigate/$f $B/bin/$f; done
+sudo sh -c "sha256sum $B/bin/*" | sudo tee $B/bin.sha256
+sudo sha256sum /var/lib/orch-broker/registry.json | sudo tee $B/registry.sha256
+```
+(개인 키·토큰·등록부는 복사하지 않는다. W3d-1은 그것들을 바꾸지 않는다. 등록부의 sha256만 기록해 두고 1-5에서 같은지 본다.)
+
+**1-3. 옛 broker 정지 → 새 바이너리 설치.**
+```
+sudo systemctl stop orch-broker
+sudo install -o root -g root -m 0755 /tmp/w3d1/orch-broker /usr/local/bin/orch-broker
+```
+
+**1-4. 샌드박스 안 `-check`(시작 전).** 18장 1-4와 같은 `systemd-run … -check` 명령이다. 예상: `orch-broker: 점검 통과 (…)`와 `Finished with result: success`. 실패하면 시작하지 않는다 → 단계 4.
+
+**1-5. 시작.**
+```
+sudo systemctl start orch-broker
+systemctl status orch-broker --no-pager; sudo journalctl -u orch-broker -n 30 --no-pager
+sudo grep -o '"version": *[0-9]*' /var/lib/orch-broker/registry.json
+sudo sha256sum /var/lib/orch-broker/registry.json; sudo cat /root/backup-w3d1/registry.sha256
+```
+예상: `active (running)`이고 로그에 오류가 없으며, **`"version":5` 그대로, 등록부 sha256이 1-2의 기록과 같다**(W3d-1은 등록부를 쓰지 않는다; 코드 기준 예상). 다르면 멈추고 보고한다.
+
+**1-6. 읽기 op와 회귀.** 18장 1-6과 같은 명령. 예상: `providers` 두 제공자, `projects`는 `toy`·`sample-app`(그리고 그 사이에 만든 행)로 W3h와 같고, `status`·`tokens`도 이전과 같다. `status`의 `mr_projects`·`gitlab_configured`는 **제공자 없는 행·전역 설정만** 센다(실서버: 빈 목록, `false`). 제공자 연결 프로젝트가 빠진 것은 정상이다(35번 7장 4).
+
+### 단계 2. orchd 갱신 [사용자]
+```
+sudo systemctl is-active orchd          # inactive
+for f in orchd orch aigate; do sudo install -o root -g root -m 0755 /tmp/w3d1/$f /usr/local/lib/aigate/$f; done
+sudo systemctl start orchd
+journalctl -u orchd -n 40 --no-pager
+sudo sha256sum /usr/local/lib/aigate/orchd /tmp/w3d1/orchd
+```
+**검증:** 로그에 오류가 없다, `approvals: mode signed`, `orch list`의 마지막 번호가 그대로다, 해시가 일치한다.
+
+### 단계 3. 시험 [사용자]
+**전제:** 단계 1·2 통과. 패스키로 로그인한다. 19.0 (c)(d)(e)(h)가 예상대로다. "예상"은 `internal/broker/mr_provider_test.go`·`adversarial_w3d1_test.go`, `internal/orch/steps/mr_provider_test.go`·`adversarial_w3d1_test.go`에서 읽은 것이다.
+
+| # | 할 일 | 예상(코드·시험 기준) | 다르면 |
+|---|---|---|---|
+| 3-1 | **[사용자] 새 공개 GitHub 시험 저장소 A.** (a) "새 프로젝트 만들기"로 A를 만든다(18장 3-2 (a)와 같다: GitHub `swlee3306-github`, **공개**, 템플릿 `basic`, 게시 권한 **쓰기**, 이름은 사용자 결정, 예: `w3d1-smoke-a`). (b) **[컨트롤러]** 19.0 (g)·(j) 명령으로 본다 | 등록 행에 `provider`·`remote.path`·`remote.id`가 있다. GitHub `id`가 같고, `html_url`이 `https://github.com/<owner>/<A>`, `private false`, `push true`다 | 웹 주소나 id가 다르면 **작업을 내지 않고 보고**한다(그대로 하면 생성 전 `bad_url`) |
+| 3-2 | **[사용자] 작은 작업 하나.** 아래 "3-2 명령". 종류 `registered`가 정책에 있고, `push_branch`가 사람 승인 없이 허용되는 등급일 때만 한다(15장 3-9와 같은 조건; 아니면 승인 항목이 생기니 `orch approve`로 승인) | `orch show <n>`이 `queued → … → publishing → done`. 게시가 해석기가 만든 원격(`ssh://git@github.com/<owner>/<A>…`)과 A의 키로 `orch/<n>`을 올린다. broker 로그에 `op=create_mr ok` | 게시 실패면 15장 3-9의 "다르면". create_mr 실패는 3-4 |
+| 3-3 | **[컨트롤러] 결과 확인.** 아래 "3-3 명령" | 작업 JSON에 `mr_state: created`, `mr_iid: <PR 번호>`, `mr_url: https://github.com/<owner>/<A>/pull/<번호>`, `branch: orch/<n>`, `mr_code` 없음. `git ls-remote`에 `refs/heads/orch/<n>`. **[사용자]** GitHub 화면: PR이 **Draft**, base가 기본 브랜치(`main`), head가 `orch/<n>`, 제목 `Draft: orch task <n>: …`, 설명 끝이 "orch never merges this merge request." 웹 작업 화면에 PR 주소가 보인다(문구는 아직 "MR"일 수 있다: ⚠ 2) | `mr_state: failed`면 `mr_code`를 보고 3-4 |
+| 3-4 | **[컨트롤러] 실패했으면 원인 보기(값 없음).** `sudo journalctl -u orch-broker --since '30 min ago' --no-pager \| grep create_mr` | `upstream_error`: 토큰 권한(19.0 (h)), 방화벽(19.0 (e)), 브랜치 없음(3-3의 `ls-remote`가 비면 게시가 다른 곳으로 감: 19.0 (c)), 비공개 무료 저장소의 422(⚠ 4). `bad_url`: 웹 주소 불일치(19.0 (g)). `repo_not_mapped`(→ skipped): 등록 행에 원격이 없음(19.0 (j)) | 원인이 위에 없으면 멈추고 보고 |
+| 3-5 | **[사용자] 재시도(실패했고 원인을 고쳤을 때만).** 웹 작업 화면의 병합 요청 재시도 단추, 또는 단추가 없으면(bad_url, ⚠ 2) 아래 "3-5 명령" | 200이고 작업이 `mr_state: created`. 이미 있으면 같은 PR(`created:false`)이 돌아와 중복이 없다 | 502 `upstream_error`면 `reason`의 코드를 보고 3-4 |
+| 3-6 | **[설명만, 서버에서 하지 않음] 웹 주소 불일치.** 제공자 `base_url`과 제공자의 실제 웹 주소가 다르면 create_mr은 아무것도 만들지 않고 `bad_url`, 작업은 `mr_state: failed`, `mr_code: bad_url`(재시도 가능). 고치는 길: 사용자가 제공자 주소를 올바르게 고친 뒤(서명된 `set_provider`) 3-5 | — | 이 컷오버에서는 제공자 주소를 바꾸지 않는다 |
+| 3-7 | **[선택] 제공자 없는 프로젝트(skipped).** `toy`에 작은 작업을 이미 낸다면(평소 운영), 그 작업은 `mr_state: skipped`(실서버에 `gitlab` 절 없음) | skipped, `mr_code` 없음 | failed면 보고 |
+| 3-8 | **[컨트롤러] 누출 점검.** `sudo journalctl -u orch-broker -u orchd --since '1 hour ago' --no-pager \| grep -c -i -e 'ghp_' -e 'github_pat_' -e 'glpat-' -e 'Bearer '` | **0**(종료 코드 1: 정상) | 보이면 멈추고 보고 |
+
+**3-2 명령**(orch 사용자로; `<A>`는 저장소 이름):
+```
+sudo -u orch -H git -C /home/orch/repos/<A> rev-parse HEAD
+sudo -u orch -H /usr/local/lib/aigate/orch --socket /home/orch/orchd/run/orchd.sock submit --repo /home/orch/repos/<A> --base <위 SHA> --class registered --agent claude --prompt 'README.md 끝에 "W3d-1 smoke" 한 줄을 더한다'
+```
+**3-3 명령**(`<n>`은 작업 번호):
+```
+sudo -u orch curl -sS --unix-socket /home/orch/orchd/run/orchd.sock http://orchd/api/v1/tasks/<n> | python3 -c 'import json,sys;t=json.load(sys.stdin);print({k:t.get(k) for k in ("state","branch","mr_state","mr_iid","mr_url","mr_code")})'
+git ls-remote https://github.com/<owner>/<A> refs/heads/orch/<n>
+```
+**3-5 명령**(쓰기 등급 요청: 소켓 사용자 orch):
+```
+sudo -u orch curl -sS -X POST --unix-socket /home/orch/orchd/run/orchd.sock http://orchd/api/v1/tasks/<n>/mr
+```
+
+**정리 [사용자].** (1) GitHub 화면에서 시험 PR을 **닫는다**(병합하지 않는다). 브랜치 `orch/<n>`을 지운다. (2) A를 W3g/W3h 삭제 흐름으로 지운다(18장 3-2 (c)와 같다: "배포 키도 함께 떼기" + 복제본·등록 정리, 원격 저장소 삭제는 사용자 결정). (3) 19.0 (j) 명령으로 행이 없어졌는지 본다.
+
+**검증 체크리스트(요약):** 1-5(등록부 sha256 불변), 1-6, 3-3(created, Draft PR, base·head, 웹 화면의 주소), 3-8. 결과는 결과 문서 35번 9장에 남긴다.
+
+### 혼합 버전 (순서를 지키면 생기지 않는다)
+| 조합 | 동작 |
+|---|---|
+| **W3d-1 broker + W3h orchd** | 요청·응답 모양이 같으므로 MR/PR이 만들어지고 orchd가 `created`로 기록한다. 다만 W3h orchd는 **bad_url을 최종으로** 본다. 웹 주소 불일치(생성 전 `bad_url`) 뒤에 재시도 끝점이 409 `mr_not_applicable`을 준다. 고친 뒤에는 새 작업으로만 만든다 |
+| **W3h broker + W3d-1 orchd** | W3h broker는 제공자 연결 행을 `repo_not_mapped`로 거부한다 → `mr_state: skipped`(예전 동작). orchd 쪽 재시도 규칙만 새것이다(차이가 보이지 않는다) |
+| 등록부·DB | 두 조합 모두 영향 없음(버전 변화 없음) |
+
+### 복구 (서버에서 일부러 만들지 않는다)
+- **(a) `mr_state: failed`, `mr_code: upstream_error`가 반복된다.** 3-4의 원인 목록을 본다. 특히 같은 `orch/<n>`이 다른 대상 브랜치로 열려 있으면(19.0 (i)) 사람이 그 MR/PR을 닫은 뒤 3-5를 한다.
+- **(b) `bad_url`.** 아무것도 만들어지지 않았다(생성 전 검사). 제공자 `base_url`과 실제 웹 주소를 비교하고(19.0 (f)(g)), 제공자 주소를 바꾸는 것은 사용자 결정이다(서명된 `set_provider`). 고친 뒤 3-5.
+- **(c) 같은 작업에 Draft PR이 둘 생겼다**(시간 초과와 재시도 사이에 기본 브랜치가 바뀐 드문 경우: 35번 7장 2). 사람이 하나를 닫는다. 이 도구는 닫지 않는다.
+- **(d) PR이 Draft가 아니다**(GitHub가 draft를 무시한 경우). broker는 그 응답을 `upstream_error`로 보지만 PR은 이미 있다. 다음 재시도는 그것을 `created:false`로 돌려준다. 사람이 GitHub에서 "Convert to draft"를 하고 보고한다.
+- W3h의 복구(18장 "복구")는 그대로다.
+
+### 단계 4. 롤백 [사용자][되돌림 가능]
+**등록부·DB·설정이 바뀌지 않았으므로 바이너리만 되돌린다.** **전제:** `orch list`와 `orch approvals`에 작업이 없다.
+```
+sudo systemctl stop orchd
+sudo systemctl stop orch-broker
+sudo install -o root -g root -m 0755 /root/backup-w3d1/bin/orch-broker /usr/local/bin/orch-broker
+```
+→ 1-4와 같은 `-check` → `sudo systemctl start orch-broker` → `for f in orchd orch aigate; do sudo install -o root -g root -m 0755 /root/backup-w3d1/bin/$f /usr/local/lib/aigate/$f; done` → `sudo systemctl start orchd`. 브라우저는 강력 새로고침한다.
+**검증:** `sudo sha256sum /usr/local/bin/orch-broker /usr/local/lib/aigate/orchd`가 19.0 (a)의 값과 같다. 등록부 sha256도 같다. 로그에 오류가 없다.
+**롤백 뒤에 남는 것:** 이미 만들어진 Draft PR/MR은 그대로 남는다(사람이 닫는다). 작업의 `mr_state: created` 기록도 남는다. W3h broker에서는 제공자 연결 행의 새 작업이 다시 skipped가 된다.
+
+### 관찰 기록 (컷오버 때 채운다: 결과 문서 35번 9장으로 옮긴다)
+| 항목 | 예상 | 본 것 | 판정 |
+|---|---|---|---|
+| 19.0 (a) W3h 상태 | active 둘, `"version":5` | | |
+| 19.0 (c) 정적 재정의 | `sample-app` 하나뿐, local-only 0건 | | |
+| 19.0 (d) `/home/orch/repos` | 링크 아님 | | |
+| 19.0 (e) 접속 | GitHub 200, GitLab 401 | | |
+| 19.0 (f) GitLab `web_url`·기본 브랜치·권한 | `<GLBASE>/<경로>`와 같음, 규칙 맞음, ≥30 | | |
+| 19.0 (h) 토큰 PR 쓰기 권한 | 있음 | | |
+| 1-4 `-check` | 통과 | | |
+| 1-5 등록부 | `"version":5`, sha256 불변 | | |
+| 1-6 읽기 | W3h와 같음 | | |
+| 2 orchd | 오류 없음, 해시 일치 | | |
+| 3-1 (b) 시험 저장소 A | id·`html_url`·공개·push 일치 | | |
+| 3-2 작업 | done, `orch/<n>` push, `op=create_mr ok` | | |
+| 3-3 결과 | `created`, Draft PR, base 기본 브랜치, head `orch/<n>`, 웹에 주소 | | |
+| 3-5 재시도(했다면) | created, 중복 없음 | | |
+| 3-8 누출 | 0건 | | |
+| 정리 | PR 닫음, 브랜치·프로젝트 지움 | | |
