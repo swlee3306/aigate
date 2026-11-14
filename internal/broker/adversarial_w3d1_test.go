@@ -620,3 +620,88 @@ func TestW3d1GitLabForkMRIsNeverOurs(t *testing.T) {
 	d.gl.mu.Unlock()
 	d.wantMRCode(d.mrArgs("glproj"), "upstream_error")
 }
+
+// ---------- 9. no request text leaves the server (user decision) ----------
+
+// The title and description of a Draft MR/PR carry only the task number, the
+// branch, the head and the verdict: the request's title hint and summary and
+// the requester (actor) never reach GitLab or GitHub, on the provider path and
+// on the legacy path alike. orchd still sends them (wire unchanged) and the
+// secret scan still runs on them.
+func TestW3d1NoRequestTextInTitleOrBody(t *testing.T) {
+	canaries := []string{"canaryhint", "canarysummary", "canaryactor"}
+	args := func(m *mrpEnv, id string) map[string]any {
+		a := m.mrArgs(id)
+		a["title_hint"] = "CanaryHint add the login page"
+		a["summary"] = "CanarySummary: the customer Kim asked for this on 2026-11-01"
+		a["actor"] = "session:canaryactor"
+		return a
+	}
+	check := func(what string, title, body string, rawAll string) {
+		t.Helper()
+		if title != "Draft: orch task 12" {
+			t.Fatalf("%s: title %q", what, title)
+		}
+		for _, w := range []string{"orch/12", strings.Repeat("a", 40), "pass", "orch never merges"} {
+			if !strings.Contains(body, w) {
+				t.Fatalf("%s: body lacks %q: %s", what, w, body)
+			}
+		}
+		low := strings.ToLower(rawAll)
+		for _, c := range canaries {
+			if strings.Contains(low, c) {
+				t.Fatalf("%s: request text %q left the server: %s", what, c, rawAll)
+			}
+		}
+	}
+	// provider paths
+	m := newMRP(t, true)
+	m.ghRow("webapp-local")
+	m.glRow("glproj")
+	m.mustMR(args(m, "webapp-local"))
+	m.mustMR(args(m, "glproj"))
+	var ghTitle, ghBody, glTitle, glBody string
+	m.gh.mu.Lock()
+	ghRaw := strings.Join(m.gh.reqs, "\n") + strings.Join(m.gh.bodies, "\n")
+	m.gh.mu.Unlock()
+	for _, r := range m.ghSeen() {
+		if r.Method == "POST" {
+			ghTitle, _ = r.Body["title"].(string)
+			ghBody, _ = r.Body["body"].(string)
+		}
+	}
+	var glRaw strings.Builder
+	for _, r := range m.gl.all() {
+		glRaw.WriteString(r.URI + r.Body)
+	}
+	for _, r := range m.glSeen() {
+		if r.Method == "POST" {
+			glTitle, _ = r.Body["title"].(string)
+			glBody, _ = r.Body["description"].(string)
+		}
+	}
+	check("github", ghTitle, ghBody, ghRaw)
+	check("gitlab", glTitle, glBody, glRaw.String())
+	// the legacy path obeys the same rule
+	g := newMRP(t, false)
+	g.row("plain", "", &RemoteLink{Path: "grp/x"})
+	g.mustMR(args(g, "plain"))
+	var lt, lb, lraw string
+	for _, r := range g.legacy.Reqs() {
+		lraw += r.Path + r.Query + r.Body
+		if r.Method == "POST" {
+			var b map[string]any
+			json.Unmarshal([]byte(r.Body), &b)
+			lt, _ = b["title"].(string)
+			lb, _ = b["description"].(string)
+		}
+	}
+	check("legacy", lt, lb, lraw)
+	// the secret scan still covers the request text that is no longer sent
+	s := newMRP(t, true)
+	s.ghRow("webapp-local")
+	a := s.mrArgs("webapp-local")
+	a["summary"] = "token glpat-ABCDEFGHIJKLMNOPQRST in the request"
+	s.wantMRCode(a, "looks_like_secret")
+	s.noProviderHits("secret-looking summary")
+}

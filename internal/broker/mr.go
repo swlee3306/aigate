@@ -111,22 +111,22 @@ func cleanLine(s string, max int) string {
 	return out
 }
 
-func buildMRTitle(task int64, hint string) string {
-	t := "Draft: orch task " + strconv.FormatInt(task, 10)
-	if hint != "" {
-		t += ": " + hint
-	}
-	return t
+// W3d-1 (user decision): no request text leaves the server in a merge or pull
+// request. The title and the description carry only the task number, the
+// branch, the head and the verdict; the request's title hint and summary and
+// the requester are NOT sent (orchd still sends them to the broker, which
+// scans them for secrets and drops them). Both paths (legacy GitLab and the
+// registry provider) use these two functions.
+func buildMRTitle(task int64) string {
+	return "Draft: orch task " + strconv.FormatInt(task, 10)
 }
 
-func buildMRDescription(a mrArgs, summary, verdict, actor string) string {
+func buildMRDescription(a mrArgs, verdict string) string {
 	var b strings.Builder
 	b.WriteString("Draft merge request created by orch for task " + strconv.FormatInt(a.Task, 10) + ".\n\n")
 	b.WriteString("- Branch: `" + a.Branch + "`\n")
 	b.WriteString("- Head: `" + a.Head + "`\n")
-	b.WriteString("- Requested by: " + actor + "\n")
 	b.WriteString("- Verdict: " + verdict + "\n\n")
-	b.WriteString("Summary: " + summary + "\n\n")
 	b.WriteString("Review it yourself. orch never merges this merge request.\n")
 	return b.String()
 }
@@ -168,16 +168,10 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 	hint := cleanLine(a.TitleHint, maxTitleHintRunes)
 	summary := cleanLine(a.Summary, maxMRSummaryRunes)
 	verdict := cleanLine(a.Verdict, maxVerdictRunes)
-	actor := cleanLine(a.Actor, maxActorBytes)
-	if summary == "" {
-		summary = "-"
-	}
 	if verdict == "" {
 		verdict = "-"
 	}
-	if actor == "" {
-		actor = "-"
-	}
+	// hint and summary are only scanned (they are never sent: buildMRTitle)
 	if LooksLikeSecret(hint) || LooksLikeSecret(summary) {
 		return fail("looks_like_secret")
 	}
@@ -195,8 +189,8 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 	if viaProvider {
 		return s.createProviderMR(ctx, linked, MRCreate{
 			SourceBranch: a.Branch,
-			Title:        buildMRTitle(a.Task, hint),
-			Description:  buildMRDescription(a, summary, verdict, actor),
+			Title:        buildMRTitle(a.Task),
+			Description:  buildMRDescription(a, verdict),
 			Draft:        true,
 		})
 	}
@@ -211,8 +205,8 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 	mr, err = gl.CreateMR(ctx, project, MRCreate{
 		SourceBranch: a.Branch,
 		TargetBranch: s.Config.GitLab.TargetBranch,
-		Title:        buildMRTitle(a.Task, hint),
-		Description:  buildMRDescription(a, summary, verdict, actor),
+		Title:        buildMRTitle(a.Task),
+		Description:  buildMRDescription(a, verdict),
 		Draft:        true,
 	})
 	if errors.Is(err, errConflict) {

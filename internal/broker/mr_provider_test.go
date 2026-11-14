@@ -299,11 +299,15 @@ func TestGitHubPRCreatedAsDraftAgainstDefaultBranch(t *testing.T) {
 		t.Fatalf("head not URL-encoded: %s", seen[1].RawQuery)
 	}
 	b := seen[2].Body
-	if b["draft"] != true || b["base"] != "trunk" || b["head"] != "orch/12" || b["title"] != "Draft: orch task 12: Add healthz endpoint" {
+	if b["draft"] != true || b["base"] != "trunk" || b["head"] != "orch/12" || b["title"] != "Draft: orch task 12" {
 		t.Fatalf("create body %v", b)
 	}
 	body, _ := b["body"].(string)
-	for _, w := range []string{"orch/12", strings.Repeat("a", 40), "user:alice", "Adds /healthz returning ok.", "orch never merges"} {
+	// W3d-1 (user decision): no actor or summary in the body (was: both)
+	if strings.Contains(body, "user:alice") || strings.Contains(body, "healthz") {
+		t.Fatalf("request text in the body: %s", body)
+	}
+	for _, w := range []string{"orch/12", strings.Repeat("a", 40), "pass", "orch never merges"} {
 		if !strings.Contains(body, w) {
 			t.Fatalf("body lacks %q: %s", w, body)
 		}
@@ -408,7 +412,7 @@ func TestGitLabProviderMRCreatedAsDraftAgainstDefaultBranch(t *testing.T) {
 	}
 	b := seen[2].Body
 	if b["draft"] != true || b["target_branch"] != "develop" || b["source_branch"] != "orch/12" ||
-		b["title"] != "Draft: orch task 12: Add healthz endpoint" || b["remove_source_branch"] != false || b["squash"] != false {
+		b["title"] != "Draft: orch task 12" || b["remove_source_branch"] != false || b["squash"] != false {
 		t.Fatalf("create body %v", b)
 	}
 	if d, _ := b["description"].(string); !strings.Contains(d, "orch never merges") {

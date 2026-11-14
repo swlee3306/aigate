@@ -189,6 +189,18 @@ func (p *Provider) RetryMR(ctx context.Context, id int64) (store.Task, error) {
 // recorded state and code; a store error means nothing was recorded.
 func (p *Provider) attemptMR(ctx context.Context, t store.Task, prev []string, limit time.Duration) (state, code string, err error) {
 	wctx := context.WithoutCancel(ctx)
+	if !p.draftPRAllowed() {
+		// W3d-1 (user decision): no draft_pr in the allowlist, no broker call.
+		state, code = store.MRSkipped, store.MRCodePolicy
+		if t.MRState == store.MRSkipped && t.MRCode == code {
+			return state, code, nil // skipped for the same reason: nothing to rewrite
+		}
+		if err := p.st.SetMRFrom(wctx, t.ID, prev, "", 0, "", state, code); err != nil {
+			return "", "", err
+		}
+		p.recordMR(wctx, t.ID, "", 0, state, code)
+		return state, code, nil
+	}
 	cctx, cancel := context.WithTimeout(wctx, limit)
 	res, cerr := p.callMR(cctx, t)
 	timedOut := errors.Is(cctx.Err(), context.DeadlineExceeded)
@@ -212,7 +224,7 @@ func (p *Provider) attemptMR(ctx context.Context, t store.Task, prev []string, l
 	if state == store.MRFailed && code == mrCodeBadURL {
 		iid, murl = 0, "" // never keep what failed validation
 	}
-	if state == store.MRSkipped && t.MRState == store.MRSkipped {
+	if state == store.MRSkipped && t.MRState == store.MRSkipped && t.MRCode == code {
 		// Skipped again: nothing changed, so nothing is rewritten or recorded.
 		return state, code, nil
 	}
@@ -221,6 +233,17 @@ func (p *Provider) attemptMR(ctx context.Context, t store.Task, prev []string, l
 	}
 	p.recordMR(wctx, t.ID, branch, iid, state, code)
 	return state, code, nil
+}
+
+// draftPRAllowed: orchd asks for a Draft MR/PR only when draft_pr passes the
+// floor and the allowlist: the policy's (the current one: re-read when a task
+// starts and when orchd starts) when a policy is set, else MRAllow.
+func (p *Provider) draftPRAllowed() bool {
+	allow := p.cfg.MRAllow
+	if p.cfg.Policy != nil {
+		allow = p.cfg.Policy.Current().AllowList()
+	}
+	return allow.Permit(publish.KindDraftPR) == nil
 }
 
 // callMR runs the creator; a panic inside it is a fixed internal_error, its

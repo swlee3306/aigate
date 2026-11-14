@@ -388,6 +388,7 @@ func TestOrchdWorksWithBrokerDown(t *testing.T) {
 			cfg.Agent, cfg.Test = nopAgent{}, nopTest{}
 			cfg.ReportDir, cfg.GateHome = t.TempDir(), t.TempDir()
 			cfg.MR = &steps.BrokerMR{Client: &broker.Client{Socket: sock}}
+			cfg.MRAllow = policy.NewAllowlist("draft_pr")
 			p, err := steps.NewProvider(e.st, cfg)
 			if err != nil {
 				t.Fatal(err)
@@ -512,6 +513,7 @@ func TestRefineAndMRLedgerHaveNoSecrets(t *testing.T) {
 	cfg.Agent, cfg.Test = nopAgent{}, nopTest{}
 	cfg.ReportDir, cfg.GateHome = t.TempDir(), home
 	cfg.MR = fake
+	cfg.MRAllow = policy.NewAllowlist("draft_pr")
 	p, err := steps.NewProvider(e.st, cfg)
 	if err != nil {
 		t.Fatal(err)

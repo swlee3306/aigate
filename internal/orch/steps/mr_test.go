@@ -66,7 +66,11 @@ const okURL = "https://gitlab.example/grp/proj/-/merge_requests/7"
 func okMR() *fakeMR { return &fakeMR{res: MRResult{IID: 7, URL: okURL, Created: true}} }
 
 func withMR(m MRCreator) func(*Config, *env) {
-	return func(c *Config, _ *env) { c.MR = m; c.Publisher = &fakePub{} }
+	return func(c *Config, _ *env) {
+		c.MR = m
+		c.Publisher = &fakePub{}
+		c.MRAllow = policy.NewAllowlist("draft_pr")
+	}
 }
 
 // sql runs a statement on a second connection to the task database (tests
@@ -204,7 +208,11 @@ func TestMRSkippedWhenNotConfiguredOrNotMapped(t *testing.T) {
 func TestMRHookRunsOnceAndOnlyAfterSuccessfulPublish(t *testing.T) {
 	// Publish fails (infrastructure) -> failed, never done: no MR call.
 	mr := okMR()
-	e := newEnv(t, func(c *Config, _ *env) { c.MR = mr; c.Publisher = &fakePub{err: errors.New("push down")} })
+	e := newEnv(t, func(c *Config, _ *env) {
+		c.MR = mr
+		c.MRAllow = policy.NewAllowlist("draft_pr")
+		c.Publisher = &fakePub{err: errors.New("push down")}
+	})
 	tk := e.drain()
 	if tk.State != machine.StateFailed || mr.calls() != 0 || tk.MRState != "" {
 		t.Fatalf("publish failure: %s calls %d mr %q", tk.State, mr.calls(), tk.MRState)
@@ -213,6 +221,7 @@ func TestMRHookRunsOnceAndOnlyAfterSuccessfulPublish(t *testing.T) {
 	mr = okMR()
 	e = newEnv(t, func(c *Config, _ *env) {
 		c.MR = mr
+		c.MRAllow = policy.NewAllowlist("draft_pr")
 		c.Gate = func(_ context.Context, o gate.Options) (report.Report, error) {
 			return report.Report{SchemaVersion: 1, Category: rules.CategoryBehavior, Repo: o.Repo, Base: o.Base, Head: o.Head}, nil
 		}
@@ -239,7 +248,7 @@ func TestMRHookRunsOnceAndOnlyAfterSuccessfulPublish(t *testing.T) {
 	// recovery, or any republish) creates no second one.
 	mr = okMR()
 	pub := &flakyPub{failFirst: 1}
-	e = newEnv(t, func(c *Config, _ *env) { c.MR = mr; c.Publisher = pub })
+	e = newEnv(t, func(c *Config, _ *env) { c.MR = mr; c.MRAllow = policy.NewAllowlist("draft_pr"); c.Publisher = pub })
 	tk = e.drain()
 	if tk.State != machine.StateDone || tk.MRState != store.MRCreated || mr.calls() != 1 || pub.n != 2 {
 		t.Fatalf("flaky publish: %s mr %q calls %d publishes %d", tk.State, tk.MRState, mr.calls(), pub.n)

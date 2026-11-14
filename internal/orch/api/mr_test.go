@@ -1,6 +1,7 @@
 package api
 
 import (
+	"aigate/internal/orch/policy"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -63,6 +64,7 @@ func newMREnv(t *testing.T, withMR bool) *mrEnv {
 	fake := &mrFake{res: steps.MRResult{IID: 7, URL: "https://gl.example/g/p/-/merge_requests/7", Created: true}}
 	if withMR {
 		cfg.MR = fake
+		cfg.MRAllow = policy.NewAllowlist("draft_pr")
 	}
 	p, err := steps.NewProvider(e.st, cfg)
 	if err != nil {

@@ -139,9 +139,15 @@ type Config struct {
 	Policy *policy.Live
 	// Notifier receives the L2/L3 notifications (best effort; may be nil).
 	Notifier publish.Notifier
-	// MR, when set, opens a Draft merge request for every task that becomes
-	// done (BrokerMR in production). Nil: every done task's MR is "skipped".
+	// MR, when set, opens a Draft merge request for a task that becomes done
+	// (BrokerMR in production), but only when draft_pr is allowed (W3d-1: the
+	// policy allowlist when Policy is set, else MRAllow). Nil: every done task's
+	// MR is "skipped".
 	MR MRCreator
+	// MRAllow is the allowlist that decides draft_pr when there is no policy
+	// file (orchd: the --publish-allow list). Ignored when Policy is set. Nil
+	// allows nothing.
+	MRAllow policy.Allowlist
 }
 
 // DefaultConfig returns a Config with the documented defaults.

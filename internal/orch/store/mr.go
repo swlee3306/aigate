@@ -14,6 +14,11 @@ const (
 	MRSkipped = "skipped"
 )
 
+// MRCodePolicy is the one code a skipped merge request may carry (W3d-1): the
+// policy allowlist does not name draft_pr, so orchd did not ask the broker.
+// It is orchd's own, never a broker code.
+const MRCodePolicy = "policy"
+
 var mrCodeRe = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
 
 // SetMR records the outcome of the merge request step of a done task: the
@@ -45,8 +50,8 @@ func (s *Store) SetMRFrom(ctx context.Context, id int64, prev []string, branch s
 			return errors.New("store: a failed merge request needs a fixed code and no iid or url")
 		}
 	case MRSkipped:
-		if iid != 0 || url != "" || code != "" {
-			return errors.New("store: a skipped merge request carries no data")
+		if iid != 0 || url != "" || (code != "" && code != MRCodePolicy) {
+			return errors.New("store: a skipped merge request carries no data (except the code policy)")
 		}
 	default:
 		return errors.New("store: unknown merge request state")

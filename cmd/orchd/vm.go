@@ -238,6 +238,9 @@ func (v *vmFlags) provider(st *store.Store, dbPath string) (api.StepProvider, er
 	cfg.Policy = v.live
 	if v.BrokerSocket != "" {
 		cfg.MR = &steps.BrokerMR{Client: &broker.Client{Socket: v.BrokerSocket}}
+		// W3d-1: a Draft MR/PR only when draft_pr is allowed: the policy's
+		// allowlist (cfg.Policy) or, without a policy file, --publish-allow.
+		cfg.MRAllow = policy.NewAllowlist(splitList(v.PublishAllow)...)
 	}
 	v.restoreRecord = test.LastRestore
 	v.cloudStatus = test.CloudStatus

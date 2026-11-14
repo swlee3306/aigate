@@ -134,14 +134,21 @@ func TestCreateMRHappyPath(t *testing.T) {
 	if body["source_branch"] != "orch/12" || body["target_branch"] != "main" || body["draft"] != true {
 		t.Fatalf("body %v", body)
 	}
+	// W3d-1 (user decision): no request text in the title or the description
+	// (was: the title hint in the title, actor and summary in the description)
 	title, _ := body["title"].(string)
-	if title != "Draft: orch task 12: Add healthz endpoint" {
+	if title != "Draft: orch task 12" {
 		t.Fatalf("title %q", title)
 	}
 	desc, _ := body["description"].(string)
-	for _, w := range []string{"12", "orch/12", strings.Repeat("a", 40), "user:alice", "pass", "Adds /healthz returning ok."} {
+	for _, w := range []string{"12", "orch/12", strings.Repeat("a", 40), "pass", "orch never merges"} {
 		if !strings.Contains(desc, w) {
 			t.Fatalf("description lacks %q: %s", w, desc)
+		}
+	}
+	for _, w := range []string{"user:alice", "Adds /healthz", "healthz endpoint", "Requested by", "Summary"} {
+		if strings.Contains(desc+title, w) {
+			t.Fatalf("request text %q sent: %s / %s", w, title, desc)
 		}
 	}
 	if body["remove_source_branch"] == true {
@@ -276,12 +283,10 @@ func TestMRTitleAndDescriptionBuiltByBrokerOnly(t *testing.T) {
 	json.Unmarshal([]byte(ps[0].Body), &body)
 	title := body["title"].(string)
 	desc := body["description"].(string)
-	if !strings.HasPrefix(title, "Draft: orch task 12: Fix ") {
+	// W3d-1 (user decision): the title hint is no longer sent at all (was: a
+	// cleaned, capped hint after "Draft: orch task 12: ")
+	if title != "Draft: orch task 12" {
 		t.Fatalf("title %q", title)
-	}
-	hint := strings.TrimPrefix(title, "Draft: orch task 12: ")
-	if len([]rune(hint)) > 120 {
-		t.Fatalf("title hint %d runes", len([]rune(hint)))
 	}
 	if strings.ContainsAny(title, "\n\r[]()<>`@") || strings.Contains(title, "://") {
 		t.Fatalf("title %q", title)

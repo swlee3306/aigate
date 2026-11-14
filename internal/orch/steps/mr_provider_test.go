@@ -1,6 +1,7 @@
 package steps
 
 import (
+	"aigate/internal/orch/policy"
 	"context"
 	"errors"
 	"strings"
@@ -162,6 +163,7 @@ func TestMRHookRunsEvenWhenNothingWasPushed(t *testing.T) {
 	sock, got := brokerFake(t, `{"ok":false,"code":"upstream_error","message":"x"}`)
 	e := newEnv(t, func(c *Config, _ *env) {
 		c.MR = &BrokerMR{Client: &broker.Client{Socket: sock}}
+		c.MRAllow = policy.NewAllowlist("draft_pr")
 		c.Publisher = LocalOnlyPublisher{}
 	})
 	tk := e.drain()
