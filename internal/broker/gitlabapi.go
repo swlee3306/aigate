@@ -683,12 +683,14 @@ type ProjectInfo struct {
 	// DefaultBranch is the project's default branch when GitLab names one that
 	// fits the branch rule ("" when absent, e.g. on an empty project).
 	DefaultBranch string
+	WebURL        string // web_url when present and printable (W3d-1 fix: create_mr checks it)
 }
 
 type projectJSON struct {
 	ID                *int64  `json:"id"`
 	PathWithNamespace *string `json:"path_with_namespace"`
 	DefaultBranch     *string `json:"default_branch"`
+	WebURL            *string `json:"web_url"`
 }
 
 var branchNameRE = regexp.MustCompile(`^` + reBr + `$`)
@@ -700,6 +702,9 @@ func (p projectJSON) ok(want string) (ProjectInfo, bool) {
 	info := ProjectInfo{ID: *p.ID, PathWithNamespace: want}
 	if p.DefaultBranch != nil && branchNameRE.MatchString(*p.DefaultBranch) {
 		info.DefaultBranch = *p.DefaultBranch
+	}
+	if p.WebURL != nil && printable(*p.WebURL) {
+		info.WebURL = *p.WebURL
 	}
 	return info, true
 }
@@ -1093,11 +1098,21 @@ func (a *GitLabAPI) mrResult(m glMRJSON, repo RepoInfo) (MR, error) {
 	if m.IID == nil || *m.IID <= 0 || m.WebURL == nil {
 		return MR{}, badResponse()
 	}
-	want := a.base + "/" + repo.Path + "/-/merge_requests/" + strconv.FormatInt(*m.IID, 10)
-	if *m.WebURL != want || !printable(*m.WebURL) {
+	if !glWebURLIs(*m.WebURL, a.base+"/"+repo.Path+"/-/merge_requests/"+strconv.FormatInt(*m.IID, 10)) {
 		return MR{}, ErrBadURL
 	}
 	return MR{IID: *m.IID, WebURL: *m.WebURL}, nil
+}
+
+// glWebURLIs: a GitLab web address must be exactly the expected one (under
+// the registered base URL; GitLab paths are compared as written).
+func glWebURLIs(u, want string) bool { return u == want && printable(u) }
+
+// RepoWebURLOK: the project's web_url is exactly <base_url>/<path>. A GitLab
+// whose external_url differs from the registered base URL fails here, before
+// any merge request is created.
+func (a *GitLabAPI) RepoWebURLOK(webURL, path string) bool {
+	return glWebURLIs(webURL, a.base+"/"+path)
 }
 
 // FindOpenMR finds the open merge request of repo from branch into base.

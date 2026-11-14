@@ -34,6 +34,10 @@ type RepoInfo struct {
 	ID            int64
 	Path          string
 	DefaultBranch string // "" when the provider names none that fits the branch rule
+	// WebURL is the repository's web page as the provider wrote it (GitLab
+	// web_url, GitHub html_url; "" when absent or not printable). Only
+	// create_mr reads it (RepoWebURLOK, before anything is created).
+	WebURL string
 
 	// justCreated is true only for the value CreateRepo returns of THIS flow.
 	justCreated bool
@@ -103,6 +107,12 @@ type RepoProvider interface {
 	// CreateDraftMR creates a DRAFT MR/PR (in.Draft must be true). errConflict
 	// means the provider said one exists already (GitLab 409, GitHub 422).
 	CreateDraftMR(ctx context.Context, repo RepoInfo, in MRCreate) (MR, error)
+	// RepoWebURLOK reports whether webURL (RepoInfo.WebURL of a GetRepo) is
+	// exactly the web page of repository path on this provider: the same rule
+	// the MR/PR web URL must pass after a create, checked BEFORE any create so a
+	// provider whose web host differs from its registered base URL gets bad_url
+	// with nothing created.
+	RepoWebURLOK(webURL, path string) bool
 }
 
 // DeployKeyInfo is one deploy key of a repository: the provider's id, its title
@@ -166,7 +176,7 @@ func (g gitlabRepoProvider) GetRepo(ctx context.Context, fullPath string) (RepoI
 	if err != nil {
 		return RepoInfo{}, err
 	}
-	return RepoInfo{ID: p.ID, Path: p.PathWithNamespace, DefaultBranch: p.DefaultBranch}, nil
+	return RepoInfo{ID: p.ID, Path: p.PathWithNamespace, DefaultBranch: p.DefaultBranch, WebURL: p.WebURL}, nil
 }
 
 func (g gitlabRepoProvider) CreateRepo(ctx context.Context, req CreateRepoReq) (RepoInfo, error) {
@@ -178,7 +188,7 @@ func (g gitlabRepoProvider) CreateRepo(ctx context.Context, req CreateRepoReq) (
 	if err != nil {
 		return RepoInfo{}, err
 	}
-	return RepoInfo{ID: p.ID, Path: p.PathWithNamespace, DefaultBranch: p.DefaultBranch}, nil
+	return RepoInfo{ID: p.ID, Path: p.PathWithNamespace, DefaultBranch: p.DefaultBranch, WebURL: p.WebURL}, nil
 }
 
 func (g gitlabRepoProvider) CommitFiles(ctx context.Context, repo RepoInfo, files []CommitFile) error {
@@ -223,6 +233,10 @@ func (g gitlabRepoProvider) FindOpenMR(ctx context.Context, repo RepoInfo, branc
 
 func (g gitlabRepoProvider) CreateDraftMR(ctx context.Context, repo RepoInfo, in MRCreate) (MR, error) {
 	return g.api.CreateDraftMR(ctx, repo, in)
+}
+
+func (g gitlabRepoProvider) RepoWebURLOK(webURL, path string) bool {
+	return g.api.RepoWebURLOK(webURL, path)
 }
 
 // RepoProviderFor builds a NEW client of the configured provider id for its kind

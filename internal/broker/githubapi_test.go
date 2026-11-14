@@ -41,6 +41,7 @@ type fakeGH struct {
 	orgPages   int               // when >0: GET /user/orgs answers 100 entries for every page
 	login      string            // the authenticated account's login ("" = alice)
 	prs        []fakePR          // W3d-1: pull requests (GET/POST /repos/{o}/{r}/pulls)
+	webBase    string            // M1 fix 1: web root in the repo answer's html_url ("" = http://<host the client used>)
 }
 
 // fakePR is one pull request of the fake GitHub (W3d-1).
@@ -173,7 +174,11 @@ func (f *fakeGH) serve(w http.ResponseWriter, r *http.Request) {
 		if db == "" {
 			db = "main"
 		}
-		fmt.Fprintf(w, `{"id":31,"full_name":%q,"default_branch":%q,"private":true}`, real, db)
+		wb := f.webBase
+		if wb == "" {
+			wb = "http://" + r.Host
+		}
+		fmt.Fprintf(w, `{"id":31,"full_name":%q,"default_branch":%q,"private":true,"html_url":%q}`, real, db, wb+"/"+real)
 	case r.Method == "POST" && (p == "/user/repos" || (len(segs) == 3 && segs[0] == "orgs" && segs[2] == "repos")):
 		owner := f.userLogin()
 		if segs[0] == "orgs" {

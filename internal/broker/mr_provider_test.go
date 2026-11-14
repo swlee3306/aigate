@@ -3,6 +3,7 @@ package broker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -930,6 +931,183 @@ func TestMRConcurrentRequestsCreateOne(t *testing.T) {
 		}
 		if posts != 1 || m.gh.prCount()+m.gl.mrCount() != 1 {
 			t.Fatalf("gh=%v: %d creates", gh, posts)
+		}
+	}
+}
+
+// ---------- M1 review round 1 ----------
+
+// The repository's own web address (GitLab web_url, GitHub html_url of the
+// repository GET) is checked BEFORE anything is created: when the provider's
+// web host differs from what the registered base URL implies, the answer is
+// bad_url and no create request is sent (a post-create bad_url would leave a
+// Draft MR/PR behind that orchd never retries).
+func TestMRWebAddressMismatchRefusedBeforeCreate(t *testing.T) {
+	probe := newMRP(t, true)
+	ghProv, _ := probe.s.Registry.ProviderByID("gh")
+	ghPort := ghProv.BaseURL[strings.LastIndexByte(ghProv.BaseURL, ':'):]
+	glPort := probe.gl.URL[strings.LastIndexByte(probe.gl.URL, ':'):]
+	for _, wb := range []string{"http://gitlab.example", "https://127.0.0.1" + glPort, "http://127.0.0.1:1", "http://127.0.0.1" + glPort + "/sub"} {
+		m := newMRP(t, true)
+		m.glRow("glproj")
+		m.gl.mu.Lock()
+		m.gl.webBase = wb
+		m.gl.mu.Unlock()
+		m.wantMRCode(m.mrArgs("glproj"), "bad_url")
+		wantShapes(t, "gitlab web "+wb, m.glSeen(), "GET /api/v4/projects/team%2Fexist")
+		if m.gl.mrCount() != 0 {
+			t.Fatalf("%s: an MR was created", wb)
+		}
+	}
+	for _, wb := range []string{"http://github.example", "https://127.0.0.1" + ghPort, "http://127.0.0.1:1", "https://github.com"} {
+		m := newMRP(t, true)
+		m.ghRow("webapp-local")
+		m.gh.mu.Lock()
+		m.gh.webBase = wb
+		m.gh.mu.Unlock()
+		m.wantMRCode(m.mrArgs("webapp-local"), "bad_url")
+		wantShapes(t, "github web "+wb, m.ghSeen(), "GET /repos/alice/webapp")
+		if m.gh.prCount() != 0 {
+			t.Fatalf("%s: a PR was created", wb)
+		}
+	}
+	// the matching case is unchanged
+	m := newMRP(t, true)
+	m.ghRow("webapp-local")
+	m.glRow("glproj")
+	if out := m.mustMR(m.mrArgs("webapp-local")); out["created"] != true {
+		t.Fatalf("github match %v", out)
+	}
+	if out := m.mustMR(m.mrArgs("glproj")); out["created"] != true {
+		t.Fatalf("gitlab match %v", out)
+	}
+	// a repository answer without its web address is refused the same way
+	n := newMRP(t, true)
+	n.ghRow("webapp-local")
+	n.gh.override = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/repos/alice/webapp") {
+			w.Write([]byte(`{"id":31,"full_name":"alice/webapp","default_branch":"main","private":true}`))
+			return true
+		}
+		return false
+	}
+	n.wantMRCode(n.mrArgs("webapp-local"), "bad_url")
+	wantShapes(t, "github no html_url", n.ghSeen(), "GET /repos/alice/webapp")
+}
+
+// GitHub web addresses on api.github.com: exactly https://github.com/<path>
+// (repository) and .../pull/<n> (pull request); another repository on the same
+// host, a longer path, another number or scheme is refused.
+func TestGitHubWebAddressExactOnGitHubCom(t *testing.T) {
+	a, err := newGitHubAPI(Provider{ID: "gh", Kind: "github", BaseURL: "https://api.github.com", SSHURL: "ssh://git@github.com", TokenRef: "gh-admin"}, ghTokens(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := func(n int64, u string) ghPRJSON { return ghPRJSON{Number: &n, HTMLURL: &u} }
+	if mr, err := a.prResult(pr(1, "https://github.com/alice/webapp/pull/1"), "alice/webapp"); err != nil || mr.IID != 1 {
+		t.Fatalf("own PR refused: %v", err)
+	}
+	if _, err := a.prResult(pr(1, "https://github.com/Alice/WebApp/pull/1"), "alice/webapp"); err != nil {
+		t.Fatalf("GitHub's spelling refused: %v", err)
+	}
+	for _, u := range []string{"https://github.com/other/repo/pull/1", "https://github.com/alice/webapp/pull/2", "https://github.com/alice/webapp/pull/1/files",
+		"http://github.com/alice/webapp/pull/1", "https://github.com.evil/alice/webapp/pull/1", "https://github.com/alice/webapp-x/pull/1", "https://github.com/alice/webapp/pull/1\n"} {
+		if _, err := a.prResult(pr(1, u), "alice/webapp"); !errors.Is(err, ErrBadURL) {
+			t.Errorf("PR url %q: %v", u, err)
+		}
+	}
+	if !a.RepoWebURLOK("https://github.com/alice/webapp", "alice/webapp") || !a.RepoWebURLOK("https://github.com/Alice/webapp", "alice/webapp") {
+		t.Fatal("own repository address refused")
+	}
+	for _, u := range []string{"https://github.com/other/repo", "https://github.com/alice/webapp/x", "http://github.com/alice/webapp", "https://api.github.com/alice/webapp", "", "https://github.com/alice/webapp2"} {
+		if a.RepoWebURLOK(u, "alice/webapp") {
+			t.Errorf("repo url %q accepted", u)
+		}
+	}
+}
+
+func TestGitLabLookupChecksEveryFilteredField(t *testing.T) {
+	// a GitLab that ignores the filters: only the open MR from orch/12 into the
+	// default branch counts
+	m := newMRP(t, true)
+	m.glRow("glproj")
+	m.gl.mu.Lock()
+	m.gl.mrNoFilter = true
+	m.gl.mrs = append(m.gl.mrs,
+		fakeMR{IID: 3, Source: "orch/13", Target: "main", State: "opened", Draft: true},
+		fakeMR{IID: 4, Source: "orch/12", Target: "dev", State: "opened", Draft: true},
+		fakeMR{IID: 5, Source: "orch/12", Target: "main", State: "closed", Draft: true})
+	m.gl.mu.Unlock()
+	out := m.mustMR(m.mrArgs("glproj"))
+	if out["created"] != true || out["iid"] != float64(10) {
+		t.Fatalf("a non-matching MR was reused: %v", out)
+	}
+	// a create answer that says draft:false is refused like GitHub's
+	n := newMRP(t, true)
+	n.glRow("glproj")
+	n.gl.mu.Lock()
+	n.gl.mrUndraft = true
+	n.gl.mu.Unlock()
+	n.wantMRCode(n.mrArgs("glproj"), "upstream_error")
+}
+
+// The provider path spends the same create_mr quota as the legacy one: with
+// the quota used up it answers rate_limited and asks no provider anything.
+func TestMRProviderPathConsumesTheRateLimit(t *testing.T) {
+	m := newMRP(t, true)
+	m.ghRow("webapp-local")
+	m.glRow("glproj")
+	for m.s.State.CreateMR.Allow() {
+	}
+	m.wantMRCode(m.mrArgs("webapp-local"), "rate_limited")
+	m.wantMRCode(m.mrArgs("glproj"), "rate_limited")
+	m.noProviderHits("rate limited")
+
+	// and a provider call spends one slot
+	e := newE3Cfg(t, func(te *testEnv, t *testing.T) {
+		te.set(t, []string{"limits", "create_mr_per_hour"}, 1)
+		te.set(t, []string{"gitlab"}, nil)
+	})
+	e.gh.mu.Lock()
+	e.gh.repos[mrpGHRemote] = mrpGHRemote
+	e.gh.mu.Unlock()
+	p := &mrpEnv{e3env: e}
+	p.ghRow("webapp-local")
+	if out := p.mustMR(p.mrArgs("webapp-local")); out["created"] != true {
+		t.Fatalf("first %v", out)
+	}
+	n := p.gh.hits()
+	p.wantMRCode(p.mrArgs("webapp-local"), "rate_limited")
+	if p.gh.hits() != n {
+		t.Fatal("a rate-limited request reached GitHub")
+	}
+}
+
+// GitLab web addresses are exact: a shorter address that is a prefix of the
+// expected one (another project, iid 1 for iid 10) is refused too.
+func TestGitLabWebAddressExact(t *testing.T) {
+	a, err := newGitLabAPI(Provider{ID: "gl", Kind: "gitlab", BaseURL: "https://gitlab.example", SSHURL: "ssh://git@gitlab.example", TokenRef: "gl-admin"}, apiTokens(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.RepoWebURLOK("https://gitlab.example/team/exist", "team/exist") {
+		t.Fatal("own project address refused")
+	}
+	for _, u := range []string{"https://gitlab.example/team", "https://gitlab.example", "https://gitlab.example/team/exist/x", "https://gitlab.example/team/existing",
+		"http://gitlab.example/team/exist", "https://gitlab.example:8443/team/exist", "https://gitlab.example/Team/exist", ""} {
+		if a.RepoWebURLOK(u, "team/exist") {
+			t.Errorf("project url %q accepted", u)
+		}
+	}
+	iid := int64(10)
+	repo := RepoInfo{ID: 21, Path: "team/exist"}
+	mk := func(u string) glMRJSON { return glMRJSON{IID: &iid, WebURL: &u} }
+	if mr, err := a.mrResult(mk("https://gitlab.example/team/exist/-/merge_requests/10"), repo); err != nil || mr.IID != 10 {
+		t.Fatalf("own MR refused: %v", err)
+	}
+	for _, u := range []string{"https://gitlab.example/team/exist/-/merge_requests/1", "https://gitlab.example/team/exist/-/merge_requests/100", "https://gitlab.example/other/proj/-/merge_requests/10"} {
+		if _, err := a.mrResult(mk(u), repo); !errors.Is(err, ErrBadURL) {
+			t.Errorf("MR url %q: %v", u, err)
 		}
 	}
 }

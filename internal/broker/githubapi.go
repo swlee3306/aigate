@@ -426,6 +426,7 @@ type ghRepoJSON struct {
 	FullName      *string `json:"full_name"`
 	DefaultBranch *string `json:"default_branch"`
 	Private       *bool   `json:"private"`
+	HTMLURL       *string `json:"html_url"`
 }
 
 func (j ghRepoJSON) ok(want string) (RepoInfo, bool) {
@@ -438,6 +439,9 @@ func (j ghRepoJSON) ok(want string) (RepoInfo, bool) {
 	info := RepoInfo{ID: *j.ID, Path: *j.FullName}
 	if j.DefaultBranch != nil && branchNameRE.MatchString(*j.DefaultBranch) {
 		info.DefaultBranch = *j.DefaultBranch
+	}
+	if j.HTMLURL != nil && printable(*j.HTMLURL) {
+		info.WebURL = *j.HTMLURL
 	}
 	return info, true
 }
@@ -793,14 +797,22 @@ func (a *GitHubAPI) prResult(p ghPRJSON, full string) (MR, error) {
 	if p.Number == nil || *p.Number <= 0 || p.HTMLURL == nil {
 		return MR{}, ghBadResponse()
 	}
-	root := a.webRoot()
-	want := root + "/" + full + "/pull/" + strconv.FormatInt(*p.Number, 10)
-	u := *p.HTMLURL
-	if !printable(u) || !strings.HasPrefix(u, root+"/") || !strings.EqualFold(u, want) {
+	if !a.webURLIs(*p.HTMLURL, full+"/pull/"+strconv.FormatInt(*p.Number, 10)) {
 		return MR{}, ErrBadURL
 	}
-	return MR{IID: *p.Number, WebURL: u}, nil
+	return MR{IID: *p.Number, WebURL: *p.HTMLURL}, nil
 }
+
+// webURLIs: u is exactly <web root>/<rest>; the web root as written, the rest
+// case-insensitively (GitHub writes names in its own spelling).
+func (a *GitHubAPI) webURLIs(u, rest string) bool {
+	root := a.webRoot()
+	return printable(u) && strings.HasPrefix(u, root+"/") && strings.EqualFold(u[len(root)+1:], rest)
+}
+
+// RepoWebURLOK: the repository's html_url is exactly <web root>/<path> (the
+// same rule as a pull request's html_url), checked before anything is created.
+func (a *GitHubAPI) RepoWebURLOK(webURL, path string) bool { return a.webURLIs(webURL, path) }
 
 // FindOpenMR finds the open pull request of repo from branch (an orch branch of
 // the same repository) into base. found is false when there is none.

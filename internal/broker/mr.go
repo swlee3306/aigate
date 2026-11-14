@@ -295,6 +295,12 @@ func (s *Server) createProviderMR(ctx context.Context, row Project, in MRCreate)
 	if !validBaseBranch(info.DefaultBranch) {
 		return fail("upstream_error")
 	}
+	// The provider's web address must be the one its MR/PR web URL will be
+	// checked against after a create: refuse NOW, with nothing created, when the
+	// provider's web host differs from what its registered base URL implies.
+	if !rp.RepoWebURLOK(info.WebURL, repo.Path) {
+		return fail("bad_url")
+	}
 	in.TargetBranch = info.DefaultBranch
 	mr, found, err := rp.FindOpenMR(ctx, repo, in.SourceBranch, in.TargetBranch)
 	if err != nil {

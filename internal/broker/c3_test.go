@@ -29,21 +29,24 @@ type glReq struct {
 
 type c3GL struct {
 	*httptest.Server
-	mu      sync.Mutex
-	reqs    []glReq
-	fail    map[string]int // "METHOD escaped-path-prefix" -> status
-	groups  map[string]int64
-	existP  map[string]bool // project full paths that exist from the start
-	created string          // full path of the project created by POST /projects
-	defBr   string
-	protect string // "" (rule absent until POSTed), "weak", "strong"
-	posted  bool
-	delay   map[string]time.Duration // "METHOD path-prefix" -> sleep before answering
-	listAll []string                 // raw group list pages override: page body by index (1-based)
-	onReq   func(r glReq)
-	files   int
-	mrs     []fakeMR // W3d-1: merge requests (GET/POST /projects/:id/merge_requests)
-	mrProj  string   // the project path the merge requests belong to ("" = team/exist)
+	mu         sync.Mutex
+	reqs       []glReq
+	fail       map[string]int // "METHOD escaped-path-prefix" -> status
+	groups     map[string]int64
+	existP     map[string]bool // project full paths that exist from the start
+	created    string          // full path of the project created by POST /projects
+	defBr      string
+	protect    string // "" (rule absent until POSTed), "weak", "strong"
+	posted     bool
+	delay      map[string]time.Duration // "METHOD path-prefix" -> sleep before answering
+	listAll    []string                 // raw group list pages override: page body by index (1-based)
+	onReq      func(r glReq)
+	files      int
+	mrs        []fakeMR // W3d-1: merge requests (GET/POST /projects/:id/merge_requests)
+	mrProj     string   // the project path the merge requests belong to ("" = team/exist)
+	webBase    string   // M1 fix 1: web root in the project answer's web_url ("" = http://<host the client used>)
+	mrNoFilter bool     // M1 fix 2a: GET merge_requests ignores every filter (returns all)
+	mrUndraft  bool     // M1 fix 2b: the create answer says draft:false
 }
 
 // fakeMR is one merge request of the fake GitLab (W3d-1).
@@ -70,7 +73,7 @@ func (f *c3GL) serveMRs(w http.ResponseWriter, r *http.Request, b []byte) {
 		q := r.URL.Query()
 		var parts []string
 		for _, m := range f.mrs {
-			if (q.Get("state") == "" || m.State == q.Get("state")) && (q.Get("source_branch") == "" || m.Source == q.Get("source_branch")) &&
+			if f.mrNoFilter || (q.Get("state") == "" || m.State == q.Get("state")) && (q.Get("source_branch") == "" || m.Source == q.Get("source_branch")) &&
 				(q.Get("target_branch") == "" || m.Target == q.Get("target_branch")) {
 				parts = append(parts, js(m))
 			}
@@ -95,6 +98,9 @@ func (f *c3GL) serveMRs(w http.ResponseWriter, r *http.Request, b []byte) {
 	m := fakeMR{IID: int64(7 + len(f.mrs)), Source: body.Source, Target: body.Target, State: "opened", Draft: body.Draft, Title: body.Title}
 	f.mrs = append(f.mrs, m)
 	w.WriteHeader(201)
+	if f.mrUndraft {
+		m.Draft = false
+	}
 	fmt.Fprint(w, js(m))
 }
 
@@ -175,7 +181,11 @@ func (f *c3GL) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && strings.HasPrefix(p, "/api/v4/projects/") && strings.Count(p, "/") == 4:
 		full := strings.ReplaceAll(strings.TrimPrefix(p, "/api/v4/projects/"), "%2F", "/")
 		if f.existP[full] || (f.created != "" && f.created == full) {
-			fmt.Fprintf(w, `{"id":21,"path_with_namespace":%q,"default_branch":%q}`, full, f.defBr)
+			wb := f.webBase
+			if wb == "" {
+				wb = "http://" + r.Host
+			}
+			fmt.Fprintf(w, `{"id":21,"path_with_namespace":%q,"default_branch":%q,"web_url":%q}`, full, f.defBr, wb+"/"+full)
 			return
 		}
 		w.WriteHeader(404)
