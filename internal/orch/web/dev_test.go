@@ -204,6 +204,10 @@ func TestDevServer(t *testing.T) {
 	mux.HandleFunc("/api/v1/tasks/56/events", func(w http.ResponseWriter, r *http.Request) {
 		serve(w, withTask("task-mr-created.json", 56, map[string]any{"mr_url": "https://github.com/o/r/pull/3", "mr_iid": 3}))
 	})
+	// M2c: a merge request skipped by policy (the allowlist has no draft_pr)
+	mux.HandleFunc("/api/v1/tasks/57/events", func(w http.ResponseWriter, r *http.Request) {
+		serve(w, withTask("task-mr-skipped.json", 57, map[string]any{"mr_code": "policy"}))
+	})
 	mux.HandleFunc("/api/v1/tasks/52/mr", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(502)
 		json(w, `{"error":{"code":"upstream_error","message":"dev <img src=x onerror=alert(1)>","reason":"코드: upstream_error"}}`)

@@ -143,6 +143,9 @@ const MR_FAIL_REASONS = {
 // bad_url has its own two lines (state, then what to do) and a retry: after the provider address is fixed a retry
 // can succeed, and the broker looks up the open MR/PR first, so a retry never makes a second one.
 export const MR_BAD_URL_TEXT = '병합 요청(MR/PR) 주소를 확인하지 못해 저장하지 않았습니다. 작업 결과(브랜치)는 그대로입니다\n제공자 주소를 확인한 뒤 다시 시도하세요. 이미 만들어졌을 수 있으니 GitLab·GitHub 화면도 보세요';
+// skipped by policy: orchd creates a Draft MR/PR only when its policy allowlist contains draft_pr
+export const MR_POLICY_TEXT = '정책에서 MR/PR 만들기를 허용하지 않아 만들지 않았습니다\n허용하려면 정책 파일 허용 목록에 draft_pr를 더하세요';
+export const MR_POLICY_WHY = '정책을 바꿔도 이미 끝난 작업에는 자동으로 만들지 않습니다.';
 export const MR_BAD_URL_WHY = '제공자가 돌려준 주소가 이 화면이 받아들이는 형태가 아니었습니다. 다시 시도하면 서버가 열린 MR/PR을 먼저 찾으므로 두 번 만들어지지 않습니다.';
 
 // mrRetryResult maps a failed POST /tasks/{id}/mr to a FIXED text; the server's
@@ -192,7 +195,10 @@ function mrBlock(t, extras) {
       }, mr.busy ? '처리 중…' : '다시 시도'),
     ];
   } else {
-    body = el('p', { class: 'note' }, '이 저장소는 병합 요청(MR/PR)을 만들지 않습니다');
+    // only the exact code 'policy' (orchd's allowlist has no draft_pr) gets its own words; anything else keeps the old sentence
+    body = t.mr_code === 'policy'
+      ? [el('p', { class: 'note', 'data-mr-code': 'policy' }, MR_POLICY_TEXT), whyBox(MR_POLICY_WHY, null, MR_POLICY_TEXT)]
+      : el('p', { class: 'note' }, '이 저장소는 병합 요청(MR/PR)을 만들지 않습니다');
   }
   return el('div', { class: 'sec', 'data-section': 'mr' }, [el('h2', {}, '병합 요청'), body, msg]);
 }

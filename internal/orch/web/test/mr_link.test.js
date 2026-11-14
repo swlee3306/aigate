@@ -253,3 +253,27 @@ test('TestMRBadUrlIsRetryableM2b', async () => {
   assert.equal(ctx.posts.length, 1);
   assert.match(text(links(mrSection(ctx.root))[0]), /GitHub에서 병합 요청\(PR\) #3/);
 });
+
+// ===== M2c: skipped by policy =====
+
+test('TestMRSkippedByPolicyM2c', () => {
+  const T = { ...skipped.task };
+  const pol = mrSection(renderTask({ ...skipped, task: { ...T, mr_code: 'policy' } }, {}));
+  const note = findAll(pol, (e) => e.getAttribute('data-mr-code') === 'policy')[0];
+  const lines = text(note).split('\n');
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /정책에서 MR\/PR 만들기를 허용하지 않아 만들지 않았습니다/);
+  assert.match(lines[1], /정책 파일 허용 목록에 draft_pr를 더하세요/);
+  const d = findAll(pol, (e) => e.tagName === 'DETAILS')[0];
+  assert.ok(d && !d.hasAttribute('open') && /이미 끝난 작업/.test(text(d)));
+  assert.equal(buttons(pol).filter((b) => text(b) === '다시 시도').length, 0, 'no retry for skipped');
+  assert.equal(links(pol).length, 0);
+  // other or odd codes keep the old sentence, and a code is never echoed
+  for (const c of [undefined, '', 'repo_not_mapped', 'Policy', 'policy ', ' policy', '<img src=x onerror=alert(1)>', 'policy<script>', 7, null]) {
+    const sec = mrSection(renderTask({ ...skipped, task: { ...T, mr_code: c } }, {}));
+    assert.equal(text(sec).replace('병합 요청', ''), '이 저장소는 병합 요청(MR/PR)을 만들지 않습니다', JSON.stringify(c));
+    assert.doesNotMatch(text(sec), /onerror|script|repo_not_mapped/);
+    noHostile(sec);
+    assert.equal(buttons(sec).length, 0);
+  }
+});
