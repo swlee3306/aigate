@@ -41,6 +41,10 @@ type RepoInfo struct {
 
 	// justCreated is true only for the value CreateRepo returns of THIS flow.
 	justCreated bool
+	// liveID is the id a GET of this repository just returned (create_mr sets
+	// it from GetRepo). The GitLab MR calls accept only a merge request whose
+	// source and target project are both this id (a fork's MR is not ours).
+	liveID int64
 }
 
 // CreateRepoReq asks for a new, empty repository. Private must be true for

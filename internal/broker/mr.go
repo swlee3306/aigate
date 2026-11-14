@@ -292,6 +292,7 @@ func (s *Server) createProviderMR(ctx context.Context, row Project, in MRCreate)
 	if repo.ID != 0 && info.ID != repo.ID {
 		return fail("upstream_error") // the name now belongs to another repository
 	}
+	repo.liveID = info.ID
 	if !validBaseBranch(info.DefaultBranch) {
 		return fail("upstream_error")
 	}

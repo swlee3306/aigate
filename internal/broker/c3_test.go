@@ -29,25 +29,26 @@ type glReq struct {
 
 type c3GL struct {
 	*httptest.Server
-	mu         sync.Mutex
-	reqs       []glReq
-	fail       map[string]int // "METHOD escaped-path-prefix" -> status
-	groups     map[string]int64
-	existP     map[string]bool // project full paths that exist from the start
-	created    string          // full path of the project created by POST /projects
-	defBr      string
-	protect    string // "" (rule absent until POSTed), "weak", "strong"
-	posted     bool
-	delay      map[string]time.Duration // "METHOD path-prefix" -> sleep before answering
-	listAll    []string                 // raw group list pages override: page body by index (1-based)
-	onReq      func(r glReq)
-	files      int
-	mrs        []fakeMR                                          // W3d-1: merge requests (GET/POST /projects/:id/merge_requests)
-	mrProj     string                                            // the project path the merge requests belong to ("" = team/exist)
-	webBase    string                                            // M1 fix 1: web root in the project answer's web_url ("" = http://<host the client used>)
-	mrNoFilter bool                                              // M1 fix 2a: GET merge_requests ignores every filter (returns all)
-	mrUndraft  bool                                              // M1 fix 2b: the create answer says draft:false
-	override   func(w http.ResponseWriter, r *http.Request) bool // W3d-1 M3: answer a request itself (true = handled)
+	mu          sync.Mutex
+	reqs        []glReq
+	fail        map[string]int // "METHOD escaped-path-prefix" -> status
+	groups      map[string]int64
+	existP      map[string]bool // project full paths that exist from the start
+	created     string          // full path of the project created by POST /projects
+	defBr       string
+	protect     string // "" (rule absent until POSTed), "weak", "strong"
+	posted      bool
+	delay       map[string]time.Duration // "METHOD path-prefix" -> sleep before answering
+	listAll     []string                 // raw group list pages override: page body by index (1-based)
+	onReq       func(r glReq)
+	files       int
+	mrs         []fakeMR                                          // W3d-1: merge requests (GET/POST /projects/:id/merge_requests)
+	mrProj      string                                            // the project path the merge requests belong to ("" = team/exist)
+	webBase     string                                            // M1 fix 1: web root in the project answer's web_url ("" = http://<host the client used>)
+	mrNoFilter  bool                                              // M1 fix 2a: GET merge_requests ignores every filter (returns all)
+	mrUndraft   bool                                              // M1 fix 2b: the create answer says draft:false
+	override    func(w http.ResponseWriter, r *http.Request) bool // W3d-1 M3: answer a request itself (true = handled)
+	mrCreateSrc int64                                             // final review: the create answer names this source_project_id
 }
 
 // fakeMR is one merge request of the fake GitLab (W3d-1).
@@ -56,6 +57,9 @@ type fakeMR struct {
 	Source, Target, State string
 	Draft                 bool
 	Title                 string
+	SourceProj            int64 // source_project_id (0 = 21, this project); another id = a fork's MR
+	NoProjIDs             bool  // the answer carries no source/target project ids
+	TargetProj            int64 // target_project_id (0 = 21); another id = an MR into another project
 }
 
 // serveMRs answers GET (filtered like GitLab: state, source_branch,
@@ -67,8 +71,20 @@ func (f *c3GL) serveMRs(w http.ResponseWriter, r *http.Request, b []byte) {
 		proj = "team/exist"
 	}
 	js := func(m fakeMR) string {
-		return fmt.Sprintf(`{"iid":%d,"web_url":%q,"state":%q,"source_branch":%q,"target_branch":%q,"draft":%v,"title":%q}`,
-			m.IID, "http://"+r.Host+"/"+proj+"/-/merge_requests/"+fmt.Sprint(m.IID), m.State, m.Source, m.Target, m.Draft, m.Title)
+		ids := ""
+		if !m.NoProjIDs {
+			src := m.SourceProj
+			if src == 0 {
+				src = 21
+			}
+			dst := m.TargetProj
+			if dst == 0 {
+				dst = 21
+			}
+			ids = fmt.Sprintf(`,"source_project_id":%d,"target_project_id":%d`, src, dst)
+		}
+		return fmt.Sprintf(`{"iid":%d,"web_url":%q,"state":%q,"source_branch":%q,"target_branch":%q,"draft":%v,"title":%q%s}`,
+			m.IID, "http://"+r.Host+"/"+proj+"/-/merge_requests/"+fmt.Sprint(m.IID), m.State, m.Source, m.Target, m.Draft, m.Title, ids)
 	}
 	if r.Method == "GET" {
 		q := r.URL.Query()
@@ -90,7 +106,9 @@ func (f *c3GL) serveMRs(w http.ResponseWriter, r *http.Request, b []byte) {
 	}
 	json.Unmarshal(b, &body)
 	for _, m := range f.mrs {
-		if m.Source == body.Source && m.Target == body.Target && m.State == "opened" {
+		// like GitLab: only an open MR from the SAME source project blocks (a
+		// fork's MR with the same branch name does not)
+		if m.Source == body.Source && m.Target == body.Target && m.State == "opened" && (m.SourceProj == 0 || m.SourceProj == 21) && (m.TargetProj == 0 || m.TargetProj == 21) {
 			w.WriteHeader(409)
 			fmt.Fprint(w, `{"message":["Another open merge request already exists `+c3Canary+`-REFLECT"]}`)
 			return
@@ -101,6 +119,9 @@ func (f *c3GL) serveMRs(w http.ResponseWriter, r *http.Request, b []byte) {
 	w.WriteHeader(201)
 	if f.mrUndraft {
 		m.Draft = false
+	}
+	if f.mrCreateSrc != 0 {
+		m.SourceProj = f.mrCreateSrc
 	}
 	fmt.Fprint(w, js(m))
 }

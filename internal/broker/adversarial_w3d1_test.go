@@ -543,3 +543,80 @@ func TestW3d1BadURLThenFixedProviderCreatesOnce(t *testing.T) {
 		}
 	}
 }
+
+// ---------- 8. fork merge requests (final review) ----------
+
+// GitLab's merge request list of a project also returns MRs FROM A FORK into
+// it, and their web_url lies under the target project. Only an MR whose source
+// and target project are both this project is ours: a fork's orch/<n> is never
+// reused, an answer without project ids is not trusted, a create answer that
+// names another source project is the fixed upstream_error.
+func TestW3d1GitLabForkMRIsNeverOurs(t *testing.T) {
+	onlyGetPost := func(m *mrpEnv) {
+		t.Helper()
+		for _, r := range m.glSeen() {
+			if r.Method != "GET" && r.Method != "POST" || strings.Contains(r.Path, "/merge_requests/") {
+				t.Fatalf("update/merge call: %s %s", r.Method, r.Path)
+			}
+		}
+	}
+	// (a) a fork's open MR from orch/12 into our default branch: ours is made
+	for _, byPath := range []bool{false, true} {
+		m := newMRP(t, true)
+		if byPath {
+			m.row("glproj", "gl", &RemoteLink{Path: mrpGLRemote}) // no id: the live id is checked
+		} else {
+			m.glRow("glproj")
+		}
+		m.gl.mu.Lock()
+		m.gl.mrs = append(m.gl.mrs, fakeMR{IID: 3, Source: "orch/12", Target: "main", State: "opened", Draft: true, SourceProj: 99})
+		m.gl.mu.Unlock()
+		out := m.mustMR(m.mrArgs("glproj"))
+		if out["created"] != true || out["iid"] == float64(3) {
+			t.Fatalf("byPath=%v: the fork's MR was taken: %v", byPath, out)
+		}
+		onlyGetPost(m)
+	}
+	// (a2) an answer that names another TARGET project (from ours into elsewhere)
+	tp := newMRP(t, true)
+	tp.glRow("glproj")
+	tp.gl.mu.Lock()
+	tp.gl.mrs = append(tp.gl.mrs, fakeMR{IID: 5, Source: "orch/12", Target: "main", State: "opened", Draft: true, TargetProj: 55})
+	tp.gl.mu.Unlock()
+	if out := tp.mustMR(tp.mrArgs("glproj")); out["created"] != true || out["iid"] == float64(5) {
+		t.Fatalf("an MR into another project was taken: %v", out)
+	}
+	onlyGetPost(tp)
+	// (b) an MR answer without project ids is not ours: not reused; GitLab then
+	// refuses the create (it IS ours in truth) and the re-read finds nothing
+	// trustworthy: upstream_error, never that MR
+	b := newMRP(t, true)
+	b.glRow("glproj")
+	b.gl.mu.Lock()
+	b.gl.mrs = append(b.gl.mrs, fakeMR{IID: 4, Source: "orch/12", Target: "main", State: "opened", Draft: true, NoProjIDs: true})
+	b.gl.mu.Unlock()
+	b.wantMRCode(b.mrArgs("glproj"), "upstream_error")
+	onlyGetPost(b)
+	// (c) a create answer naming another source project
+	c := newMRP(t, true)
+	c.glRow("glproj")
+	c.gl.mu.Lock()
+	c.gl.mrCreateSrc = 99
+	c.gl.mu.Unlock()
+	c.wantMRCode(c.mrArgs("glproj"), "upstream_error")
+	onlyGetPost(c)
+	// and a create answer without project ids
+	d := newMRP(t, true)
+	d.glRow("glproj")
+	d.gl.mu.Lock()
+	d.gl.override = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == "POST" {
+			w.WriteHeader(201)
+			w.Write([]byte(`{"iid":7,"web_url":"http://` + r.Host + `/team/exist/-/merge_requests/7","state":"opened","source_branch":"orch/12","target_branch":"main","draft":true}`))
+			return true
+		}
+		return false
+	}
+	d.gl.mu.Unlock()
+	d.wantMRCode(d.mrArgs("glproj"), "upstream_error")
+}

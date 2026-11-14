@@ -1071,11 +1071,17 @@ type glMRJSON struct {
 	SourceBranch *string `json:"source_branch"`
 	TargetBranch *string `json:"target_branch"`
 	Draft        *bool   `json:"draft"`
+	// A project's MR list also holds MRs FROM A FORK into it (same branch name
+	// possible, web_url under this project): only source == target == this
+	// project is ours. Both ids are required.
+	SourceProjectID *int64 `json:"source_project_id"`
+	TargetProjectID *int64 `json:"target_project_id"`
 }
 
-func (m glMRJSON) matches(branch, base string) bool {
+func (m glMRJSON) matches(branch, base string, project int64) bool {
 	return m.State != nil && *m.State == "opened" && m.SourceBranch != nil && *m.SourceBranch == branch &&
-		m.TargetBranch != nil && *m.TargetBranch == base
+		m.TargetBranch != nil && *m.TargetBranch == base &&
+		m.SourceProjectID != nil && *m.SourceProjectID == project && m.TargetProjectID != nil && *m.TargetProjectID == project
 }
 
 // mrProjectRef is the project part of a merge request path: the numeric id
@@ -1119,7 +1125,7 @@ func (a *GitLabAPI) RepoWebURLOK(webURL, path string) bool {
 // found is false when there is none.
 func (a *GitLabAPI) FindOpenMR(ctx context.Context, repo RepoInfo, branch, base string) (MR, bool, error) {
 	ref, ok := mrProjectRef(repo)
-	if !ok || !mrBranchRE.MatchString(branch) || !validBaseBranch(base) {
+	if !ok || repo.liveID <= 0 || !mrBranchRE.MatchString(branch) || !validBaseBranch(base) {
 		return MR{}, false, ErrBadInput
 	}
 	q := url.Values{"state": {"opened"}, "source_branch": {branch}, "target_branch": {base}}
@@ -1132,7 +1138,7 @@ func (a *GitLabAPI) FindOpenMR(ctx context.Context, repo RepoInfo, branch, base 
 		return MR{}, false, badResponse()
 	}
 	for _, m := range list {
-		if !m.matches(branch, base) {
+		if !m.matches(branch, base, repo.liveID) {
 			continue
 		}
 		mr, err := a.mrResult(m, repo)
@@ -1147,7 +1153,7 @@ func (a *GitLabAPI) FindOpenMR(ctx context.Context, repo RepoInfo, branch, base 
 // merge request for the branch exists).
 func (a *GitLabAPI) CreateDraftMR(ctx context.Context, repo RepoInfo, in MRCreate) (MR, error) {
 	ref, ok := mrProjectRef(repo)
-	if !ok || !in.Draft || !strings.HasPrefix(in.Title, "Draft: ") || !mrBranchRE.MatchString(in.SourceBranch) || !validBaseBranch(in.TargetBranch) {
+	if !ok || repo.liveID <= 0 || !in.Draft || !strings.HasPrefix(in.Title, "Draft: ") || !mrBranchRE.MatchString(in.SourceBranch) || !validBaseBranch(in.TargetBranch) {
 		return MR{}, ErrBadInput
 	}
 	in.RemoveSourceBranch, in.Squash = false, false
@@ -1159,7 +1165,7 @@ func (a *GitLabAPI) CreateDraftMR(ctx context.Context, repo RepoInfo, in MRCreat
 		return MR{}, err
 	}
 	var m glMRJSON
-	if !decodeFields(raw, &m) || !m.matches(in.SourceBranch, in.TargetBranch) || (m.Draft != nil && !*m.Draft) {
+	if !decodeFields(raw, &m) || !m.matches(in.SourceBranch, in.TargetBranch, repo.liveID) || (m.Draft != nil && !*m.Draft) {
 		return MR{}, badResponse()
 	}
 	return a.mrResult(m, repo)
