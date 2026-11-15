@@ -193,4 +193,18 @@
 4. 시험이 끝난 뒤 Draft PR을 닫고 브랜치를 지우는 일(사람이 GitHub 화면에서)과, 시험 프로젝트를 지우는 일(W3g/W3h 삭제 흐름).
 
 ## 9. 컷오버 기록
-(아직 없음. 컷오버 때 런북 19장의 관찰 표를 여기로 옮긴다.)
+2026-11-15 16:13~16:14 KST, 사용자 요청("W3d-1이랑 화면 정리 병합하고 서버 반영까지 진행해줘")으로 두 브랜치를 main에 병합(`impl/webconsole-w3d1`은 fast-forward, `impl/console-polish2`는 병합 커밋 `9fcb20b`, push 안 함)하고 서버(orch-vm)에 반영했다. 아래는 컨트롤러가 서버에서 읽기 전용으로 **실제로 본 것**이다. 단계 3(시험)은 아직 하지 않았다.
+
+**본 것**
+- 사전 점검(19.0 a·b·c·d·e·k): broker·orchd active(W3h: orchd `d5e5abc6…`, orch-broker `07e0ed24…`), 등록부 `"version":5`(sha256 `739ea946…`), 제공자 `example-group-gitlab`(설정 그대로)·`swlee3306-github`와 각 토큰 이름, 토큰 파일 `orch-broker` 소유 모드 400, 정적 `--git-remote-for`는 legacy `sample-app` 하나뿐, 게시 플래그(`--git-ssh-key`·`--git-ssh-known-hosts`·`--git-remote`·`--policy`) 있음, `api.github.com` 응답 200(샌드박스 밖 curl: 회귀 점검), **정책 허용 목록 `[push_branch]`(`policy.yml` `orch:orch 600`) = 갱신 뒤 MR/PR 생성 꺼짐**, 실행·대기·승인 대기 작업 없음(마지막 `48 done`). `readlink -f /home/orch/repos`는 `ubuntu` 계정으로는 권한 때문에 비어 나왔고, 이전 컷오버에서 `sudo`로 `/home/orch/repos` 그대로임을 확인했다.
+- 새 바이너리 4개의 해시가 Mac 빌드와 일치(orchd `070fedb1…`, orch-broker `049281fa…`). 백업 `/root/backup-w3d1`(root 0700): 옛 바이너리 4개(해시 기록: W3h 빌드와 같음)와 등록부 sha256.
+- 1-4 샌드박스 `-check`: 통과, 등록부 sha256·버전 불변. 1-5 시작: `active`, **등록부 sha256이 전환 전과 같고 `"version":5` 그대로**(W3d-1은 등록부를 쓰지 않는다: 서버에서 확인됨).
+- 1-6 읽기 op: 제공자 2개, 프로젝트 `toy`·`sample-app`(둘 다 `legacy`), orphan 0, `status`의 `mr_projects: []`·`gitlab_configured: false`, `tokens` ok. W3h와 같다.
+- 단계 2: orchd `active`, 로그에 `approvals: mode signed (3 signers)`, `publish allowlist: push_branch (source: policy file)`, **정책 해시 `d4adff7b…`가 전과 같음**(정책 파일은 바뀌지 않았다), HTTP 리스너·소켓 uid, 오류·패닉 0건. `orch list` 마지막 번호 48 그대로, 해시 일치. 로그인 없는 `removal-preview`·`remove/propose`·`tasks/48/mr`가 모두 **401**(서버 안에서 프록시가 보내는 `Host`·`Origin`을 붙여 호출).
+- 403 진단 로그(W3h에서 도입)가 새 orchd에서도 한 줄(`orchd: refused 403 bad_origin GET /api/v1/auth/session`), 쿼리 표식 0건.
+- **새 웹 화면이 서빙됨**: `viewport-fit=cover`와 `theme-color` 메타, `style.css`의 `safe-area`·`dvh` 규칙, `task.js`의 `draft_pr` 안내 문구가 새 orchd가 내려주는 파일에 있다(임베디드 자산).
+
+**아직 보지 못한 것**
+- 단계 3 전체: 제공자 경로의 Draft PR(실제 GitHub), 기본 브랜치·`html_url` 응답 모양, 토큰의 PR 쓰기 권한, 게시가 `orch/<n>`을 제공자 원격으로 push하는지, `mr_state=created`와 작업 화면의 PR 링크. 이 시험은 사용자가 `policy.yml`에 `draft_pr`를 더하는 결정을 한 뒤에만 가능하다(지금은 꺼져 있다).
+- 새 화면의 실제 iOS Safari·실제 패스키 확인(사용자 기기에서).
+- GitLab 제공자 경로(GitLab `web_url`과 등록한 `base_url` 일치 여부는 GitLab 시험을 고를 때 19.0 (f)로 본다).
