@@ -3,9 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"aigate/internal/orch/store"
 )
@@ -34,6 +38,59 @@ func TestStagesStatic(t *testing.T) {
 	}
 	if got[3].Next != "대기 중인 승인이 없습니다" {
 		t.Fatalf("approve next %q", got[3].Next)
+	}
+	// the rail shows each Next as one short line, and it must be true today
+	for _, s := range got {
+		if n := utf8.RuneCountInString(s.Next); n > 28 {
+			t.Fatalf("stage %s next is %d runes (max 28): %q", s.ID, n, s.Next)
+		}
+		if strings.Contains(s.Next, "W4") || strings.Contains(s.Next, "수동") {
+			t.Fatalf("stage %s next is stale: %q", s.ID, s.Next)
+		}
+	}
+	// publishing works with both providers, and a person still merges
+	pub := got[4]
+	comps := strings.Join(pub.Components, " ")
+	for _, want := range []string{"push_branch", "GitLab", "GitHub"} {
+		if !strings.Contains(comps, want) {
+			t.Fatalf("publish components %v miss %q", pub.Components, want)
+		}
+	}
+	for _, want := range []string{"GitLab", "GitHub", "사람"} {
+		if !strings.Contains(pub.Next, want) {
+			t.Fatalf("publish next %q misses %q", pub.Next, want)
+		}
+	}
+	if !strings.Contains(got[0].Next, "Claude 세션") {
+		t.Fatalf("design next %q no longer says where the design is written", got[0].Next)
+	}
+}
+
+// TestDevServerStagesMatch keeps the mocked dev server's stage menu (looked at
+// in a browser during UI work) equal to the real stageTable, except for the
+// approve stage, whose Next the mock fills with a pending count.
+func TestDevServerStagesMatch(t *testing.T) {
+	src, err := os.ReadFile("../web/dev_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile("(?s)HandleFunc\\(\"/api/v1/stages\".*?json\\(w, `(.*?)`\\)").FindSubmatch(src)
+	if m == nil {
+		t.Fatal("stages mock not found in dev_test.go")
+	}
+	var mock []Stage
+	if err := json.Unmarshal(m[1], &mock); err != nil {
+		t.Fatal(err)
+	}
+	want := make([]Stage, len(stageTable))
+	copy(want, stageTable)
+	for i := range want {
+		if want[i].ID == "approve" {
+			want[i].Next = "승인 대기 1건"
+		}
+	}
+	if !reflect.DeepEqual(mock, want) {
+		t.Fatalf("dev_test.go stages mock differs from stageTable:\n got %+v\nwant %+v", mock, want)
 	}
 }
 

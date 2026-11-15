@@ -62,11 +62,11 @@ func TestDevServer(t *testing.T) {
 		json(w, `{"principal":"phone","kind":"session","csrf":"dev-csrf","expires":"2026-11-10T00:00:00Z"}`)
 	})
 	mux.HandleFunc("/api/v1/stages", func(w http.ResponseWriter, r *http.Request) {
-		json(w, `[{"id":"design","name":"설계","status":"⬜","components":[],"next":"요구사항·설계서는 아직 Claude 세션에서 작성합니다 (W4에서 웹으로)"},
+		json(w, `[{"id":"design","name":"설계","status":"⬜","components":[],"next":"설계서는 아직 Claude 세션에서 씁니다"},
 {"id":"implement","name":"구현","status":"🔄","components":["오케스트레이터 ②","에이전트 VM"],"next":"작업을 제출하고 진행을 봅니다"},
 {"id":"verify","name":"검증","status":"✅","components":["게이트 ①","검사 VM"],"next":"판정 결과와 보고서를 확인합니다"},
 {"id":"approve","name":"승인","status":"🔄","components":["승인 대기 목록"],"next":"승인 대기 1건"},
-{"id":"publish","name":"게시·병합","status":"🔄","components":["push_branch","GitLab"],"next":"게시된 브랜치를 GitLab에서 검토·병합합니다 (병합은 수동)"},
+{"id":"publish","name":"게시·병합","status":"🔄","components":["push_branch","GitLab·GitHub"],"next":"병합은 GitLab·GitHub에서 사람이 합니다"},
 {"id":"operate","name":"운영","status":"⬜","components":["정책","복원·정리"],"next":"백업·모니터링은 아직 없습니다"}]`)
 	})
 	mux.HandleFunc("/api/v1/overview", func(w http.ResponseWriter, r *http.Request) {

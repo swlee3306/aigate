@@ -18,14 +18,15 @@ type Stage struct {
 
 const noPendingNext = "대기 중인 승인이 없습니다"
 
-// stageTable is the fixed stage menu. Source: 전체_계획서.md (2026-11-09).
+// stageTable is the fixed stage menu. Source: 전체_계획서.md (2026-11-09);
+// texts shortened to one rail line and made provider-neutral on 2026-11-15.
 // The approve stage's Next is replaced at request time (see stages).
 var stageTable = []Stage{
-	{"design", "설계", "⬜", []string{}, "요구사항·설계서는 아직 Claude 세션에서 작성합니다 (W4에서 웹으로)"},
+	{"design", "설계", "⬜", []string{}, "설계서는 아직 Claude 세션에서 씁니다"},
 	{"implement", "구현", "🔄", []string{"오케스트레이터 ②", "에이전트 VM"}, "작업을 제출하고 진행을 봅니다"},
 	{"verify", "검증", "✅", []string{"게이트 ①", "검사 VM"}, "판정 결과와 보고서를 확인합니다"},
 	{"approve", "승인", "🔄", []string{"승인 대기 목록"}, noPendingNext},
-	{"publish", "게시·병합", "🔄", []string{"push_branch", "GitLab"}, "게시된 브랜치를 GitLab에서 검토·병합합니다 (병합은 수동)"},
+	{"publish", "게시·병합", "🔄", []string{"push_branch", "GitLab·GitHub"}, "병합은 GitLab·GitHub에서 사람이 합니다"},
 	{"operate", "운영", "⬜", []string{"정책", "복원·정리"}, "백업·모니터링은 아직 없습니다"},
 }
 
