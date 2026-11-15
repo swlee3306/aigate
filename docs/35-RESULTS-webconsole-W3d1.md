@@ -208,3 +208,22 @@
 - 단계 3 전체: 제공자 경로의 Draft PR(실제 GitHub), 기본 브랜치·`html_url` 응답 모양, 토큰의 PR 쓰기 권한, 게시가 `orch/<n>`을 제공자 원격으로 push하는지, `mr_state=created`와 작업 화면의 PR 링크. 이 시험은 사용자가 `policy.yml`에 `draft_pr`를 더하는 결정을 한 뒤에만 가능하다(지금은 꺼져 있다).
 - 새 화면의 실제 iOS Safari·실제 패스키 확인(사용자 기기에서).
 - GitLab 제공자 경로(GitLab `web_url`과 등록한 `base_url` 일치 여부는 GitLab 시험을 고를 때 19.0 (f)로 본다).
+
+### 단계 3 시험 기록 (2026-11-16, 실서버·실제 GitHub)
+
+시험 저장소: 새 공개 저장소 `w3d1-smoke-a`(제공자 `swlee3306-github`, 게시 write). 사전 확인 결과 저장소 id·기본 브랜치 `main`·`html_url`이 등록부 v5 행과 일치했고 행에 `key_sha256`이 있었다.
+
+| 항목 | 결과 |
+|---|---|
+| 정책 켜기 | `allowlist: [push_branch, draft_pr]`, 시작 로그 `draft_pr,push_branch`, 정책 해시 `cae7af52…` |
+| 작업 #49 | 게이트가 `verification_incomplete`(필수 검사 없음)로 실패: `basic` 템플릿의 `checks: []` 때문. MR 단계에는 가지 않음 |
+| 작업 #50 (검사 1개 추가 뒤) | `done`, 판정 ok, 브랜치 `orch/50`, `mr_state=created`, PR #1 |
+| GitHub에서 본 PR | draft, base `main`, head `orch/50`, 제목 정확히 `Draft: orch task 50`, 본문에 요청 글·행위자 없음(작업·브랜치·head·판정과 "orch never merges" 한 줄), 변경 파일 2개 |
+| 토큰 노출 검사 | orchd·broker 로그에서 `ghp_`·`github_pat_`·`glpat-`·`Bearer ` 0건 |
+| 정리 | PR #1 병합 없이 닫음, `orch/50` 삭제, `policy.yml` 백업에서 원복, 재시작 뒤 `allowlist: push_branch`·해시 `d4adff7b…` 확인 |
+
+알아 둘 것
+- 서버 복제본은 GitHub에서 직접 fetch하지 못했다(`Host key verification failed`). 그래서 검사 추가 커밋을 서버 복제본에도 직접 만들었다(운영 설정은 건드리지 않음).
+- 새 프로젝트의 기본 템플릿은 필수 검사가 없어 첫 작업이 항상 `verification_incomplete`가 된다. 사용 전 검사 추가가 필요하다(개선 후보).
+
+여전히 못 본 것: 시험 프로젝트 삭제 흐름(키 떼기 포함, 사용자 서명 필요), 단계 3-4·3-5 실패 시험, GitLab MR 경로, 실제 iOS.
