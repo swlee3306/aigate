@@ -99,3 +99,19 @@ test('TestCompactStatusRow', () => {
   const m = /@media \(max-width: 760px\), \(pointer: coarse\) \{([^]*?)\n\}/.exec(css);
   assert.match(m[1], /\.pausebtn[^{]*\{[^}]*min-height:\s*44px/);
 });
+
+// polish pass 4: on very wide screens the app (rail + content) is capped and centered,
+// instead of stretching tables across a 5000px window. Narrow screens are unaffected.
+test('TestWideScreenWidthCap', () => {
+  const css = src('style.css');
+  const m = css.match(/\/\* ---- polish pass 4[^*]*\*\/\s*\.shell\s*\{([^}]*)\}/);
+  assert.ok(m, 'a polish pass 4 rule for .shell exists');
+  const w = m[1].match(/max-width:\s*(\d+)px/);
+  assert.ok(w, 'max-width in px');
+  assert.ok(Number(w[1]) >= 1600 && Number(w[1]) <= 1920, 'cap is between 1600 and 1920px: ' + w[1]);
+  assert.match(m[1], /margin-inline:\s*auto|margin:\s*0 auto/, 'centered');
+  // it must be a plain top-level rule (not inside a media query that would skip wide screens)
+  const before = css.slice(0, css.indexOf('polish pass 4'));
+  const opens = (before.match(/\{/g) || []).length, closes = (before.match(/\}/g) || []).length;
+  assert.equal(opens, closes, 'the rule is at the top level');
+});

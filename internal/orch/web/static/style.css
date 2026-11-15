@@ -383,3 +383,7 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .top .pills { flex-wrap: nowrap; justify-content: flex-start; }
 }
 /* ---- end status row ---- */
+
+/* ---- polish pass 4: cap the app width on very wide screens ---- */
+.shell { max-width: 1760px; margin-inline: auto; }
+/* ---- end width cap ---- */
