@@ -74,3 +74,28 @@ test('TestIOSLayoutCSS', () => {
   // the token mask overlays its input: both move to 16px together
   assert.match(m[1], /\.ovlbox \.ovlmask[^{]*\{[^}]*font-size:\s*16px/);
 });
+
+test('TestCompactStatusRow', () => {
+  // markup: the header landmark keeps the live pill, pause, the live region and
+  // logout in this order (focus order: pause before logout)
+  const html = src('index.html');
+  const top = /<header class="top panel"[^>]*>([^]*?)<\/header>/.exec(html)[1];
+  const order = ['livepill', 'pausebtn', 'livestatus', 'logoutbtn'].map((id) => top.indexOf('id="' + id + '"'));
+  assert.ok(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), 'status row order ' + order);
+  assert.match(top, /role="status"[^>]*id="livestatus"/, 'the status text stays a live region');
+  const css = src('style.css');
+  // the bar no longer paints an empty panel: status left, actions right, no padding around them
+  const block = /\/\* ---- polish pass 3: compact status row ---- \*\/([^]*?)\/\* ---- end status row ---- \*\//.exec(css);
+  assert.ok(block, 'one status-row block');
+  const b = block[1];
+  assert.match(b, /\.top\.panel \{[^}]*background:\s*none[^}]*padding:\s*0[^}]*\}/, 'no panel fill, no padding');
+  assert.match(b, /\.top \.pills \{[^}]*flex:\s*1[^}]*\}/, 'the pills span the bar');
+  assert.match(b, /#livepill \{[^}]*margin-right:\s*auto[^}]*\}/, 'live status on the left, actions pushed right');
+  assert.match(b, /\.shell\.unauth #livepill \{\s*display:\s*none/, 'no idle pill on the login screen');
+  assert.doesNotMatch(b, /\.top[^{]*\{[^}]*display:\s*none/, 'the header landmark is never hidden');
+  // phones: one row, nothing pushes the chips right or wraps them under each other
+  assert.match(b, /@media \(max-width: 760px\) \{[^]*\.top \.pills \{[^}]*flex-wrap:\s*nowrap/);
+  // touch targets are still 44px on narrow or touch screens
+  const m = /@media \(max-width: 760px\), \(pointer: coarse\) \{([^]*?)\n\}/.exec(css);
+  assert.match(m[1], /\.pausebtn[^{]*\{[^}]*min-height:\s*44px/);
+});

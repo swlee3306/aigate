@@ -370,3 +370,16 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 @media (pointer: coarse) { .why > summary { display: flex; align-items: center; min-height: 44px; padding: 0; } }
 /* a fixed message keeps its two lines (state, then what to do): "\n" in the text is a line break */
 .note, .lead, .hint, .trunc, .banner, .why > p { white-space: pre-line; }
+
+/* ---- polish pass 3: compact status row ---- */
+/* the bar holds only status and actions: no empty panel, live status on the left, actions on the right */
+.top.panel { background: none; border-radius: 0; padding: 0; }
+.top .pills { flex: 1; min-width: 0; justify-content: flex-start; }
+#livepill { margin-right: auto; white-space: nowrap; }
+/* logged out nothing is polled: no idle pill (the header and its live region stay) */
+.shell.unauth #livepill { display: none; }
+@media (max-width: 760px) {
+  .top.panel { padding: 0; }
+  .top .pills { flex-wrap: nowrap; justify-content: flex-start; }
+}
+/* ---- end status row ---- */
