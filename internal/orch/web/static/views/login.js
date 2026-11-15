@@ -21,7 +21,7 @@ export const LOGIN_ERRORS = {
   webauthn_unconfigured: '이 서버에는 패스키가 설정되어 있지 않습니다.',
   busy: '진행 중인 요청이 많아 지금은 처리할 수 없습니다. 잠시 뒤 다시 시도하세요.',
   rate_limited: '요청이 많아 잠시 쉬는 중입니다. 잠시 후 다시 시도하세요.',
-  bad_enroll_code: '등록 코드가 올바르지 않거나 만료되었거나 이미 사용되었습니다. 서버에서 orch admin enroll 로 새 코드를 받으세요.',
+  bad_enroll_code: '등록 코드가 틀렸거나 만료되었거나 이미 쓰였습니다\n서버에서 orch admin enroll 로 새 코드를 받으세요',
   bad_attestation: '패스키 등록 응답이 올바르지 않습니다. 처음부터 다시 등록하세요.',
   bad_origin: '이 주소는 서버에 설정된 주소(origin)와 다릅니다. 서버에 설정된 주소로 접속하세요.',
   already_pending: '이 패스키나 ID는 이미 대기 목록에 있습니다. 관리자의 활성화를 기다리세요.',
@@ -156,7 +156,7 @@ export function loginView(ctx) {
     const canLogin = ok && !st.busy && !!st.signers && st.picked >= 0 && st.picked < st.signers.length;
     replaceContent(ctx.root, el('div', { class: ['panel', 'canvas', 'login'] }, [
       el('h1', { id: 'h-login' }, '로그인'),
-      el('p', { class: 'lead' }, '등록된 패스키로 로그인합니다. 승인 서명은 로그인과 별도로 매번 패스키로 합니다.'),
+      el('p', { class: 'lead' }, '등록된 패스키로 로그인합니다. 승인 서명은 매번 따로 합니다'),
       el('section', { class: 'sec', 'aria-labelledby': 'h-pk' }, [
         el('h2', { id: 'h-pk' }, '패스키 고르기'),
         passkeyList(),
@@ -167,7 +167,7 @@ export function loginView(ctx) {
       el('section', { class: 'sec', 'aria-labelledby': 'h-enroll' }, [
         el('h2', { id: 'h-enroll' }, '새 패스키 등록'),
         el('p', { class: 'note', id: 'enroll-help' },
-          '서버에서 관리자가 orch admin enroll 로 받은 8자리 등록 코드를 입력하세요. 등록한 패스키는 관리자가 활성화하기 전까지 쓸 수 없습니다.'),
+          '관리자가 orch admin enroll 로 받은 8자리 코드를 입력하세요. 활성화 전까지는 쓸 수 없습니다'),
         el('label', { for: 'enroll-code' }, '등록 코드'),
         el('div', { class: 'row' }, [
           codeInput,

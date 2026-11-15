@@ -546,6 +546,9 @@ test('TestCreateConfirmationShowsPerRepoKeyFingerprint', async () => {
   await toCreateConfirm(gl, 'gl', GL_CREATE);
   await waitSignable(gl);
   assert.match(text(byData(gl.root, 'hint', 'fingerprint')[0]), /공용|서버의 배포 키/);
+  // P2: a create has no remote path, so no "names differ" note (it used to compare with 'undefined')
+  assert.equal(byData(gl.root, 'note', 'name-differs').length, 0);
+  assert.ok(!text(gl.root).includes('undefined'), text(gl.root));
   assert.ok(!text(byData(gl.root, 'hint', 'fingerprint')[0]).includes('이 저장소 전용'));
   // the steps of a github create use github words
   assert.ok(text(ctx.root).includes('저장소를 만들고 등록했습니다') || text(ctx.root).includes('프로젝트를 만들고 등록했습니다'));
@@ -731,7 +734,8 @@ test('TestLinkProjectFlow', async () => {
   click(signBtn(c3));
   await until(() => byData(c3.root, 'result', 'error').length === 1, 'link_partial');
   assert.ok(text(c3.root).includes(P.ERROR_TEXT.link_partial));
-  assert.match(text(byData(c3.root, 'orphan', 'notice')[0]), /원래 있던 저장소입니다\. 지우지 마세요\. 배포 키만 직접 제거하세요/);
+  assert.match(text(byData(c3.root, 'orphan', 'notice')[0]), /원래 있던 저장소입니다\. 지우지 마세요\. 배포 키만 직접 떼세요/);
+  assert.match(text(byData(c3.root, 'orphan', 'notice')[0]), /이 도구는 이 저장소를 지우지 않습니다/, 'fix round 1: says the tool never deletes it');
   assert.ok(!text(c3.root).includes('이 도구가 만든 것'));
   assert.equal(text(byData(c3.root, 'orphan', 'project')[0]).trim(), 'octo/Hello-World');
   assert.ok(!text(c3.root).includes('SERVER-WORDS'));
@@ -1081,7 +1085,7 @@ test('TestOrphanOriginsRenderDifferentlyW3e', async () => {
   assert.match(text(created), /이 도구가 만든 것/);
   assert.match(text(created), /GitHub에서 직접 지우세요/);
   assert.ok(!/지우지 마세요/.test(text(created)));
-  assert.match(text(linked), /원래 있던 저장소입니다\. 지우지 마세요\. 배포 키만 직접 제거하세요/);
+  assert.match(text(linked), /원래 있던 저장소입니다\. 지우지 마세요\. 배포 키만 직접 떼세요/);
   assert.ok(!/직접 지우세요/.test(text(linked)), 'a linked repository is never described as something to delete');
   // the create_partial screen of a github create: created wording, steps in github words
   const c = await mountProjects({ 'POST /api/v1/projects/create/apply': () => { throw apiError(502, 'create_partial', SECRET, { detail: CREATE_GH_PARTIAL.error.detail }); } });

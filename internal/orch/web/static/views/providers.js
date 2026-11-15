@@ -24,7 +24,7 @@
 // are never shown, only fixed sentences chosen by code. Nothing is stored in
 // the browser, and this file never navigates or reads the clock.
 
-import { el, inline, clear, findHostile } from '../render.js';
+import { el, inline, clear, findHostile, whyBox } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
 import {
@@ -421,82 +421,108 @@ export async function sshFingerprint(line) {
 // (w3c-error-codes.json is generated from the server's source). The server's
 // own words are never shown.
 export const ERROR_TEXT = {
-  bad_request: '요청 형식이 올바르지 않아 거부되었습니다. 변경은 적용되지 않았습니다.',
-  not_signed: '서명이 없는 요청이라 거부되었습니다. 변경은 적용되지 않았습니다.',
-  bad_signature: '서명이 올바르지 않아 거부되었습니다. 변경은 적용되지 않았습니다.',
-  unknown_signer: '등록되지 않은 서명자의 서명이라 거부되었습니다. 변경은 적용되지 않았습니다.',
-  stale_signature: '서명이 만료되었습니다(5분 안에만 쓸 수 있습니다). 변경은 적용되지 않았습니다. 처음부터 다시 진행하세요.',
-  signers_unavailable: '서버의 서명자 목록을 쓸 수 없어 처리하지 못했습니다. 변경은 적용되지 않았습니다. 관리자에게 알려 주세요.',
-  request_reused: '이미 사용된 요청이라 거부되었습니다. 변경은 다시 적용되지 않았습니다. 목록을 확인하고 필요하면 새로 시작하세요.',
-  change_mismatch: '서명한 내용과 서버가 받은 내용이 달라 거부되었습니다. 변경은 적용되지 않았습니다.',
-  path_not_allowed: '이 프로젝트 폴더는 허용된 저장소 폴더 바로 아래에 만들 수 없습니다. 관리자가 저장소 폴더 설정을 확인해야 합니다. 변경은 적용되지 않았습니다.',
-  project_exists: '같은 ID 또는 같은 경로의 프로젝트가 이미 등록되어 있습니다. 변경은 적용되지 않았습니다.',
-  project_unknown: '등록되지 않은 프로젝트입니다. 목록을 새로 읽어 확인하세요.',
-  project_rate_limited: '요청이 너무 잦아 한도에 걸렸습니다(시간당 횟수 제한). 잠시 후 다시 시도하세요.',
-  broker_rate_limited: '서버 전체의 시간당 생성 한도를 넘었습니다. 잠시 후 다시 시도하세요.',
-  registry_unavailable: '프로젝트 등록부를 쓸 수 없어 처리하지 못했습니다. 관리자에게 알려 주세요.',
-  tokens_unavailable: '토큰 저장소를 쓸 수 없어 처리하지 못했습니다. 관리자에게 알려 주세요.',
-  broker_unavailable: '등록부 서비스에 연결하지 못했습니다. 변경은 적용되지 않았습니다. 잠시 후 다시 시도하세요.',
-  broker_error: '등록부 서비스가 예상하지 못한 응답을 했습니다. 변경이 적용되었는지 목록에서 확인하세요.',
-  provider_unknown: '등록되지 않은 제공자입니다. 변경은 적용되지 않았습니다. 목록을 새로 읽어 확인하세요.',
-  provider_exists: '같은 id의 제공자가 이미 있습니다. 변경은 적용되지 않았습니다.',
-  provider_in_use: '이 제공자를 쓰는 프로젝트가 있어 삭제하거나 API 주소·ssh 주소를 바꿀 수 없습니다. 변경은 적용되지 않았습니다.',
-  bad_url: '서버가 이 제공자 주소를 허용하지 않았습니다(접속 대상이 허용 범위 밖이거나 주소가 맞지 않습니다). 변경은 적용되지 않았습니다.',
-  token_ref_unknown: '제공자가 쓸 토큰이 없거나, 제공자와 종류가 맞지 않거나, 쓸 수 없습니다. 토큰 화면에서 확인하세요. 변경은 적용되지 않았습니다.',
-  provider_unreachable: '제공자(GitLab/GitHub)에 연결하지 못했거나 응답이 없었습니다. 잠시 후 다시 시도하세요. 프로젝트를 만드는 중이었다면 목록의 알림도 확인하세요.',
-  gitlab_refused: 'GitLab이 요청을 받아들이지 않았습니다. 토큰 권한과 GitLab 설정을 확인하세요. 프로젝트를 만드는 중이었다면 목록의 알림도 확인하세요.',
-  group_unknown: '제공자에 그런 그룹(소유자)이 없습니다. 목록을 다시 읽어 고르세요. 변경은 적용되지 않았습니다.',
-  group_exists: '같은 경로의 그룹이 이미 있습니다. 변경은 적용되지 않았습니다.',
-  project_name_taken: '같은 이름의 프로젝트가 이미 등록되어 있거나 제공자에 있습니다. 기존 프로젝트는 이 화면에서 가져오지 않습니다("기존 저장소 연결"을 쓰세요). 변경은 적용되지 않았습니다.',
-  template_unknown: '알 수 없는 템플릿입니다. 변경은 적용되지 않았습니다.',
-  path_exists: '이 서버의 저장소 폴더에 같은 이름이 이미 있어 프로젝트를 만들지 않았습니다. 관리자가 그 폴더를 확인해야 합니다. 변경은 적용되지 않았습니다.',
-  deploy_key_mismatch: '서명한 배포 키와 지금 서버의 배포 키가 다릅니다. 처음부터 다시 시작해 새로 서명하세요. 변경은 적용되지 않았습니다.',
-  deploy_key_unavailable: '서버의 배포 키 공개 키 파일(.pub)을 읽을 수 없습니다. 관리자가 확인해야 합니다. 변경은 적용되지 않았습니다.',
-  policy_class_missing: '서버 정책에 registered 클래스가 없어 새 프로젝트를 만들 수 없습니다. 관리자가 정책에 한 번 추가해야 합니다. 변경은 적용되지 않았습니다.',
-  create_partial: '제공자(GitLab/GitHub)에 일부만 만들어졌습니다. 일부만 만들어진 것은 등록되지 않아 삭제 화면으로 지울 수 없고 이 도구는 삭제하지 않습니다. 제공자 사이트에서 직접 정리한 뒤 다시 만드세요.',
-  outcome_unknown: '변경이 적용되었는지 알 수 없습니다. 자동으로 다시 시도하지 않았습니다. 목록을 다시 읽어 확인하고, 프로젝트라면 제공자 사이트(GitLab/GitHub)와 알림도 확인한 뒤 필요하면 다시 변경하세요.',
-  not_clonable: '이 프로젝트는 제공자 연결이 없어 복제할 주소를 만들 수 없습니다.',
-  host_not_pinned: '이 제공자 서버의 호스트 키가 서버에 고정되어 있지 않아(known_hosts) 복제하지 않았습니다. 관리자가 확인해야 합니다.',
-  already_cloned: '이 프로젝트 폴더가 이미 있어 복제하지 않았습니다.',
-  clone_in_progress: '이 프로젝트를 이미 복제하는 중입니다. 잠시 뒤 목록을 새로 읽어 확인하세요.',
-  clone_timeout: '복제 시간이 초과되었습니다. 만들다 만 폴더는 지웠습니다. 다시 복제할 수 있습니다.',
-  clone_failed: '복제에 실패했습니다. 만들다 만 폴더는 지웠습니다. 배포 키 권한과 제공자 연결을 확인한 뒤 다시 복제하세요.',
-  clone_unavailable: '서버에 복제 설정(배포 키와 known_hosts)이 없어 복제할 수 없습니다. 관리자가 확인해야 합니다.',
-  git_missing: '서버에서 git 실행 파일을 찾지 못해 복제할 수 없습니다. 관리자가 확인해야 합니다.',
-  ssh_missing: '서버에서 ssh 실행 파일을 찾지 못해 복제할 수 없습니다. 관리자가 확인해야 합니다.',
+  bad_request: '요청 형식이 올바르지 않아 거부되었습니다. 변경은 적용되지 않았습니다',
+  not_signed: '서명이 없는 요청이라 거부되었습니다. 변경은 적용되지 않았습니다',
+  bad_signature: '서명이 올바르지 않아 거부되었습니다. 변경은 적용되지 않았습니다',
+  unknown_signer: '등록되지 않은 서명자의 서명이라 거부되었습니다. 변경은 적용되지 않았습니다',
+  stale_signature: '서명이 만료되었습니다(5분). 변경은 적용되지 않았습니다\n처음부터 다시 진행하세요',
+  signers_unavailable: '서버의 서명자 목록을 쓸 수 없습니다. 변경은 적용되지 않았습니다\n관리자에게 알려 주세요',
+  request_reused: '이미 사용된 요청이라 거부되었습니다. 변경은 다시 적용되지 않았습니다\n목록을 확인하고 필요하면 새로 시작하세요',
+  change_mismatch: '서명한 내용과 서버가 받은 내용이 다릅니다. 변경은 적용되지 않았습니다',
+  path_not_allowed: '이 위치에는 프로젝트 폴더를 만들 수 없습니다. 변경은 적용되지 않았습니다\n관리자가 저장소 폴더 설정을 확인해야 합니다',
+  project_exists: '같은 ID나 경로의 프로젝트가 이미 등록되어 있습니다. 변경은 적용되지 않았습니다',
+  project_unknown: '등록되지 않은 프로젝트입니다\n목록을 새로 읽어 확인하세요',
+  project_rate_limited: '요청이 너무 잦아 시간당 한도에 걸렸습니다\n잠시 후 다시 시도하세요',
+  broker_rate_limited: '서버 전체의 시간당 생성 한도를 넘었습니다\n잠시 후 다시 시도하세요',
+  registry_unavailable: '프로젝트 등록부를 쓸 수 없어 처리하지 못했습니다\n관리자에게 알려 주세요',
+  tokens_unavailable: '토큰 저장소를 쓸 수 없어 처리하지 못했습니다\n관리자에게 알려 주세요',
+  broker_unavailable: '등록부 서비스에 연결하지 못했습니다. 변경은 적용되지 않았습니다\n잠시 후 다시 시도하세요',
+  broker_error: '등록부 서비스가 예상하지 못한 응답을 했습니다\n변경이 적용되었는지 목록에서 확인하세요',
+  provider_unknown: '등록되지 않은 제공자입니다. 변경은 적용되지 않았습니다\n목록을 새로 읽어 확인하세요',
+  provider_exists: '같은 id의 제공자가 이미 있습니다. 변경은 적용되지 않았습니다',
+  provider_in_use: '이 제공자를 쓰는 프로젝트가 있어 삭제하거나 주소를 바꿀 수 없습니다. 변경은 적용되지 않았습니다',
+  bad_url: '서버가 이 제공자 주소를 허용하지 않았습니다. 변경은 적용되지 않았습니다',
+  token_ref_unknown: '제공자가 쓸 토큰을 쓸 수 없습니다. 변경은 적용되지 않았습니다\n토큰 화면에서 확인하세요',
+  provider_unreachable: '제공자(GitLab/GitHub)에 연결하지 못했습니다\n잠시 후 다시 시도하세요. 만드는 중이었다면 목록의 알림도 확인하세요',
+  gitlab_refused: 'GitLab이 요청을 거부했습니다\n토큰 권한과 GitLab 설정을 확인하세요. 만드는 중이었다면 목록의 알림도 확인하세요',
+  group_unknown: '제공자에 그런 그룹(소유자)이 없습니다. 변경은 적용되지 않았습니다\n목록을 다시 읽어 고르세요',
+  group_exists: '같은 경로의 그룹이 이미 있습니다. 변경은 적용되지 않았습니다',
+  project_name_taken: '같은 이름의 프로젝트가 이미 있습니다. 변경은 적용되지 않았습니다\n기존 저장소는 "기존 저장소 연결"로 가져오세요',
+  template_unknown: '알 수 없는 템플릿입니다. 변경은 적용되지 않았습니다',
+  path_exists: '서버에 같은 이름의 폴더가 있어 만들지 않았습니다. 변경은 적용되지 않았습니다\n관리자가 그 폴더를 확인해야 합니다',
+  deploy_key_mismatch: '서명한 배포 키와 지금 서버의 배포 키가 다릅니다. 변경은 적용되지 않았습니다\n처음부터 다시 시작해 새로 서명하세요',
+  deploy_key_unavailable: '서버의 배포 키 공개 키 파일(.pub)을 읽을 수 없습니다. 변경은 적용되지 않았습니다\n관리자가 확인해야 합니다',
+  policy_class_missing: '서버 정책에 registered 클래스가 없어 만들 수 없습니다. 변경은 적용되지 않았습니다\n관리자가 정책에 한 번 추가해야 합니다',
+  create_partial: '제공자(GitLab/GitHub)에 일부만 만들어졌습니다. 이 도구는 지우지 않습니다\n제공자 사이트에서 직접 정리한 뒤 다시 만드세요',
+  outcome_unknown: '변경이 적용되었는지 알 수 없습니다. 자동으로 다시 시도하지 않았습니다\n목록을 확인한 뒤 필요하면 다시 변경하세요',
+  not_clonable: '제공자 연결이 없어 복제할 주소를 만들 수 없습니다',
+  host_not_pinned: '제공자 서버의 호스트 키가 고정되어 있지 않아 복제하지 않았습니다\n관리자가 확인해야 합니다',
+  already_cloned: '프로젝트 폴더가 이미 있어 복제하지 않았습니다',
+  clone_in_progress: '이미 복제하는 중입니다\n잠시 뒤 목록을 새로 읽어 확인하세요',
+  clone_timeout: '복제 시간이 초과되었습니다. 만들다 만 폴더는 지웠습니다\n다시 복제할 수 있습니다',
+  clone_failed: '복제에 실패했습니다. 만들다 만 폴더는 지웠습니다\n배포 키 권한과 제공자 연결을 확인한 뒤 다시 복제하세요',
+  clone_unavailable: '서버에 복제 설정(배포 키와 known_hosts)이 없어 복제할 수 없습니다\n관리자가 확인해야 합니다',
+  git_missing: '서버에 git이 없어 복제할 수 없습니다\n관리자가 확인해야 합니다',
+  ssh_missing: '서버에 ssh가 없어 복제할 수 없습니다\n관리자가 확인해야 합니다',
   // W3e: GitHub, link and attach (every code orchd can answer on those paths; sentences are
   // fixed and never carry the broker's or the provider's words)
-  github_refused: 'GitHub이 요청을 받아들이지 않았습니다. 토큰 권한(저장소 만들기·배포 키)과 GitHub 설정을 확인하세요. 저장소를 만드는 중이었다면 목록의 알림도 확인하세요.',
-  provider_rate_limited: '제공자(GitHub/GitLab)가 요청 한도를 넘었다고 응답했습니다. 한참 뒤에 다시 시도하세요. 자동으로 다시 시도하지 않았습니다.',
-  not_supported_for_provider: '이 제공자 종류에서는 지원하지 않는 작업입니다(예: GitHub에서는 새 그룹을 만들 수 없고 기존 계정이나 조직을 고릅니다). 변경은 적용되지 않았습니다.',
-  visibility_required: 'GitHub 저장소는 공개 또는 비공개를 반드시 골라야 합니다(기본값이 없습니다). 변경은 적용되지 않았습니다.',
-  visibility_not_allowed: 'GitLab 프로젝트에는 공개 여부를 정할 수 없습니다(항상 비공개로 만들어집니다). 변경은 적용되지 않았습니다.',
-  repo_not_found: '연결하려는 저장소를 제공자에서 찾지 못했습니다. 경로를 확인하고, 토큰이 그 저장소를 볼 수 있는지 확인하세요. 변경은 적용되지 않았습니다.',
-  already_linked: '이미 원격에 연결된 프로젝트이거나, 같은 원격 저장소가 이미 다른 프로젝트에 연결되어 있습니다. 변경은 적용되지 않았습니다.',
-  static_remote_wins: '이 프로젝트는 서버 설정(--git-remote-for)에 원격이 이미 정해져 있어 그것이 우선합니다. 여기서 원격을 연결해도 효과가 없어 연결하지 않았습니다.',
-  key_expired: '제안할 때 만든 저장소 전용 배포 키가 만료되었거나(15분) 서버가 다시 시작되어 사라졌습니다. 오래된 내용으로는 서명하지 않습니다: 처음부터 다시 제안하세요. 변경은 적용되지 않았습니다.',
-  key_staging_failed: '서버가 이 저장소 전용 배포 키를 준비하지 못했습니다(같은 이름의 키 폴더가 이미 있거나 서버 설정 문제입니다). 관리자가 확인해야 합니다. 변경은 적용되지 않았습니다.',
-  key_unavailable: '이 프로젝트의 저장소 전용 배포 키 파일을 쓸 수 없어(없거나, 권한이 맞지 않거나, 옮기지 못했습니다) 복제와 게시를 할 수 없습니다. 프로젝트는 이미 등록되었을 수 있습니다. 관리자가 확인해야 합니다.',
+  github_refused: 'GitHub이 요청을 거부했습니다\n토큰 권한(저장소 만들기·배포 키)을 확인하세요. 만드는 중이었다면 목록의 알림도 확인하세요',
+  provider_rate_limited: '제공자(GitHub/GitLab)의 요청 한도에 걸렸습니다. 자동으로 다시 시도하지 않았습니다\n한참 뒤에 다시 시도하세요',
+  not_supported_for_provider: '이 제공자 종류에서는 지원하지 않는 작업입니다. 변경은 적용되지 않았습니다',
+  visibility_required: 'GitHub 저장소는 공개 또는 비공개를 골라야 합니다. 변경은 적용되지 않았습니다',
+  visibility_not_allowed: 'GitLab 프로젝트는 공개 여부를 정할 수 없습니다(항상 비공개). 변경은 적용되지 않았습니다',
+  repo_not_found: '연결하려는 저장소를 찾지 못했습니다. 변경은 적용되지 않았습니다\n경로와 토큰의 접근 권한을 확인하세요',
+  already_linked: '이미 원격에 연결되었거나 그 저장소가 다른 프로젝트에 연결되어 있습니다. 변경은 적용되지 않았습니다',
+  static_remote_wins: '서버 설정(--git-remote-for)의 원격이 우선이라 연결하지 않았습니다',
+  key_expired: '제안 때 만든 배포 키가 만료되었습니다(15분). 변경은 적용되지 않았습니다\n처음부터 다시 제안하세요',
+  key_staging_failed: '서버가 이 저장소의 배포 키를 준비하지 못했습니다. 변경은 적용되지 않았습니다\n관리자가 확인해야 합니다',
+  key_unavailable: '배포 키 파일을 쓸 수 없어 복제와 게시를 할 수 없습니다. 프로젝트는 이미 등록되었을 수 있습니다\n관리자가 확인해야 합니다',
   // W3f: deletion (every code orchd's delete endpoints answer; fixed sentences, never the server's words)
-  project_busy: '이 프로젝트에 대기 중이거나 실행 중이거나 게시·승인 대기 중인 작업이 있어 지울 수 없습니다. 작업이 끝나거나 취소된 뒤 다시 시도하세요. 변경은 적용되지 않았습니다.',
-  busy_check_failed: '진행 중인 작업이 있는지 확인하지 못해 지우지 않았습니다. 잠시 후 다시 시도하세요. 변경은 적용되지 않았습니다.',
-  local_unsafe: '서버의 복제본 폴더가 이 도구가 지울 수 있는 모양이 아니어서(심볼릭 링크이거나 .git 폴더가 없거나 허용된 위치가 아님) 아무것도 지우지 않았습니다. 서버 관리자가 확인해야 합니다.',
-  key_unavailable_for_removal: '이 프로젝트의 배포 키 공개 키를 서버에서 읽을 수 없어 이 도구로 뗄 수 없습니다. 제공자 화면의 저장소 설정(Deploy keys)에서 제목이 orchd로 시작하는 키를 직접 제거하세요. 변경은 적용되지 않았습니다.',
-  no_remote: '이 프로젝트에는 연결된 원격 저장소가 없어 뗄 배포 키가 없습니다. 변경은 적용되지 않았습니다.',
-  delete_partial_local: '서버의 파일 지우기가 일부만 끝났습니다. 항목별 상태를 확인하세요. 자동으로 다시 시도하지 않았습니다.',
-  delete_rate_limited: '서버 전체의 삭제 횟수 한도(시간당·하루)에 도달했습니다. 나중에 다시 시도하세요. 변경은 적용되지 않았습니다.',
-  busy: '같은 프로젝트나 저장소에 대한 다른 변경이 진행 중입니다. 잠시 후 다시 시도하세요. 변경은 적용되지 않았습니다.',
-  orphan_unknown: '그런 고아 기록이 없습니다(이미 지워졌을 수 있습니다). 목록을 다시 읽어 확인하세요. 변경은 적용되지 않았습니다.',
-  repo_being_removed: '이 프로젝트의 서버 폴더를 지우는 중이라 지금은 작업을 내거나 복제할 수 없습니다. 잠시 후 다시 시도하세요.',
-  legacy_ack_required: '처음부터 있던(legacy) 프로젝트는 두 번째 확인이 있어야 지울 수 있습니다. 변경은 적용되지 않았습니다. 처음부터 다시 진행하세요.',
-  origin_unknown: '이 도구가 만든 저장소인지 알 수 없는 프로젝트라 원격 저장소는 지울 수 없습니다. 필요하면 GitHub·GitLab 화면에서 직접 지우세요. 변경은 적용되지 않았습니다.',
-  not_created_by_tool: '이 도구가 만들지 않고 연결만 한 저장소라 원격 저장소는 지울 수 없습니다. 연결한 저장소에서는 이 서버의 배포 키만 뗄 수 있습니다. 변경은 적용되지 않았습니다.',
-  remote_changed: '등록된 원격 저장소 정보와 요청이 다르거나, 제공자의 저장소가 바뀌었거나, 이미 원격이 없습니다. 목록을 다시 읽어 확인하세요. 변경은 적용되지 않았습니다.',
-  confirm_mismatch: '입력한 저장소 이름이 등록된 저장소 이름과 글자 그대로(대소문자 포함) 같지 않습니다. 변경은 적용되지 않았습니다.',
-  delete_partial: '원격 저장소 삭제가 일부만 처리되었거나 결과를 알 수 없습니다. 저장소가 지워졌을 수도, 아닐 수도 있습니다. 자동으로 다시 시도하지 않았고 서버의 복제본도 지우지 않았습니다. GitHub·GitLab 화면에서 확인하세요: 저장소가 아직 있으면 "원격 저장소 지우기"를 새로 서명해 다시 하고(서버가 저장소 번호와 이름을 다시 확인합니다), 이미 없으면 "복제본과 등록 지우기"로 서버의 항목을 정리하세요.',
-  key_not_found: '제공자의 저장소에서 이 서버의 배포 키(GitHub은 제목 \'orchd <프로젝트>\'와 공개 키가 둘 다 같은 것, GitLab은 공개 키가 같은 것)를 찾지 못했습니다. 이미 제거되었을 수 있습니다. 변경은 적용되지 않았습니다.',
-  remove_refused: '제공자가 삭제 요청을 받아들이지 않았거나 대상이 하나로 정해지지 않아 아무것도 지우지 않았습니다. 토큰 권한과 제공자 화면을 확인하세요.',
-  link_partial: '이미 있던 저장소에 이 서버의 배포 키가 붙었을 수 있습니다. 저장소는 지우지 마세요. 제공자 사이트에서 이 서버의 배포 키(제목이 orchd로 시작)만 직접 제거한 뒤 다시 시도하세요.',
+  project_busy: '진행 중인 작업이 있어 지울 수 없습니다. 변경은 적용되지 않았습니다\n작업이 끝나거나 취소된 뒤 다시 시도하세요',
+  busy_check_failed: '진행 중인 작업을 확인하지 못해 지우지 않았습니다. 변경은 적용되지 않았습니다\n잠시 후 다시 시도하세요',
+  local_unsafe: '복제본 폴더가 지울 수 있는 모양이 아니라 아무것도 지우지 않았습니다\n서버 관리자가 확인해야 합니다',
+  key_unavailable_for_removal: '배포 키를 읽지 못해 이 도구로 뗄 수 없습니다. 변경은 적용되지 않았습니다\n원격 저장소의 Deploy keys에서 orchd로 시작하는 키를 직접 지우세요',
+  no_remote: '연결된 원격 저장소가 없어 뗄 배포 키가 없습니다. 변경은 적용되지 않았습니다',
+  delete_partial_local: '서버의 파일을 일부만 지웠습니다. 자동으로 다시 시도하지 않았습니다\n항목별 상태를 확인하세요',
+  delete_rate_limited: '서버의 삭제 횟수 한도(시간당·하루)에 걸렸습니다. 변경은 적용되지 않았습니다\n나중에 다시 시도하세요',
+  busy: '같은 프로젝트나 저장소에 다른 변경이 진행 중입니다. 변경은 적용되지 않았습니다\n잠시 후 다시 시도하세요',
+  orphan_unknown: '그런 고아 기록이 없습니다(이미 지워졌을 수 있음). 변경은 적용되지 않았습니다\n목록을 다시 읽어 확인하세요',
+  repo_being_removed: '서버 폴더를 지우는 중이라 지금은 작업을 내거나 복제할 수 없습니다\n잠시 후 다시 시도하세요',
+  legacy_ack_required: '처음부터 있던(legacy) 프로젝트는 두 번째 확인이 필요합니다. 변경은 적용되지 않았습니다\n처음부터 다시 진행하세요',
+  origin_unknown: '이 도구가 만든 저장소인지 알 수 없어 원격 저장소를 지울 수 없습니다. 변경은 적용되지 않았습니다\n필요하면 GitHub·GitLab에서 직접 지우세요',
+  not_created_by_tool: '연결만 한 저장소라 원격 저장소를 지울 수 없습니다. 변경은 적용되지 않았습니다\n배포 키만 뗄 수 있습니다',
+  remote_changed: '원격 저장소 정보가 등록과 다릅니다. 변경은 적용되지 않았습니다\n목록을 다시 읽어 확인하세요',
+  confirm_mismatch: '입력한 저장소 이름이 대소문자까지 같지 않습니다. 변경은 적용되지 않았습니다',
+  delete_partial: '원격 저장소가 지워졌는지 알 수 없습니다. 복제본은 지우지 않았습니다\nGitHub·GitLab에서 확인해 아직 있으면 "원격 저장소 지우기", 이미 없으면 "복제본과 등록 지우기"',
+  key_not_found: '원격 저장소에서 이 서버의 배포 키를 찾지 못했습니다(이미 지워졌을 수 있음). 변경은 적용되지 않았습니다',
+  remove_refused: '제공자가 삭제를 거부해 아무것도 지우지 않았습니다\n토큰 권한과 제공자 화면을 확인하세요',
+  link_partial: '이미 있던 저장소에 이 서버의 배포 키가 붙었을 수 있습니다. 저장소는 지우지 마세요\n배포 키(제목 orchd…)만 직접 지운 뒤 다시 시도하세요',
+};
+
+// ERROR_WHY: the causes and background of an ERROR_TEXT sentence, by code (render.js whyBox).
+export const ERROR_WHY = {
+  path_not_allowed: '프로젝트 폴더는 허용된 저장소 폴더 바로 아래에만 만들 수 있습니다.',
+  provider_in_use: 'API 주소와 ssh 주소는 이 제공자를 쓰는 프로젝트가 없을 때만 바꿀 수 있습니다.',
+  bad_url: '접속 대상이 서버의 허용 범위 밖이거나 주소가 맞지 않습니다.',
+  token_ref_unknown: '토큰이 없거나, 제공자와 종류가 맞지 않거나, 쓸 수 없는 상태입니다.',
+  provider_unreachable: '프로젝트를 만드는 중에 끊겼다면 제공자에 일부만 만들어졌을 수 있고, 목록의 알림에 남습니다.',
+  project_name_taken: '같은 이름이 이 서버에 이미 등록되어 있거나 제공자에 있습니다. 이 화면은 기존 저장소를 가져오지 않습니다.',
+  create_partial: '일부만 만들어진 것은 등록되지 않아 삭제 화면으로 지울 수 없습니다.',
+  outcome_unknown: '목록은 방금 다시 읽었습니다. 프로젝트라면 제공자 사이트(GitLab/GitHub)와 목록의 알림도 확인하세요.',
+  host_not_pinned: '서버의 known_hosts에 이 제공자의 호스트 키가 없습니다.',
+  not_supported_for_provider: '예: GitHub에서는 새 그룹을 만들 수 없고 기존 계정이나 조직을 고릅니다.',
+  static_remote_wins: '이 프로젝트는 서버 설정(--git-remote-for)에 원격이 이미 정해져 있어 여기서 연결해도 효과가 없습니다.',
+  key_expired: '제안할 때 만든 저장소 전용 배포 키는 15분 뒤 또는 서버가 다시 시작되면 사라집니다. 오래된 내용으로는 서명하지 않습니다.',
+  key_staging_failed: '같은 이름의 키 폴더가 이미 있거나 서버 설정 문제입니다.',
+  key_unavailable: '저장소 전용 배포 키 파일이 없거나, 권한이 맞지 않거나, 옮기지 못했습니다.',
+  project_busy: '대기·실행 중이거나 게시·승인 대기 중인 작업이 있습니다.',
+  local_unsafe: '심볼릭 링크이거나, .git 폴더가 없거나, 허용된 위치 밖에 있는 경우입니다.',
+  key_unavailable_for_removal: '이 프로젝트의 배포 키 공개 키를 서버에서 읽을 수 없습니다.',
+  remote_changed: '등록된 원격 저장소 정보와 요청이 다르거나, 제공자의 저장소가 바뀌었거나, 이미 원격이 없습니다.',
+  delete_partial: '일부만 처리되었거나 결과를 알 수 없습니다. 자동으로 다시 시도하지 않았습니다. 다시 지울 때는 새 서명이 필요하고 서버가 저장소 번호와 이름을 다시 확인합니다.',
+  key_not_found: "찾는 키: GitHub은 제목 'orchd <프로젝트>'와 공개 키가 둘 다 같은 것, GitLab은 공개 키가 같은 것.",
+  remove_refused: '제공자가 요청을 받아들이지 않았거나, 지울 대상이 하나로 정해지지 않았습니다.',
+  link_partial: '연결이 중간에 멈췄습니다. 제공자 사이트의 저장소 설정(Deploy keys)에서 제목이 orchd로 시작하는 키만 지우면 됩니다.',
 };
 
 // GITHUB_TEXT: the sentences that name the provider, in GitHub's words. Used where the screen
@@ -504,13 +530,20 @@ export const ERROR_TEXT = {
 // what GitLab screens show).
 export const GITHUB_TEXT = {
   provider_in_use: ERROR_TEXT.provider_in_use,
-  bad_url: '서버가 이 GitHub API 주소를 허용하지 않았습니다(접속 대상이 허용 범위 밖이거나 주소가 맞지 않습니다). 변경은 적용되지 않았습니다.',
-  provider_unreachable: 'GitHub에 연결하지 못했거나 응답이 없었습니다. 잠시 후 다시 시도하세요. 서버의 방화벽이 GitHub을 허용하는지도 확인하세요. 저장소를 만드는 중이었다면 목록의 알림도 확인하세요.',
-  group_unknown: 'GitHub에 그런 소유자(계정 또는 조직)가 없습니다. 소유자 목록을 다시 읽어 고르세요. 변경은 적용되지 않았습니다.',
-  project_name_taken: '같은 이름의 저장소가 이미 등록되어 있거나 GitHub에 있습니다. 기존 저장소는 이 화면에서 가져오지 않습니다("기존 저장소 연결"을 쓰세요). 변경은 적용되지 않았습니다.',
-  create_partial: 'GitHub에 일부만 만들어졌습니다. 일부만 만들어진 저장소는 등록되지 않아 삭제 화면으로 지울 수 없고 이 도구는 삭제하지 않습니다. GitHub에서 직접 정리한 뒤 다시 만드세요.',
-  host_not_pinned: 'github.com 서버의 호스트 키가 서버에 고정되어 있지 않아(known_hosts) 복제하지 않았습니다. 관리자가 GitHub의 공식 지문과 비교해 넣어야 합니다.',
-  clone_failed: '복제에 실패했습니다. 만들다 만 폴더는 지웠습니다. 저장소 전용 배포 키와 GitHub 연결(방화벽 포함)을 확인한 뒤 다시 복제하세요.',
+  bad_url: '서버가 이 GitHub API 주소를 허용하지 않았습니다. 변경은 적용되지 않았습니다',
+  provider_unreachable: 'GitHub에 연결하지 못했습니다\n잠시 후 다시 시도하세요. 서버 방화벽이 GitHub을 허용하는지도 확인하세요',
+  group_unknown: 'GitHub에 그런 소유자(계정 또는 조직)가 없습니다. 변경은 적용되지 않았습니다\n소유자 목록을 다시 읽어 고르세요',
+  project_name_taken: '같은 이름의 저장소가 이미 있습니다(GitHub 또는 이 서버). 변경은 적용되지 않았습니다\n기존 저장소는 "기존 저장소 연결"로 가져오세요',
+  create_partial: 'GitHub에 일부만 만들어졌습니다. 이 도구는 지우지 않습니다\nGitHub에서 직접 정리한 뒤 다시 만드세요',
+  host_not_pinned: 'github.com의 호스트 키가 서버에 고정되어 있지 않아 복제하지 않았습니다\n관리자가 GitHub의 공식 지문과 비교해 넣어야 합니다',
+  clone_failed: '복제에 실패했습니다. 만들다 만 폴더는 지웠습니다\n저장소 전용 배포 키와 GitHub 연결(방화벽 포함)을 확인한 뒤 다시 복제하세요',
+};
+export const GITHUB_WHY = {
+  bad_url: '접속 대상이 서버의 허용 범위 밖이거나 주소가 맞지 않습니다.',
+  provider_unreachable: '저장소를 만드는 중에 끊겼다면 GitHub에 일부만 만들어졌을 수 있고, 목록의 알림에 남습니다.',
+  project_name_taken: '이 화면은 기존 저장소를 가져오지 않습니다.',
+  create_partial: '일부만 만들어진 저장소는 등록되지 않아 삭제 화면으로 지울 수 없습니다.',
+  host_not_pinned: '서버의 known_hosts에 github.com의 호스트 키가 없습니다.',
 };
 
 const STATUS_TEXT = {
@@ -522,6 +555,14 @@ const STATUS_TEXT = {
 // failureText: the fixed sentence for an ApiError (kind: the provider kind of the screen, when it
 // is known, picks GitHub's words). Unknown codes fall back to the HTTP status, never to the
 // server's message.
+// errorWhy: the background of failureText's sentence for the same error (null when there is none);
+// shown behind a closed '자세히' disclosure, never as the only statement of what happened.
+export function errorWhy(err, kind) {
+  const code = err && typeof err.code === 'string' ? err.code : '';
+  if (kind === 'github' && has(GITHUB_WHY, code)) return GITHUB_WHY[code];
+  return has(ERROR_WHY, code) ? ERROR_WHY[code] : null;
+}
+
 export function failureText(err, kind) {
   const code = err && typeof err.code === 'string' ? err.code : '';
   if (kind === 'github' && has(GITHUB_TEXT, code)) return GITHUB_TEXT[code];
@@ -550,16 +591,16 @@ export const CLONE_TEXT = {
   clone_timeout: ERROR_TEXT.clone_timeout,
   clone_unavailable: ERROR_TEXT.clone_unavailable,
   not_clonable: ERROR_TEXT.not_clonable,
-  path_not_allowed: '이 프로젝트 폴더는 허용된 저장소 폴더 바로 아래에 있지 않아 복제하지 않았습니다. 관리자가 확인해야 합니다.',
+  path_not_allowed: '프로젝트 폴더가 허용된 저장소 폴더 바로 아래가 아니라 복제하지 않았습니다\n관리자가 확인해야 합니다',
   clone_in_progress: ERROR_TEXT.clone_in_progress,
   registry_unavailable: ERROR_TEXT.registry_unavailable,
   broker_unavailable: ERROR_TEXT.broker_unavailable,
   git_missing: ERROR_TEXT.git_missing,
   ssh_missing: ERROR_TEXT.ssh_missing,
   already_cloned: ERROR_TEXT.already_cloned,
-  check: '프로젝트는 만들어졌지만 이 서버에 같은 이름의 폴더가 이미 있어 복제하지 않았습니다. 그 폴더가 이 프로젝트의 것인지 확인이 필요합니다(관리자 확인).',
-  unknown: '복제 결과를 알 수 없습니다. 자동으로 다시 시도하지 않았습니다. 목록을 다시 읽어 복제 여부를 확인하세요.',
-  other: '복제하지 못했습니다. 잠시 후 다시 복제하거나 관리자에게 알려 주세요.',
+  check: '프로젝트는 만들었지만 같은 이름의 폴더가 있어 복제하지 않았습니다\n관리자가 그 폴더가 이 프로젝트의 것인지 확인해야 합니다',
+  unknown: '복제 결과를 알 수 없습니다. 자동으로 다시 시도하지 않았습니다\n목록을 다시 읽어 확인하세요',
+  other: '복제하지 못했습니다\n잠시 후 다시 복제하거나 관리자에게 알려 주세요',
 };
 
 export function cloneText(code, kind) {
@@ -568,12 +609,12 @@ export function cloneText(code, kind) {
 }
 
 const TEXT = {
-  mismatch: '서버가 보낸 변경 내용이 화면의 내용과 맞지 않아 서명할 수 없습니다. 아무것도 서명하거나 보내지 않았습니다. 처음부터 다시 하세요. 계속 같으면 관리자에게 알려 주세요.',
+  mismatch: '서버가 보낸 변경 내용이 화면의 내용과 맞지 않아 서명할 수 없습니다. 아무것도 서명하거나 보내지 않았습니다\n처음부터 다시 하세요. 계속되면 관리자에게 알려 주세요',
   noPasskeySession: '패스키로 로그인한 세션에서만 웹 서명을 할 수 있습니다.',
   noSigner: '로그인한 서명자의 활성 패스키를 찾지 못했습니다.',
   signersFailed: '패스키 목록을 불러오지 못했습니다. 잠시 후 다시 시도하세요.',
   connect: '서버에 연결하지 못했습니다. 아무것도 서명하거나 보내지 않았습니다.',
-  proposeFailed: '변경 내용을 만들지 못했습니다. 아무것도 서명하거나 보내지 않았습니다. 잠시 후 다시 시도하세요.',
+  proposeFailed: '변경 내용을 만들지 못했습니다. 아무것도 서명하거나 보내지 않았습니다\n잠시 후 다시 시도하세요',
   aiOn: 'AI 전송 허용: 예. 이 프로젝트의 파일 내용이 외부 AI 서비스(OpenAI)로 전송될 수 있습니다.',
   waiting: '패스키 확인을 기다리는 중…',
   sending: '서버로 변경을 보내는 중…',
@@ -668,15 +709,15 @@ export function orphanNotice(origin, kind) {
   const host = hostName(kind);
   if (origin !== 'linked' && origin !== 'created') return ORPHAN_UNKNOWN_NOTICE;
   if (origin === 'linked') {
-    return '원래 있던 저장소입니다. 지우지 마세요. 배포 키만 직접 제거하세요: ' + host + ' 저장소 설정의 배포 키(Deploy keys)에서 제목이 orchd로 시작하는 이 서버의 키를 지우면 됩니다. 이 도구는 이 저장소를 지우지 않습니다.';
+    return '원래 있던 저장소입니다. 지우지 마세요. 배포 키만 직접 떼세요: ' + host + ' 저장소의 Deploy keys에서 제목이 orchd로 시작하는 키. 이 도구는 이 저장소를 지우지 않습니다';
   }
-  return '이 도구가 만든 것: ' + host + '에서 직접 지우세요. 이 기록의 저장소는 등록되지 않아 이 도구가 삭제하지 않습니다(삭제 화면은 등록이 끝난 프로젝트만 지웁니다). 같은 이름으로 다시 만들려면 먼저 ' + host + '에서 그 ' + (kind === 'github' ? '저장소' : '프로젝트') + '를 정리해야 합니다.';
+  return '이 도구가 만든 것: ' + host + '에서 직접 지우세요(등록되지 않아 이 도구는 지우지 않습니다)\n같은 이름으로 다시 만들려면 먼저 그 ' + (kind === 'github' ? '저장소' : '프로젝트') + '를 정리하세요';
 }
 export const ORPHAN_NOTICE = orphanNotice('created', 'gitlab');
 
 // orphanBlock shows one half-made project: the path and id as plain text.
 export const NOT_LISTED_NOTICE = '이 목록에 남지 않았습니다. 아래 경로를 직접 기록해 두세요.';
-export const DETAIL_INVALID_NOTICE = '서버가 알려 준 위치 정보를 확인할 수 없어(형식이 맞지 않음) 이 화면이 보낸 값으로 보여 드립니다. 실제 위치는 제공자 사이트에서 확인하세요.';
+export const DETAIL_INVALID_NOTICE = '서버가 알려 준 위치를 확인할 수 없어 이 화면이 보낸 값을 보여 줍니다\n실제 위치는 제공자 사이트에서 확인하세요';
 
 export function orphanBlock(info, kind) {
   const notListed = info.valid && (info.recorded === false || info.dropped === true);
@@ -911,7 +952,8 @@ export function makeFlow(ctx, cfg) {
       const code = err && typeof err.code === 'string' ? err.code : '';
       const kind = cfg.kindOf ? cfg.kindOf(sent) : undefined;
       const custom = cfg.failText ? cfg.failText(err, sent) : null;
-      f.note = { error: true, text: custom || (err && err.status === 0 ? TEXT.connect : has(ERROR_TEXT, code) ? failureText(err, kind) : TEXT.proposeFailed) };
+      const why = custom ? (cfg.failWhy ? cfg.failWhy(err, sent) : null) : err && err.status !== 0 && has(ERROR_TEXT, code) ? errorWhy(err, kind) : null;
+      f.note = { error: true, text: custom || (err && err.status === 0 ? TEXT.connect : has(ERROR_TEXT, code) ? failureText(err, kind) : TEXT.proposeFailed), why };
       changed();
       return;
     }
@@ -998,7 +1040,7 @@ export function makeFlow(ctx, cfg) {
 export const li = (k, v, attrs) => el('li', attrs || {}, [el('b', {}, k), ': ', el('span', { class: 'mono' }, v)]);
 
 export function noteNode(note) {
-  return note ? el('p', { class: note.error ? ['note', 'err'] : ['note', 'ok'], role: note.error ? 'alert' : 'status' }, note.text) : null;
+  return note ? [el('p', { class: note.error ? ['note', 'err'] : ['note', 'ok'], role: note.error ? 'alert' : 'status' }, note.text), whyBox(note.why, null, note.text)] : null;
 }
 
 // confirmPanel draws the confirmation screen of a flow in the `confirm` phase.
@@ -1032,7 +1074,7 @@ export function confirmPanel(flow, opts) {
       ? el('section', { class: 'sec', 'aria-labelledby': 'h-msg' }, [
         el('h2', { id: 'h-msg' }, '서명할 메시지 (서버가 만든 원문)'),
         el('pre', { class: 'msg', role: 'region', tabindex: '0', 'aria-label': '서명할 메시지' }, msgText),
-        el('p', { class: 'note' }, '이 화면은 위 내용으로 변경의 해시를 직접 다시 계산해 서버가 보낸 값과 같을 때만 서명 단추를 보여 줍니다. 5분 안에 서명해야 합니다.'),
+        el('p', { class: 'note' }, '5분 안에 서명하세요. 서명 단추는 이 화면이 다시 계산한 해시가 서버 값과 같을 때만 나옵니다'),
       ])
       : null,
     controls,
@@ -1043,8 +1085,7 @@ export function confirmPanel(flow, opts) {
 
 export { TEXT as FLOW_TEXT };
 
-export const EDIT_WARNING = '제공자를 바꾸면 이 제공자를 쓰는 프로젝트의 만들기·복제·게시가 모두 바뀐 설정으로 이어집니다. 토큰을 바꾸면 새 토큰의 권한으로 제공자(GitLab/GitHub)에 접근합니다. ' +
-  '이 제공자를 쓰는 프로젝트가 있으면 API 주소와 ssh 주소는 바꿀 수 없습니다(서버가 거부합니다). 서명하면 바로 적용됩니다.';
+export const EDIT_WARNING = '서명하면 이 제공자를 쓰는 모든 프로젝트의 만들기·복제·게시에 바로 적용됩니다\n토큰을 바꾸면 새 토큰의 권한이 적용됩니다. 사용 중인 제공자는 주소를 바꿀 수 없습니다';
 
 // --- the providers screen ----------------------------------------------------
 
@@ -1202,18 +1243,18 @@ export function providersView(ctx) {
     const kind = f.kind.value;
     if (!PROVIDER_KINDS.includes(kind)) return formProblem('제공자 종류를 목록에서 고르세요.');
     const gh = kind === 'github';
-    if (!PROVIDER_ID_RE.test(id)) return formProblem('제공자 id는 소문자로 시작하고 소문자·숫자·하이픈만 써서 40자 이내로 적으세요.');
+    if (!PROVIDER_ID_RE.test(id)) return formProblem('제공자 id는 소문자로 시작하고 소문자·숫자·하이픈만, 40자 이내로 적으세요');
     if (!st.edit && st.list && st.list.some((p) => p.id === id)) return formProblem('같은 id의 제공자가 이미 있습니다. 목록의 "수정"을 쓰세요.');
     if (gh) {
       const why = githubBaseUrlProblem(base);
-      if (why === 'web_host') return formProblem('github.com은 웹 주소입니다. GitHub API 주소는 https://api.github.com 입니다(GitHub Enterprise Server는 그 서버의 주소).');
-      if (why === 'http') return formProblem('GitHub API 주소는 https:// 로 시작해야 합니다(http는 사설 주소의 GitHub Enterprise Server에만 쓸 수 있습니다).');
-      if (why !== null) return formProblem('GitHub API 주소는 https://호스트[:포트] 형태여야 합니다(경로·계정·쿼리 없음). 예: https://api.github.com');
+      if (why === 'web_host') return formProblem('github.com은 웹 주소입니다. API 주소는 https://api.github.com 입니다');
+      if (why === 'http') return formProblem('GitHub API 주소는 https:// 로 시작해야 합니다(http는 사설 Enterprise Server만)');
+      if (why !== null) return formProblem('GitHub API 주소는 https://호스트[:포트] 형태여야 합니다. 예: https://api.github.com');
     } else if (!validBaseUrl(base)) {
-      return formProblem('GitLab 주소는 http:// 또는 https://로 시작하는 주소여야 합니다(호스트와 선택적 포트만, 경로·계정·쿼리 없음). 예: http://gitlab.example:18082');
+      return formProblem('GitLab 주소는 http(s)://호스트[:포트] 형태여야 합니다. 예: http://gitlab.example:18082');
     }
     if (!validSshUrl(ssh)) return formProblem('ssh 주소는 ssh://git@호스트 또는 ssh://git@호스트:포트 형태여야 합니다(경로 없음).');
-    if (st.tokens === null) return formProblem('토큰 목록을 읽지 못해 토큰을 고를 수 없습니다. 목록으로 돌아가 "목록 새로고침"으로 다시 읽은 뒤 시도하세요.');
+    if (st.tokens === null) return formProblem('토큰 목록을 읽지 못했습니다\n목록으로 돌아가 "목록 새로고침" 뒤 다시 시도하세요');
     if (!usableTokensOfKind(st.tokens, kind).some((t) => t.ref === tokenRef)) {
       return formProblem('토큰을 목록에서 고르세요. 쓸 수 있는 ' + kind + ' 종류 토큰만 나옵니다. 없으면 토큰 화면에서 먼저 등록하세요.');
     }
@@ -1311,7 +1352,7 @@ export function providersView(ctx) {
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-providers' }, '제공자'),
       el('p', { class: 'lead' }, st.list.length === 0 ? '등록된 제공자가 없습니다.'
-        : '등록된 제공자(GitLab·GitHub) ' + st.list.length + '개. 제공자를 추가하거나 바꾸려면 패스키 서명이 필요합니다. 이 화면에는 토큰 값을 넣는 곳이 없습니다(토큰은 이름으로 고릅니다).'),
+        : st.list.length + '개 · 변경은 패스키 서명이 필요합니다. 토큰은 이름으로 고릅니다'),
       el('div', { class: 'row' }, [
         el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'add', disabled: flow.busy, on: { click: () => openForm(null) } }, '제공자 추가'),
         ' ',
@@ -1325,7 +1366,7 @@ export function providersView(ctx) {
           el('tbody', {}, rows),
         ])])])
         : null,
-      el('p', { class: 'note' }, '도달 여부(연결이 되는지)는 이 화면에서 확인하지 않습니다. 토큰은 토큰 화면에서 등록합니다.'),
+      el('p', { class: 'note' }, '연결이 되는지는 여기서 확인하지 않습니다. 토큰은 토큰 화면에서 등록합니다'),
       el('p', {}, [el('a', { href: '#/tokens' }, '토큰 화면')]),
     ]);
   }
@@ -1336,16 +1377,16 @@ export function providersView(ctx) {
     const field = (labelText, id, control, hint) => el('div', { class: 'field' }, [el('label', { for: id }, labelText), control, hint ? el('span', { class: 'hint' }, hint) : null]);
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-providers' }, st.edit ? '제공자 수정' : '제공자 추가'),
-      el('p', { class: 'lead' }, 'GitLab 서버 또는 GitHub을 제공자로 등록합니다. 다음 화면에서 바뀔 내용을 모두 확인한 뒤 패스키로 서명합니다.'),
+      el('p', { class: 'lead' }, 'GitLab 서버나 GitHub을 제공자로 등록합니다'),
       st.edit ? el('div', { class: 'trunc', role: 'note', 'data-warn': 'edit' }, EDIT_WARNING) : null,
       el('div', { class: 'form' }, [
-        field('제공자 종류', 'pv-kind', f.kind, st.edit ? '이미 있는 제공자의 종류는 바꿀 수 없습니다(지우고 다시 추가하세요).' : 'GitHub을 고르면 주소 기본값이 채워집니다. 직접 고칠 수 있습니다.'),
-        field('제공자 id', 'pv-id', f.id, st.edit ? '이미 있는 제공자의 id는 바꿀 수 없습니다.' : '소문자·숫자·하이픈, 40자 이내'),
-        field(gh ? 'GitHub API 주소' : 'GitLab 주소', 'pv-base', f.base, gh ? 'https://api.github.com — GitHub Enterprise Server는 그 서버의 https 주소. github.com(웹 주소)은 쓸 수 없습니다.'
-          : 'http(s)://호스트[:포트] — 경로·계정·쿼리 없음. 서버가 루프백·링크 로컬 주소를 거부합니다.'),
-        field('ssh 주소', 'pv-ssh', f.ssh, gh ? 'ssh://git@github.com — 복제와 게시에 쓰입니다(github.com의 호스트 키는 서버 관리자가 미리 등록해야 합니다).' : 'ssh://git@호스트[:포트] — 복제와 게시에 쓰입니다.'),
-        field('사용할 토큰(이름)', 'pv-token', f.token, st.tokens === null ? '토큰 목록을 읽지 못했습니다. 목록으로 돌아가 "목록 새로고침"으로 다시 읽으세요.' : f.noTokens ? '쓸 수 있는 ' + f.kind.value + ' 종류 토큰이 없습니다. 토큰 화면에서 먼저 등록하세요.'
-          : gh ? 'GitHub에 저장소를 만들고 배포 키를 등록할 권한이 있는 토큰. 이름만 고릅니다.' : 'GitLab에 그룹·프로젝트를 만들 권한이 있는 관리자 토큰. 이름만 고릅니다.'),
+        field('제공자 종류', 'pv-kind', f.kind, st.edit ? '종류는 바꿀 수 없습니다(지우고 다시 추가)' : 'GitHub을 고르면 주소 기본값이 채워집니다'),
+        field('제공자 id', 'pv-id', f.id, st.edit ? 'id는 바꿀 수 없습니다' : '소문자·숫자·하이픈, 40자 이내'),
+        field(gh ? 'GitHub API 주소' : 'GitLab 주소', 'pv-base', f.base, gh ? 'https://api.github.com (Enterprise Server는 그 서버의 https 주소)'
+          : 'http(s)://호스트[:포트], 경로 없음. 루프백·링크 로컬 주소는 거부됩니다'),
+        field('ssh 주소', 'pv-ssh', f.ssh, gh ? 'ssh://git@github.com — 복제와 게시용(호스트 키는 관리자가 미리 등록)' : 'ssh://git@호스트[:포트] — 복제와 게시용'),
+        field('사용할 토큰(이름)', 'pv-token', f.token, st.tokens === null ? '토큰 목록을 읽지 못했습니다. 목록에서 "목록 새로고침"을 누르세요' : f.noTokens ? '쓸 수 있는 ' + f.kind.value + ' 토큰이 없습니다. 토큰 화면에서 먼저 등록하세요'
+          : gh ? '저장소를 만들고 배포 키를 등록할 권한이 있는 토큰' : '그룹·프로젝트를 만들 권한이 있는 관리자 토큰'),
         f.problem,
         noteNode(st.note),
         el('div', { class: 'row' }, [

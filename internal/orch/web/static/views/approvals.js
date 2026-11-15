@@ -25,8 +25,8 @@ const MAX_DETAILS = 10; // details fetched for the list (each runs git on the se
 const SNIPPET_LINES = 12;
 const MAX_FILES = 50;
 export const MAX_BLOCK_LINES = 5000;
-export const NOT_RECOMPUTED = '이 화면은 해시를 다시 계산하지 않았습니다 (확인되지 않음). 서버가 보여 준 내용을 믿고 서명합니다. ' +
-  '전체 diff는 터미널의 orch approve 로 직접 확인할 수 있습니다.';
+export const NOT_RECOMPUTED = '이 화면은 해시를 다시 계산하지 않았습니다(확인되지 않음). 서버가 보여 준 내용을 믿고 서명합니다\n' +
+  '전체 diff는 터미널의 orch approve 로 확인할 수 있습니다';
 export const CUT_REFUSAL = WA_TEXT.truncated;
 const MAX_MEANING = 4000;
 
@@ -176,7 +176,7 @@ export function renderApprovals(items, details) {
   details = details || new Map();
   return el('div', { class: ['panel', 'canvas'] }, [
     el('h1', { id: 'h-approvals' }, '승인'),
-    el('p', { class: 'lead' }, '사람이 확인해야 하는 항목입니다. 항목을 열어 내용을 읽고 패스키로 서명합니다.'),
+    el('p', { class: 'lead' }, '항목을 열어 읽고 패스키로 서명합니다'),
     items.length === 0
       ? el('p', { class: 'note', role: 'status' }, '대기 중인 승인이 없습니다.')
       : el('div', { class: 'cards' }, items.map((a) => card(a, details.get(keyOf(a))))),
@@ -233,8 +233,8 @@ async function resolveSigner(ctx) {
 }
 
 const PROBLEM_TEXT = {
-  not_signed_mode: '이 서버는 서명 필수 모드가 아닙니다. 웹에서는 서명하지 않습니다. 승인은 터미널의 orch approve 로 하세요.',
-  no_message: '지금은 서명할 수 있는 상태가 아닙니다. 항목이 이미 처리되었거나, 작업 내용이 바뀌었거나, 승인할 수 없는 종류입니다.',
+  not_signed_mode: '이 서버는 서명 필수 모드가 아닙니다. 웹에서는 서명하지 않습니다\n터미널의 orch approve 로 승인하세요',
+  no_message: '지금은 서명할 수 있는 상태가 아닙니다\n이미 처리되었거나, 내용이 바뀌었거나, 승인할 수 없는 종류입니다',
 };
 
 export function renderApproval(st, h) {
@@ -281,7 +281,7 @@ export function renderApproval(st, h) {
         copyButton(digest),
       ])
       : null,
-    el('p', { class: 'note' }, '이 메시지의 시각(issued)은 서버가 정한 값이며, 이 값 그대로 서명합니다. 5분 안에 서명하지 않으면 다시 불러와야 합니다.'),
+    el('p', { class: 'note' }, '시각(issued)은 서버 값 그대로 서명합니다. 5분이 지나면 다시 불러와야 합니다'),
   ]);
 
   const truncBox = a.cut
@@ -315,7 +315,7 @@ export function renderApproval(st, h) {
   return el('div', { class: 'ws' }, [
     el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-approval' }, '승인 #' + id + ' 서명'),
-      el('p', { class: 'lead' }, '아래 내용을 끝까지 읽고 패스키로 서명합니다. 서명은 이 메시지 하나에만 적용됩니다.'),
+      el('p', { class: 'lead' }, '끝까지 읽고 서명하세요. 서명은 이 메시지 하나에만 적용됩니다'),
       el('div', { class: ['ask', 'appr-main'] }, [
         el('p', { class: 'k' }, '무엇을 허용하나요?'),
         el('p', { class: 'meaning' }, longText(d.meaning)),

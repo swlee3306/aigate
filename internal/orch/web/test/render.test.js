@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { installDocument, byClass, findAll, allElements } from './dom-stub.js';
 
 const doc = installDocument();
-const { el, ID_RE, SAFE_TOKEN_RE, renderStageMenu, renderOverview, poll, formatSeconds, formatLive } = await import('../static/render.js');
+const { el, ID_RE, SAFE_TOKEN_RE, renderStageMenu, renderOverview, poll, formatSeconds, formatLive, whyBox } = await import('../static/render.js');
 
 const HOSTILE = [
   '<img src=x onerror=alert(1)>',
@@ -277,4 +277,31 @@ test('poll: stop during an in-flight fetch means no notify and no further timers
   assert.equal(seen.length, n, 'late result did not notify');
   mock.timers.tick(120000);
   assert.equal(e.calls, 1, 'no further fetch');
+});
+
+test('whyBox: a closed native disclosure with a quiet summary, the text as a text node, nothing when empty', () => {
+  assert.equal(whyBox(''), null);
+  assert.equal(whyBox(null), null);
+  assert.equal(whyBox(undefined), null);
+  const d = whyBox('<b>원인</b> 목록', { 'data-why': 'x' });
+  assert.equal(d.tagName, 'DETAILS');
+  assert.equal(d.hasAttribute('open'), false, 'closed by default');
+  assert.equal(d.getAttribute('data-why'), 'x');
+  assert.equal(d.childNodes[0].tagName, 'SUMMARY');
+  assert.equal(d.childNodes[0].textContent, '자세히');
+  assert.equal(d.childNodes[1].tagName, 'P');
+  assert.equal(d.childNodes[1].textContent, '<b>원인</b> 목록');
+  assert.equal(d.childNodes[1].childNodes[0].nodeType, 3, 'text, never markup');
+});
+
+test('formatLive: short enough for one top-bar row at 320 px', () => {
+  const at = new Date(2026, 10, 14, 12, 31, 8);
+  for (const [state, f] of [['running', 0], ['running', 2], ['paused', 0], ['hidden', 0], ['stopped', 0], ['running', 0, null]]) {
+    const t = formatLive(state, at, f);
+    assert.ok(t.length <= 16, state + ': ' + t);
+  }
+  assert.equal(formatLive('running', at, 0), '실시간 · 12:31:08');
+  assert.equal(formatLive('running', null, 0), '갱신 대기');
+  assert.match(formatLive('running', at, 1), /실패/);
+  assert.match(formatLive('paused', at, 0), /멈춤/);
 });

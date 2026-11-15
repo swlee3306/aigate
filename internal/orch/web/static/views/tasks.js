@@ -56,24 +56,25 @@ export function renderTasks(tasks, opts) {
         on: { click: () => opts.onPick && opts.onPick(id) },
       }, label)
       : el('span', { class: 'mono' }, label);
+    // data-label names the column: on a phone each row becomes a card (style.css .ttable)
     return el('tr', { 'data-task': id || '' }, [
-      el('td', {}, idCell),
-      el('td', {}, stateChip(t.state)),
-      el('td', { class: 'mono' }, inline(t.repo, 60)),
-      el('td', { class: ['ell', 'hide-m'] }, inline(t.prompt, 80)),
-      el('td', { class: 'mono hide-m' }, formatTime(t.updated_at)),
-      el('td', { class: 'mono hide-m' }, Number.isFinite(t.attempts) ? String(t.attempts) : '-'),
+      el('td', { 'data-label': '번호' }, idCell),
+      el('td', { 'data-label': '상태' }, stateChip(t.state)),
+      el('td', { class: 'mono', 'data-label': '저장소' }, inline(t.repo, 60)),
+      el('td', { class: 'ell', 'data-label': '요청' }, inline(t.prompt, 80)),
+      el('td', { class: 'mono hide-m', 'data-label': '갱신' }, formatTime(t.updated_at)),
+      el('td', { class: 'mono hide-m', 'data-label': '시도' }, Number.isFinite(t.attempts) ? String(t.attempts) : '-'),
     ]);
   });
 
   const empty = all.length === 0 ? '작업이 없습니다'
     : rows.length === 0 ? '이 상태의 작업이 없습니다' : null;
   const table = el('div', { class: 'tscroll' }, [
-    el('table', {}, [
+    el('table', { class: 'ttable' }, [
       el('caption', { class: 'sr' }, '작업 목록'),
       el('thead', {}, [el('tr', {}, [
         el('th', { scope: 'col' }, '번호'), el('th', { scope: 'col' }, '상태'), el('th', { scope: 'col' }, '저장소'),
-        el('th', { scope: 'col', class: 'hide-m' }, '요청'), el('th', { scope: 'col', class: 'hide-m' }, '갱신'),
+        el('th', { scope: 'col' }, '요청'), el('th', { scope: 'col', class: 'hide-m' }, '갱신'),
         el('th', { scope: 'col', class: 'hide-m' }, '시도'),
       ])]),
       el('tbody', {}, body),
@@ -82,7 +83,7 @@ export function renderTasks(tasks, opts) {
 
   return el('div', { class: ['panel', 'canvas'] }, [
     el('h1', { id: 'h-tasks' }, '작업'),
-    el('p', { class: 'lead' }, all.length === 0 ? '제출된 작업이 아직 없습니다.' : '최근 작업 ' + all.length + '건 (최대 200건). 번호를 누르면 상세로 이동합니다.'),
+    el('p', { class: 'lead' }, all.length === 0 ? '제출된 작업이 아직 없습니다.' : '최근 ' + all.length + '건(최대 200건)'),
     el('div', { class: 'card' }, [
       el('div', { class: 'card-h' }, [el('h2', {}, '작업 목록')]),
       filters,

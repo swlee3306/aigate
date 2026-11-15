@@ -705,7 +705,7 @@ test('TestCreatePartialShowsOrphanWithManualCleanupNotice', async () => {
   assert.equal(text(pr).trim(), 'team/app-one');
   assert.equal(pr.tagName, 'SPAN');
   assert.equal(text(byData(ctx.root, 'orphan', 'project_id')[0]).trim(), '99');
-  assert.ok(text(ctx.root).includes('이 도구는 삭제하지 않습니다'));
+  assert.ok(text(ctx.root).includes('이 도구는 지우지 않습니다'));
   assert.ok(text(ctx.root).includes('GitLab에서 직접'));
   assert.ok(!text(ctx.root).includes('SERVER-WORDS'));
   // the id is unknown
@@ -724,7 +724,7 @@ test('TestCreatePartialShowsOrphanWithManualCleanupNotice', async () => {
   click(byLabel(c2.root, '목록으로')[0]);
   await until(() => byData(c2.root, 'orphans').length === 1, 'orphan badge');
   const badge = text(byData(c2.root, 'orphans')[0]);
-  assert.ok(badge.includes('team/lost-app') && badge.includes('team/lost-two') && badge.includes('삭제하지 않습니다'));
+  assert.ok(badge.includes('team/lost-app') && badge.includes('team/lost-two') && badge.includes('이 도구는 지우지 않습니다'));
 });
 
 test('TestCloneRetryButtonNoSignature', async () => {
@@ -1058,7 +1058,7 @@ test('TestListsShowClonedAndOrphanBadge', async () => {
   const t = text(badge);
   assert.ok(t.includes('team/lost-app') && t.includes('team/lost-two'));
   assert.ok(!t.includes('SERVER-WORDS') && !t.includes('team/ok-one'), 'malformed orphan rows are dropped');
-  assert.ok(t.includes('삭제하지 않습니다'));
+  assert.ok(t.includes('이 도구는 지우지 않습니다'));
   for (const e of findAll(ctx.root, () => true)) for (const [, v] of e.attrs) assert.ok(!/SERVER-WORDS|onerror/.test(v));
   // the old screens keep working with a registry that has no cloned/orphans/providers
   const old = await mountProjects({ '/api/v1/projects/registry': { projects: [{ id: 'docs', path: '/a', kind: 'docs', ai_context: false, gitlab: null, auto_merge: { enabled: false } }], auto_merge_global: {} } });
@@ -1272,7 +1272,7 @@ test('TestOrphanNoticesDistinguishUnrecordedAndInvalidDetail', async () => {
   assert.ok((await run({ ...d, orphan_recorded: false })).includes(NOT_LISTED));
   assert.ok((await run({ ...d, orphan_dropped: true })).includes(NOT_LISTED));
   const invalid = await run({ ...d, project: 'Bad Path' });
-  assert.ok(invalid.includes('위치 정보를 확인할 수 없'), 'invalid detail says so');
+  assert.ok(invalid.includes('위치를 확인할 수 없') && invalid.includes('이 화면이 보낸 값'), 'invalid detail says so');
   assert.ok(!invalid.includes('GitLab이 프로젝트 ID를 확인해 주지 않았습니다'));
   const unconfirmed = await run({ ...d, project_id: null, step: 'project' });
   assert.ok(unconfirmed.includes('GitLab이 프로젝트 ID를 확인해 주지 않았습니다'), 'GitLab did not confirm an id');
@@ -1357,4 +1357,9 @@ test('TestRetryCloneAlreadyClonedNeedsChecking', async () => {
   const note = byData(c.root, 'clone', 'check')[0];
   assert.ok(!(note.className || '').toString().split(' ').includes('ok'), 'no success styling');
   assert.ok(byData(c.root, 'step', 'clone').every((e) => !/done|ok/.test(e.getAttribute('data-state') || '')), 'the clone step is not ticked');
+});
+
+test('TestEditWarningSaysNewTokenPermissionsApplyP2', () => {
+  // fix round 1: replacing the token is a permission change, said in the visible warning
+  assert.ok(P.EDIT_WARNING.includes('새 토큰의 권한이 적용됩니다') && P.EDIT_WARNING.includes('바로 적용'), P.EDIT_WARNING);
 });

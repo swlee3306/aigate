@@ -8,15 +8,15 @@ const doc = () => globalThis.document;
 // --- el ---------------------------------------------------------------
 
 const TAGS = new Set([
-  'a', 'article', 'aside', 'b', 'br', 'button', 'caption', 'code', 'dd', 'div', 'dl', 'dt', 'em',
+  'a', 'article', 'aside', 'b', 'br', 'button', 'caption', 'code', 'dd', 'details', 'div', 'dl', 'dt', 'em',
   'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'i', 'input', 'label', 'li', 'main',
-  'nav', 'ol', 'option', 'p', 'pre', 'section', 'select', 'small', 'span', 'strong', 'sub', 'sup',
+  'nav', 'ol', 'option', 'p', 'pre', 'section', 'select', 'small', 'span', 'strong', 'sub', 'summary', 'sup',
   'table', 'tbody', 'td', 'textarea', 'th', 'thead', 'tr', 'ul',
 ]);
 const PLAIN_ATTRS = new Set([
   'class', 'id', 'role', 'type', 'disabled', 'title', 'tabindex', 'for', 'name', 'value', 'href',
   'hidden', 'scope', 'colspan', 'placeholder', 'maxlength', 'autocomplete', 'spellcheck', 'inputmode', 'autocapitalize', 'autocorrect', 'readonly',
-  'target', 'rel',
+  'target', 'rel', 'open',
 ]);
 const PATTERN_ATTRS = [/^aria-[a-z]+$/, /^data-[a-z0-9-]+$/];
 // ID_RE: a numeric id (task, approval). Views must validate ids with it
@@ -132,6 +132,26 @@ export function el(tag, attrs, children) {
   }
   appendChild(node, children);
   return node;
+}
+
+// whyBox: the background of a message (causes, how the server decided), one tap away behind a
+// native, closed <details> with a quiet '자세히' summary. It is always a sibling AFTER the message
+// itself (never inside a role=alert/status node) and never holds the next action. null when there
+// is nothing to add.
+// The summary's accessible name tells the disclosures of one screen apart ('자세히: <topic>', the visible text stays
+// '자세히'); the topic is `about` (the message the details belong to) or else the details' own first clause.
+// A repaint rebuilds the node: which ones were opened is remembered by text, in memory only, so a checkbox or a typed
+// name that repaints the screen does not close what the person opened.
+const openWhy = new Set();
+const topicOf = (s) => {
+  const first = String(s).split('\n')[0].split('. ')[0].replace(/[.\s]+$/, '');
+  return first.length > 30 ? first.slice(0, 30) + '…' : first;
+};
+export function whyBox(text, attrs, about) {
+  if (typeof text !== 'string' || text === '') return null;
+  const d = el('details', { class: 'why', open: openWhy.has(text), ...(attrs || {}), on: { toggle: () => { if (d.open) openWhy.add(text); else openWhy.delete(text); } } },
+    [el('summary', { 'aria-label': '자세히: ' + topicOf(typeof about === 'string' && about !== '' ? about : text) }, '자세히'), el('p', {}, text)]);
+  return d;
 }
 
 export function clear(node) {
@@ -393,11 +413,12 @@ export function formatLive(state, lastUpdated, failures) {
   const t = lastUpdated instanceof Date && !Number.isNaN(lastUpdated.getTime())
     ? pad(lastUpdated.getHours()) + ':' + pad(lastUpdated.getMinutes()) + ':' + pad(lastUpdated.getSeconds())
     : null;
-  if (state === 'paused') return '일시정지됨' + (t ? ' · 마지막 갱신 ' + t : '');
-  if (state === 'hidden') return '탭이 가려져 멈춤' + (t ? ' · 마지막 갱신 ' + t : '');
+  // short enough for one top-bar row at 320 px beside the pause and logout pills; the time is the last success
+  if (state === 'paused') return '멈춤' + (t ? ' · ' + t : '');
+  if (state === 'hidden') return '탭 숨김 · 멈춤';
   if (state === 'stopped') return '갱신 중지';
-  if (failures > 0) return '갱신 실패, 다시 시도 중' + (t ? ' · 마지막 성공 ' + t : '');
-  return t ? '실시간 · ' + t + ' 갱신' : '갱신 대기 중';
+  if (failures > 0) return '갱신 실패 · 재시도 중';
+  return t ? '실시간 · ' + t : '갱신 대기';
 }
 
 // --- text safety -------------------------------------------------------

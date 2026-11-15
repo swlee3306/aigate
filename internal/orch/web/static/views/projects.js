@@ -16,7 +16,7 @@
 // words are never shown, only fixed sentences chosen by code. Nothing is
 // stored in the browser, and this view never navigates or reads the clock.
 
-import { el, inline, clear, findHostile, errorPane } from '../render.js';
+import { el, inline, clear, findHostile, errorPane, whyBox } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
 import { expiryBanner } from '../expiry.js';
@@ -27,7 +27,7 @@ import {
   PROVIDER_ID_RE, TEMPLATES, PUBLISH_MODES, VISIBILITIES, PROVIDER_KINDS, MAX_GROUP_DEPTH, PARTIAL_STEPS, ORPHAN_ORIGINS, ACTION_CREATE_GROUP, ACTION_CREATE_PROJECT,
   ACTION_LINK_PROJECT, ACTION_ATTACH_REMOTE, validName, validGroupPath, validGitHubOwner, validOwnerForKind, validDescription, validRemotePath, validRemotePathForKind, validBaseUrl,
   makeFlow, confirmPanel, li as factItem, stepStates, stepList, linkStepList, stepLabel, partialInfo, orphanBlock, orphanNotice, hostName, kindOfProvider,
-  ERROR_TEXT as W3C_ERROR_TEXT, failureText as w3cFailureText, isUnknown, cloneText, CLONE_TEXT, CLONE_TIMEOUT_MS, PROVIDER_TIMEOUT_MS, FLOW_TEXT, GROUP_SETTLE_MS,
+  ERROR_TEXT as W3C_ERROR_TEXT, failureText as w3cFailureText, errorWhy as w3cErrorWhy, isUnknown, cloneText, CLONE_TEXT, CLONE_TIMEOUT_MS, PROVIDER_TIMEOUT_MS, FLOW_TEXT, GROUP_SETTLE_MS,
 } from './providers.js';
 import { makeDelete, DEL_TEXT } from './delete.js';
 
@@ -144,20 +144,20 @@ export const ERROR_TEXT = {
   not_signed: '서명이 없는 요청이라 거부되었습니다. 변경은 적용되지 않았습니다.',
   bad_signature: '서명이 올바르지 않아 거부되었습니다. 변경은 적용되지 않았습니다.',
   unknown_signer: '등록되지 않은 서명자의 서명이라 거부되었습니다. 변경은 적용되지 않았습니다.',
-  stale_signature: '서명이 만료되었습니다(5분 안에만 쓸 수 있습니다). 변경은 적용되지 않았습니다. 처음부터 다시 진행하세요.',
-  signers_unavailable: '서버의 서명자 목록을 쓸 수 없어 처리하지 못했습니다. 변경은 적용되지 않았습니다. 관리자에게 알려 주세요.',
-  request_reused: '이미 사용된 요청이라 거부되었습니다. 변경은 다시 적용되지 않았습니다. 목록을 확인하고 필요하면 새로 시작하세요.',
+  stale_signature: '서명이 만료되었습니다(5분). 변경은 적용되지 않았습니다\n처음부터 다시 진행하세요',
+  signers_unavailable: '서버의 서명자 목록을 쓸 수 없습니다. 변경은 적용되지 않았습니다\n관리자에게 알려 주세요',
+  request_reused: '이미 사용된 요청이라 거부되었습니다. 변경은 다시 적용되지 않았습니다\n목록을 확인하고 필요하면 새로 시작하세요',
   change_mismatch: '서명한 내용과 서버가 받은 내용이 달라 거부되었습니다. 변경은 적용되지 않았습니다.',
   project_exists: '같은 ID 또는 같은 경로의 프로젝트가 이미 있습니다. 변경은 적용되지 않았습니다.',
-  project_unknown: '등록되지 않은 프로젝트입니다. 변경은 적용되지 않았습니다. 목록을 새로 읽어 확인하세요.',
-  path_not_allowed: '이 경로는 등록할 수 없습니다(허용된 저장소 폴더 바로 아래의 git 저장소만 가능합니다). 변경은 적용되지 않았습니다.',
+  project_unknown: '등록되지 않은 프로젝트입니다. 변경은 적용되지 않았습니다\n목록을 새로 읽어 확인하세요',
+  path_not_allowed: '허용된 저장소 폴더 바로 아래의 git 저장소만 등록할 수 있습니다. 변경은 적용되지 않았습니다',
   registry_unavailable: '프로젝트 등록부를 쓸 수 없어 처리하지 못했습니다. 관리자에게 알려 주세요.',
   not_supported: '이 버전에서는 지원하지 않는 변경입니다(AI 전송 허용 여부만 바꿀 수 있습니다).',
-  outcome_unknown: '변경이 적용되었는지 알 수 없습니다. 자동으로 다시 시도하지 않았습니다. 목록을 다시 읽어 확인한 뒤 필요하면 다시 변경하세요.',
+  outcome_unknown: '변경이 적용되었는지 알 수 없습니다. 자동으로 다시 시도하지 않았습니다\n목록을 다시 읽어 확인한 뒤 필요하면 다시 변경하세요',
   project_rate_limited: '프로젝트 변경 요청이 너무 잦습니다. 잠시 후 다시 시도하세요.',
   bad_request: '요청 형식이 올바르지 않아 거부되었습니다. 변경은 적용되지 않았습니다.',
   broker_unavailable: '프로젝트 등록부 서비스에 연결하지 못했습니다. 변경은 적용되지 않았습니다.',
-  broker_error: '프로젝트 등록부 서비스가 예상하지 못한 응답을 했습니다. 변경이 적용되었는지 목록에서 확인하세요.',
+  broker_error: '프로젝트 등록부 서비스가 예상하지 못한 응답을 했습니다\n변경이 적용되었는지 목록에서 확인하세요',
   repos_unavailable: '저장소 목록을 지금 읽을 수 없습니다. 잠시 후 다시 시도하세요.',
 };
 
@@ -190,7 +190,7 @@ export function failureText(err) {
 }
 
 const TEXT = {
-  mismatch: '서버가 보낸 변경 내용이 화면의 내용과 맞지 않아 서명할 수 없습니다. 아무것도 서명하거나 보내지 않았습니다. 처음부터 다시 하세요. 계속 같으면 관리자에게 알려 주세요.',
+  mismatch: '서버가 보낸 변경 내용이 화면의 내용과 맞지 않아 서명할 수 없습니다. 아무것도 서명하거나 보내지 않았습니다\n처음부터 다시 하세요. 계속되면 관리자에게 알려 주세요',
   noPasskeySession: '패스키로 로그인한 세션에서만 웹 서명을 할 수 있습니다.',
   noSigner: '로그인한 서명자의 활성 패스키를 찾지 못했습니다.',
   signersFailed: '패스키 목록을 불러오지 못했습니다. 잠시 후 다시 시도하세요.',
@@ -224,7 +224,7 @@ export function suggestProjectName(repo) {
   return s;
 }
 
-const NAME_HINT = '프로젝트 이름은 소문자로 시작하고 소문자·숫자·하이픈만 써서 2~40자여야 합니다. 고치면 다음 단계로 갈 수 있습니다.';
+const NAME_HINT = '소문자로 시작하고 소문자·숫자·하이픈만, 2~40자여야 다음으로 갈 수 있습니다';
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
@@ -806,7 +806,8 @@ export function projectsView(ctx) {
     clear(f.group);
     const gh = createKind() === 'github';
     const what = gh ? '소유자' : '그룹';
-    const first = cp.groups === null ? (cp.groupsErr ? what + ' 목록을 읽지 못했습니다' : what + '를 불러오는 중…') : cp.groups.length === 0 ? '고를 ' + what + '가 없습니다' : what + '를 고르세요';
+    const obj = gh ? '소유자를' : '그룹을'; // the object particle follows the last syllable (그룹 ends in a consonant)
+    const first = cp.groups === null ? (cp.groupsErr ? what + ' 목록을 읽지 못했습니다' : obj + ' 불러오는 중…') : cp.groups.length === 0 ? '고를 ' + (gh ? '소유자가' : '그룹이') + ' 없습니다' : obj + ' 고르세요';
     f.group.appendChild(el('option', { value: '' }, first));
     for (const g of cp.groups || []) f.group.appendChild(el('option', { value: g.path }, gh ? g.path + ' — ' + (g.kind === 'user' ? '내 계정' : '조직') : g.path));
     f.group.value = select && (cp.groups || []).some((g) => g.path === select) ? select : '';
@@ -821,7 +822,7 @@ export function projectsView(ctx) {
     const group = f.group.value;
     const name = typeof f.name.value === 'string' ? f.name.value.trim() : '';
     const desc = typeof f.desc.value === 'string' ? f.desc.value : '';
-    if (!validName(name)) return setProblem(f, '프로젝트 이름은 소문자로 시작하고 소문자·숫자·하이픈만 써서 2자 이상 40자 이내로 적으세요. (GitLab 프로젝트 이름, 프로젝트 ID, 폴더 이름으로 함께 쓰입니다.)');
+    if (!validName(name)) return setProblem(f, '프로젝트 이름은 소문자로 시작하고 소문자·숫자·하이픈만, 2~40자로 적으세요');
     if (!PROVIDER_ID_RE.test(provider) || !cp.providers.some((p) => p.id === provider)) return setProblem(f, '제공자를 목록에서 고르세요.');
     const kind = kindFor(provider) || 'gitlab';
     const gh = kind === 'github';
@@ -961,7 +962,7 @@ export function projectsView(ctx) {
   function orphansBlock() {
     if (st.orphans.length === 0) return null;
     return el('div', { class: 'trunc', role: 'note', 'data-orphans': 'list' }, [
-      el('p', {}, '제공자(GitLab/GitHub)에 일부만 만들어졌거나 연결이 중간에 멈춘 항목 ' + st.orphans.length + '개가 있을 수 있습니다.'),
+      el('p', {}, '중간에 멈춘 만들기·연결 ' + st.orphans.length + '개 (제공자에 일부가 남았을 수 있음)'),
       el('ul', {}, st.orphans.map((o) => {
         const kind = kindFor(o.provider);
         // a missing or unknown origin is never guessed: it says "origin unknown" and does not tell anyone to delete
@@ -985,27 +986,27 @@ export function projectsView(ctx) {
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-projects' }, '새 프로젝트 만들기'),
       el('p', { class: 'lead' }, gh
-        ? 'GitHub에 빈 저장소를 만들고(첫 커밋, main 보호, 이 저장소 전용 배포 키 포함) 이 서버에 복제해 등록합니다. 다음 화면에서 바뀔 내용을 모두 확인한 뒤 패스키로 서명합니다.'
-        : 'GitLab에 빈 프로젝트를 만들고(첫 커밋, main 보호, 배포 키 포함) 이 서버에 복제해 등록합니다. 다음 화면에서 바뀔 내용을 모두 확인한 뒤 패스키로 서명합니다.'),
+        ? 'GitHub에 빈 저장소를 만들어 이 서버에 복제하고 등록합니다(첫 커밋, main 보호, 전용 배포 키)'
+        : 'GitLab에 빈 프로젝트를 만들어 이 서버에 복제하고 등록합니다(첫 커밋, main 보호, 배포 키)'),
       el('div', { class: 'form' }, [
         field('제공자', 'cp-provider', f.provider),
         field(gh ? '소유자(내 계정 또는 조직)' : '그룹', 'cp-group', f.group,
-          cp.groupsErr ? cp.groupsErr : cp.truncated ? (gh ? '소유자가 많아 일부만 보입니다. 찾는 소유자가 없으면 GitHub에서 확인하세요.' : '그룹이 많아 일부만 보입니다. 찾는 그룹이 없으면 GitLab에서 확인하세요.')
-            : gh ? 'GitHub에 실제로 물어 받은 목록입니다(토큰의 계정과 속한 조직). GitHub에서는 새 조직을 이 도구로 만들 수 없습니다.' : 'GitLab에 실제로 물어 받은 그룹입니다(프로젝트를 만들 권한이 있는 것만).'),
+          cp.groupsErr ? cp.groupsErr : cp.truncated ? (gh ? '일부만 보입니다. 찾는 소유자가 없으면 GitHub에서 확인하세요' : '일부만 보입니다. 찾는 그룹이 없으면 GitLab에서 확인하세요')
+            : gh ? '토큰의 계정과 속한 조직. 새 조직은 만들 수 없습니다' : '프로젝트를 만들 권한이 있는 그룹'),
         el('div', { class: ['row', 'rowgap'] }, [
           gh ? null : f.newGroup, // GitHub has no group creation: the control is not there at all
           cp.groupsErr ? [' ', el('button', { type: 'button', class: 'btn', 'data-focus-key': 'regroups', on: { click: retryGroups } }, '다시 불러오기')] : null,
         ]),
-        field('프로젝트 이름', 'cp-name', f.name, gh ? '소문자·숫자·하이픈, 2~40자. GitHub 저장소 이름·프로젝트 ID·폴더 이름이 모두 이것입니다.'
-          : '소문자·숫자·하이픈, 2~40자. GitLab 프로젝트 이름·프로젝트 ID·폴더 이름이 모두 이것입니다. GitLab이 예약한 이름은 GitLab이 거부할 수 있습니다.'),
-        gh ? field('공개 여부(필수)', 'cp-visibility', f.visibility, '기본값이 없습니다. 공개 저장소는 인터넷의 누구나 코드를 읽을 수 있습니다. 비공개는 초대받은 사람만 봅니다. 브랜치 보호는 공개 저장소이거나 유료 요금제일 때만 켜집니다.') : null,
+        field('프로젝트 이름', 'cp-name', f.name, gh ? '소문자·숫자·하이픈, 2~40자. 저장소 이름·프로젝트 ID·폴더 이름으로 쓰입니다'
+          : '소문자·숫자·하이픈, 2~40자. 프로젝트 이름·ID·폴더 이름으로 쓰입니다(예약된 이름은 GitLab이 거부)'),
+        gh ? field('공개 여부(필수)', 'cp-visibility', f.visibility, '공개: 누구나 코드를 읽음. 비공개: 초대받은 사람만. 기본값 없음') : null,
         field('설명(선택)', 'cp-desc', f.desc, '200자 이내.'),
         field('템플릿', 'cp-template', f.template, '코드에 고정된 파일들이 첫 커밋으로 들어갑니다.'),
         el('div', { class: 'field' }, [
           el('div', { class: 'row' }, [f.ai, ' ', el('label', { for: 'cp-ai' }, 'AI 전송 허용 (기본: 꺼짐)')]),
-          el('span', { class: 'hint' }, '켜면 AI 계획 기능이 이 프로젝트 파일의 일부 내용을 외부 AI 서비스(OpenAI)로 보낼 수 있습니다. 공개 여부와는 별개의 설정입니다.'),
+          el('span', { class: 'hint' }, '켜면 AI 계획 기능이 파일 일부를 OpenAI로 보낼 수 있습니다'),
         ]),
-        field('게시 권한', 'cp-publish', f.publish, '쓰기: 이 서버가 브랜치를 올릴 수 있는 배포 키로 등록합니다. 읽기: 읽기 전용 키로 등록합니다.'),
+        field('게시 권한', 'cp-publish', f.publish, '쓰기: 이 서버가 브랜치를 올릴 수 있음. 읽기: 읽기 전용'),
         f.problem,
         noteNode(),
         el('div', { class: 'row' }, [
@@ -1022,11 +1023,11 @@ export function projectsView(ctx) {
     const field = (labelText, id, control, hint) => el('div', { class: 'field' }, [el('label', { for: id }, labelText), control, hint ? el('span', { class: 'hint' }, hint) : null]);
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-projects' }, '새 그룹 만들기'),
-      el('p', { class: 'lead' }, 'GitLab에 비공개 그룹을 만듭니다. 별도의 패스키 서명이 필요하며, 이 도구는 그룹을 삭제하지 않습니다.'),
+      el('p', { class: 'lead' }, 'GitLab에 비공개 그룹을 만듭니다(서명 따로). 이 도구는 그룹을 지우지 않습니다'),
       el('div', { class: 'form' }, [
-        field('상위 그룹', 'cg-parent', g.parent, '"(최상위)"를 고르면 최상위 그룹이 됩니다. 그룹은 4단계까지입니다.'),
+        field('상위 그룹', 'cg-parent', g.parent, '그룹은 4단계까지'),
         field('그룹 이름', 'cg-name', g.name, '소문자·숫자·하이픈, 2~40자'),
-        field('그룹 경로', 'cg-path', g.path, '주소에 쓰이는 한 마디. 기본은 이름과 같습니다.'),
+        field('그룹 경로', 'cg-path', g.path, '주소에 쓰이는 한 마디(기본: 이름과 같음)'),
         g.problem,
         el('div', { class: 'row' }, [
           el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'confirm', disabled: flow.busy, on: { click: submitGroup } }, '변경 내용 확인'),
@@ -1049,7 +1050,7 @@ export function projectsView(ctx) {
     if (s.action === ACTION_CREATE_GROUP) {
       return confirmPanel(flow, {
         title: '변경 내용 확인',
-        lead: '아래 내용이 전부입니다. 서명하면 GitLab에 그룹이 바로 만들어집니다.',
+        lead: '서명하면 GitLab에 그룹을 바로 만듭니다',
         facts: [
           factItem('제공자', s.subject, { 'data-field': 'provider' }),
           providerUrlFact(s.subject),
@@ -1083,15 +1084,16 @@ export function projectsView(ctx) {
     if (key) keyFacts(factsList, key);
     return confirmPanel(flow, {
       title: '변경 내용 확인',
-      lead: gh ? '아래 내용이 전부입니다. 서명하면 GitHub에 저장소가 바로 만들어집니다. 나중에 이 도구로 지울 수 있지만 되돌릴 수 없습니다.'
-        : '아래 내용이 전부입니다. 서명하면 GitLab에 프로젝트가 바로 만들어집니다. 나중에 이 도구로 지울 수 있지만 되돌릴 수 없습니다.',
+      lead: gh ? '서명하면 GitHub에 저장소를 바로 만듭니다. 나중에 지울 수는 있지만 만든 것은 되돌릴 수 없습니다'
+        : '서명하면 GitLab에 프로젝트를 바로 만듭니다. 나중에 지울 수는 있지만 만든 것은 되돌릴 수 없습니다',
       facts: factsList,
       extra: [
-        repoName.toLowerCase() !== s.subject ? el('div', { class: 'trunc', role: 'note', 'data-note': 'name-differs' },
-          '프로젝트 이름(' + inline(s.subject, 64) + ')과 저장소 이름(' + inline(repoName, 110) + ')이 다릅니다. 이 서버의 폴더와 배포 키 폴더는 프로젝트 이름을, 원격 저장소는 위의 저장소 경로를 씁니다. 다르게 정해도 괜찮습니다.') : null,
+        // a create has no remote_path (the repository is named after the project): there is nothing that could differ
+        typeof s.fields.remote_path === 'string' && repoName.toLowerCase() !== s.subject ? el('div', { class: 'trunc', role: 'note', 'data-note': 'name-differs' },
+          '프로젝트 이름(' + inline(s.subject, 64) + ')과 저장소 이름(' + inline(repoName, 110) + ')이 다릅니다. 괜찮습니다\n서버 폴더는 프로젝트 이름, 원격 저장소는 위 경로를 씁니다') : null,
         key ? keyHint(gh) : null,
         s.fields.visibility === 'public' ? publicWarning() : null,
-        f.ai_context ? el('div', { class: 'trunc', 'data-emph': 'ai-on', role: 'note' }, '[중요] AI 전송 허용: 예. 이 프로젝트의 파일 내용이 외부 AI 서비스(OpenAI)로 전송될 수 있습니다.') : null,
+        f.ai_context ? el('div', { class: 'trunc', 'data-emph': 'ai-on', role: 'note' }, '[중요] AI 전송 허용: 예. 파일 내용이 OpenAI로 전송될 수 있습니다') : null,
       ],
       onSign: () => flow.sign(),
       onCancel: backFromFlow,
@@ -1109,9 +1111,11 @@ export function projectsView(ctx) {
   }
 
   function keyHint(gh) {
-    return el('p', { class: 'note', 'data-hint': 'fingerprint' }, gh
-      ? '이 키는 이 저장소 전용입니다: 제안할 때마다 서버가 새로 만들며 다른 저장소에는 쓰이지 않습니다. 이 화면은 서버가 보낸 공개 키에서 지문을 스스로 계산했습니다. 만든 뒤 GitHub 저장소의 Settings → Deploy keys에 같은 지문의 키가 있어야 합니다.'
-      : '이 지문이 서버의 배포 키와 같은지 서버에서 ssh-keygen -l -f <.pub 파일 경로> 로 직접 비교해 확인하세요. 이 화면은 서버가 보낸 공개 키에서 지문을 스스로 계산했습니다.');
+    return [el('p', { class: 'note', 'data-hint': 'fingerprint' }, gh
+      ? '이 저장소 전용 키입니다. 만든 뒤 GitHub의 Settings → Deploy keys에 같은 지문이 있어야 합니다'
+      : '이 지문이 서버의 배포 키와 같은지 서버에서 ssh-keygen -l -f <.pub 파일 경로> 로 확인하세요'),
+    whyBox(gh ? '제안할 때마다 서버가 새로 만들며 다른 저장소에는 쓰이지 않습니다. 이 화면은 서버가 보낸 공개 키에서 지문을 스스로 계산했습니다.'
+      : '이 화면은 서버가 보낸 공개 키에서 지문을 스스로 계산했습니다.')];
   }
 
   // The visibility of a new GitHub repository, in bold plain text (never colour alone).
@@ -1122,7 +1126,7 @@ export function projectsView(ctx) {
 
   function publicWarning() {
     return el('div', { class: 'trunc', 'data-emph': 'public-warning', role: 'note' },
-      '[중요] 공개 저장소입니다: 인터넷의 누구나(로그인하지 않아도) 이 저장소의 코드를 읽을 수 있습니다. 이 도구는 만든 저장소를 비공개로 바꾸지 못합니다(삭제는 할 수 있습니다). 코드에 비밀 값이 들어가지 않게 하세요.');
+      ['[중요] 공개 저장소: 로그인하지 않아도 누구나 코드를 읽을 수 있습니다\n이 도구는 비공개로 바꾸지 못합니다(지울 수는 있음). 비밀 값을 넣지 마세요']);
   }
 
   // The confirmation of a link or an attach: a repository that already exists gets this server's deploy key.
@@ -1144,16 +1148,16 @@ export function projectsView(ctx) {
     if (key) keyFacts(factsList, key);
     return confirmPanel(flow, {
       title: '변경 내용 확인',
-      lead: link ? '아래 내용이 전부입니다. 서명하면 이미 있는 저장소를 이 서버의 새 프로젝트로 등록하고 복제합니다.'
-        : '아래 내용이 전부입니다. 서명하면 이 프로젝트의 게시와 복제가 이 원격 저장소를 쓰게 됩니다.',
+      lead: link ? '서명하면 이미 있는 저장소를 이 서버의 새 프로젝트로 등록하고 복제합니다'
+        : '서명하면 이 프로젝트의 게시와 복제가 이 원격 저장소를 씁니다',
       warn: el('div', { class: 'trunc', role: 'note', 'data-warn': 'key-on-existing' },
-        '[중요] 이미 있는 저장소의 설정(Deploy keys)에 이 서버의 배포 키가 등록됩니다. 이 도구는 저장소를 만들거나 지우거나 다른 설정을 바꾸지 않습니다. 등록한 키는 "배포 키만 떼기"로 뗄 수 있습니다.'),
+        '[중요] 이미 있는 저장소의 Deploy keys에 이 서버의 배포 키가 등록됩니다\n저장소의 다른 설정은 바꾸지 않습니다. 키는 "배포 키만 떼기"로 뗄 수 있습니다'),
       facts: factsList,
       extra: [
         repoName.toLowerCase() !== s.subject ? el('div', { class: 'trunc', role: 'note', 'data-note': 'name-differs' },
-          '프로젝트 이름(' + inline(s.subject, 64) + ')과 저장소 이름(' + inline(repoName, 110) + ')이 다릅니다. 이 서버의 폴더와 배포 키 폴더는 프로젝트 이름을, 원격 저장소는 위의 저장소 경로를 씁니다. 다르게 정해도 괜찮습니다.') : null,
+          '프로젝트 이름(' + inline(s.subject, 64) + ')과 저장소 이름(' + inline(repoName, 110) + ')이 다릅니다. 괜찮습니다\n서버 폴더는 프로젝트 이름, 원격 저장소는 위 경로를 씁니다') : null,
         key ? keyHint(gh) : null,
-        link && f.ai_context ? el('div', { class: 'trunc', 'data-emph': 'ai-on', role: 'note' }, '[중요] AI 전송 허용: 예. 이 프로젝트의 파일 내용이 외부 AI 서비스(OpenAI)로 전송될 수 있습니다.') : null,
+        link && f.ai_context ? el('div', { class: 'trunc', 'data-emph': 'ai-on', role: 'note' }, '[중요] AI 전송 허용: 예. 파일 내용이 OpenAI로 전송될 수 있습니다') : null,
       ],
       onSign: () => flow.sign(),
       onCancel: backFromFlow,
@@ -1170,6 +1174,7 @@ export function projectsView(ctx) {
       return el('div', { class: ['panel', 'canvas'] }, [
         el('h1', { id: 'h-projects' }, r === null ? '만드는 중' : r.ok ? '완료' : '그룹을 만들지 못했습니다'),
         el('p', { class: kind === 'error' ? ['note', 'err'] : ['note', 'ok'], role: kind === 'error' ? 'alert' : 'status', 'data-result': kind }, body),
+        kind === 'error' && !r.unknown ? whyBox(w3cErrorWhy(r.err, kindFor(s.subject))) : null,
         kind === 'error' ? el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backFromFlow } }, '돌아가기')]) : null,
       ]);
     }
@@ -1179,13 +1184,13 @@ export function projectsView(ctx) {
     if (r === null) {
       return el('div', { class: ['panel', 'canvas'] }, [
         el('h1', { id: 'h-projects' }, '만드는 중'),
-        el('p', { class: ['note', 'ok'], role: 'status', 'data-result': 'pending' }, '서버가 ' + host + '에 ' + (kind === 'github' ? '저장소' : '프로젝트') + '를 만들고 있습니다(최대 약 90초 걸릴 수 있습니다). 끝나면 단계가 나옵니다. 이 화면을 닫아도 서버의 작업은 멈추지 않습니다.'),
+        el('p', { class: ['note', 'ok'], role: 'status', 'data-result': 'pending' }, host + '에 ' + (kind === 'github' ? '저장소' : '프로젝트') + '를 만드는 중입니다(최대 약 90초)\n이 화면을 닫아도 서버 작업은 계속됩니다'),
       ]);
     }
     if (r.ok) {
       const c = cp.clone || { state: 'checking', code: 'other' };
       const cloneDone = c.state === 'ok';
-      const cloneLine = cloneDone ? '이 서버에 복제했습니다.'
+      const cloneLine = cloneDone ? '이 서버에 복제했습니다'
         : c.state === 'check' ? CLONE_TEXT.check
         : c.state === 'checking' ? '복제 결과를 확인하는 중…' : c.state === 'busy' ? '복제하는 중입니다(최대 2분)…' : (c.text || cloneText(c.code, kind));
       return el('div', { class: ['panel', 'canvas'] }, [
@@ -1195,7 +1200,7 @@ export function projectsView(ctx) {
         el('p', { class: cloneDone ? ['note', 'ok'] : c.state === 'busy' || c.state === 'checking' ? ['note'] : ['note', 'err'], role: 'status', 'data-clone': c.state }, cloneLine),
         c.state === 'failed'
           ? el('p', {}, [el('button', { type: 'button', class: 'btn', 'data-focus-key': 'reclone', disabled: cp.cloneBusy, on: { click: () => retryClone(s.subject, 'result') } }, '다시 복제'), ' ',
-            el('span', { class: 'note' }, '서명 없이 이미 등록된 내용대로 복제만 다시 합니다.')])
+            el('span', { class: 'note' }, '서명 없이 복제만 다시 합니다')])
           : null,
         el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로')]),
       ]);
@@ -1206,13 +1211,14 @@ export function projectsView(ctx) {
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-projects' }, '프로젝트를 만들지 못했습니다'),
       el('p', { class: ['note', 'err'], role: 'alert', 'data-result': 'error' }, r.unknown ? W3C_ERROR_TEXT.outcome_unknown : w3cFailureText(r.err, kind)),
+      whyBox(r.unknown ? null : w3cErrorWhy(r.err, kind)),
       (partial || r.unknown) && has(s.fields, 'visibility') ? el('p', { class: 'note', 'data-field': 'visibility' }, [el('strong', {}, '공개 여부: '),
-        s.fields.visibility === 'public' ? '공개로 만들려던 저장소가 이미 만들어졌을 수 있습니다. 만들어졌다면 인터넷의 누구나 읽을 수 있으니 GitHub에서 바로 확인하세요.'
-          : '비공개로 만들려던 저장소였습니다(만들어졌다면 초대받은 사람만 볼 수 있습니다).']) : null,
+        s.fields.visibility === 'public' ? '공개로 만들려던 저장소가 이미 만들어졌을 수 있습니다(누구나 읽을 수 있음)\nGitHub에서 바로 확인하세요'
+          : '비공개로 만들려던 저장소입니다(초대받은 사람만 볼 수 있음)']) : null,
       partial && info.step !== null ? stepList(stepStates('partial', info.step, false), kind) : null,
       partial ? orphanBlock(info, kind) : null,
-      partial && info.step === null ? el('p', { class: 'note' }, '어느 단계에서 멈췄는지 알 수 없습니다. ' + host + '에서 위 경로를 확인하세요.') : null,
-      r.unknown ? el('p', { class: 'note' }, host + '에 같은 이름의 ' + (kind === 'github' ? '저장소' : '프로젝트') + '가 생겼는지, 목록의 알림에 올라왔는지 확인하세요. 같은 이름으로 다시 만들려면 먼저 그것을 확인하세요.') : null,
+      partial && info.step === null ? el('p', { class: 'note' }, '멈춘 단계를 알 수 없습니다. ' + host + '에서 위 경로를 확인하세요') : null,
+      r.unknown ? el('p', { class: 'note' }, '다시 만들기 전에 ' + host + '에 같은 이름의 ' + (kind === 'github' ? '저장소' : '프로젝트') + '가 생겼는지, 목록의 알림을 확인하세요') : null,
       el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로')]),
     ]);
   }
@@ -1226,17 +1232,17 @@ export function projectsView(ctx) {
     if (r === null) {
       return el('div', { class: ['panel', 'canvas'] }, [
         el('h1', { id: 'h-projects' }, link ? '연결하는 중' : '원격을 연결하는 중'),
-        el('p', { class: ['note', 'ok'], role: 'status', 'data-result': 'pending' }, '서버가 ' + host + '의 저장소를 확인하고 배포 키를 등록하고 있습니다(최대 약 2분 걸릴 수 있습니다). 이 화면을 닫아도 서버의 작업은 멈추지 않습니다.'),
+        el('p', { class: ['note', 'ok'], role: 'status', 'data-result': 'pending' }, host + ' 저장소를 확인하고 배포 키를 등록하는 중입니다(최대 약 2분)\n이 화면을 닫아도 서버 작업은 계속됩니다'),
       ]);
     }
     if (r.ok) {
       const c = cp.clone || { state: 'checking', code: 'other' };
       const cloneDone = c.state === 'ok';
-      const cloneLine = cloneDone ? '이 서버에 복제했습니다.' : c.state === 'check' ? CLONE_TEXT.check
+      const cloneLine = cloneDone ? '이 서버에 복제했습니다' : c.state === 'check' ? CLONE_TEXT.check
         : c.state === 'checking' ? '복제 결과를 확인하는 중…' : c.state === 'busy' ? '복제하는 중입니다(최대 2분)…' : (c.text || cloneText(c.code, kind));
       return el('div', { class: ['panel', 'canvas'] }, [
         el('h1', { id: 'h-projects' }, '완료'),
-        el('p', { class: ['note', 'ok'], role: 'status', 'data-result': 'ok' }, link ? '이미 있는 저장소를 프로젝트로 등록했습니다.' : '프로젝트에 원격 저장소를 연결했습니다.'),
+        el('p', { class: ['note', 'ok'], role: 'status', 'data-result': 'ok' }, link ? '이미 있는 저장소를 프로젝트로 등록했습니다' : '프로젝트에 원격 저장소를 연결했습니다'),
         el('ul', { class: 'pfacts', 'aria-label': '연결 결과' }, [
           factItem('프로젝트 ID', s.subject, { 'data-field': 'id' }),
           factItem('원격 저장소', s.fields.remote_path, { 'data-field': 'remote_path' }),
@@ -1245,7 +1251,7 @@ export function projectsView(ctx) {
         !link && cp.keyFailed ? el('p', { class: ['note', 'err'], role: 'alert', 'data-note': 'key' }, W3C_ERROR_TEXT.key_unavailable) : null,
         link && c.state === 'failed'
           ? el('p', {}, [el('button', { type: 'button', class: 'btn', 'data-focus-key': 'reclone', disabled: cp.cloneBusy, on: { click: () => retryClone(s.subject, 'result') } }, '다시 복제'), ' ',
-            el('span', { class: 'note' }, '서명 없이 이미 등록된 내용대로 복제만 다시 합니다.')])
+            el('span', { class: 'note' }, '서명 없이 복제만 다시 합니다')])
           : null,
         el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로')]),
       ]);
@@ -1255,10 +1261,11 @@ export function projectsView(ctx) {
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-projects' }, link ? '연결하지 못했습니다' : '원격을 연결하지 못했습니다'),
       el('p', { class: ['note', 'err'], role: 'alert', 'data-result': 'error' }, r.unknown ? W3C_ERROR_TEXT.outcome_unknown : w3cFailureText(r.err, kind)),
+      whyBox(r.unknown ? null : w3cErrorWhy(r.err, kind)),
       partial && info.step !== null ? linkStepList(info.step) : null,
       partial ? orphanBlock(info, kind) : null,
-      partial && info.step === null ? el('p', { class: 'note' }, '어느 단계에서 멈췄는지 알 수 없습니다. ' + host + '에서 위 저장소의 배포 키를 확인하세요.') : null,
-      r.unknown ? el('p', { class: 'note' }, host + ' 저장소 설정(Deploy keys)에 이 서버의 배포 키(제목이 orchd로 시작)가 붙었는지와 목록을 확인하세요. 확인하기 전에는 같은 저장소를 다시 연결하지 마세요.') : null,
+      partial && info.step === null ? el('p', { class: 'note' }, '멈춘 단계를 알 수 없습니다. ' + host + '에서 위 저장소의 배포 키를 확인하세요') : null,
+      r.unknown ? el('p', { class: 'note' }, host + ' 저장소의 Deploy keys에 이 서버의 배포 키(제목 orchd…)가 붙었는지 확인하세요\n확인하기 전에는 같은 저장소를 다시 연결하지 마세요') : null,
       el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로')]),
     ]);
   }
@@ -1349,8 +1356,8 @@ export function projectsView(ctx) {
     if (!f || flow.busy) return;
     const c = remoteCheck();
     if (c.why === 'path') {
-      return setProblem(f, c.kind === 'github' ? '원격 저장소 경로는 소유자/저장소 형태여야 합니다(예: octo/Hello-World). 점 경로, .git 끝, % 기호, 한글은 쓸 수 없습니다.'
-        : '원격 저장소 경로는 그룹/하위그룹/프로젝트 형태여야 합니다(소문자·숫자·하이픈 이름, 예: team/sub/app-one). 점 경로, .git 끝, % 기호는 쓸 수 없습니다.');
+      return setProblem(f, c.kind === 'github' ? '원격 저장소 경로는 소유자/저장소 형태여야 합니다(예: octo/Hello-World)\n점 경로, .git 끝, % 기호, 한글은 쓸 수 없습니다'
+        : '원격 저장소 경로는 그룹/하위그룹/프로젝트 형태여야 합니다(예: team/sub/app-one)\n이름은 소문자·숫자·하이픈. 점 경로, .git 끝, % 기호는 쓸 수 없습니다');
     }
     if (c.why === 'id') return setProblem(f, NAME_HINT);
     if (!PUBLISH_MODES.includes(f.publish.value)) return setProblem(f, '게시 권한을 목록에서 고르세요.');
@@ -1376,21 +1383,21 @@ export function projectsView(ctx) {
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-projects' }, link ? '기존 저장소 연결' : '원격 연결'),
       el('p', { class: 'lead' }, link
-        ? '제공자에 이미 있는 저장소를 이 서버의 새 프로젝트로 가져옵니다. 저장소를 만들거나 지우거나 설정을 바꾸지 않고, 이 서버의 배포 키만 등록합니다. 다음 화면에서 바뀔 내용을 모두 확인한 뒤 패스키로 서명합니다.'
-        : '이미 등록된 프로젝트에 제공자의 저장소를 원격으로 연결합니다. 프로젝트의 파일과 AI 설정은 바뀌지 않고, 이 서버의 배포 키가 그 저장소에 등록됩니다. 다음 화면에서 바뀔 내용을 모두 확인한 뒤 패스키로 서명합니다.'),
+        ? '이미 있는 저장소를 새 프로젝트로 가져옵니다. 저장소에는 배포 키만 등록합니다'
+        : '등록된 프로젝트에 원격 저장소를 연결합니다. 저장소에는 배포 키만 등록합니다'),
       el('div', { class: 'form' }, [
         link ? null : el('div', { class: 'field', 'data-field': 'subject' }, [el('div', {}, [el('b', {}, '연결할 프로젝트'), ': ', el('span', { class: 'mono' }, inline(lk.row.id, 64))]),
-          el('span', { class: 'hint' }, '이미 원격이 있는 프로젝트와, 서버 설정에 원격이 정해진 프로젝트는 연결할 수 없습니다(서버가 거부합니다).')]),
+          el('span', { class: 'hint' }, '이미 원격이 있거나 서버 설정에 원격이 정해진 프로젝트는 연결할 수 없습니다')]),
         field('제공자', 'lk-provider', f.provider),
         field('원격 저장소 경로', 'lk-remote', f.remote, kind === 'github' ? '소유자/저장소, 예: octo/Hello-World' : '그룹/하위그룹/프로젝트, 예: team/sub/app-one'),
         link ? el('div', { class: 'field', 'data-field': 'project-name' }, [el('label', { for: 'lk-name' }, '프로젝트 이름'), f.name,
-          el('span', { class: 'hint' }, '이 서버의 폴더 이름과 배포 키 폴더 이름이 되는 이름입니다. 소문자로 시작하고 소문자·숫자·하이픈만, 2~40자. 저장소 이름에서 제안한 값이며 고칠 수 있습니다. 저장소 이름과 달라도 됩니다.'),
+          el('span', { class: 'hint' }, '서버 폴더 이름으로 쓰입니다. 소문자·숫자·하이픈, 2~40자. 저장소 이름과 달라도 됩니다'),
           f.nameHint]) : null,
         link ? el('div', { class: 'field' }, [
           el('div', { class: 'row' }, [f.ai, ' ', el('label', { for: 'lk-ai' }, 'AI 전송 허용 (기본: 꺼짐)')]),
-          el('span', { class: 'hint' }, '켜면 AI 계획 기능이 이 저장소 파일의 일부 내용을 외부 AI 서비스(OpenAI)로 보낼 수 있습니다.'),
+          el('span', { class: 'hint' }, '켜면 AI 계획 기능이 파일 일부를 OpenAI로 보낼 수 있습니다'),
         ]) : null,
-        field('게시 권한', 'lk-publish', f.publish, '기본은 읽기입니다. 쓰기: 이 서버가 브랜치를 올릴 수 있는 배포 키로 등록합니다.'),
+        field('게시 권한', 'lk-publish', f.publish, '기본은 읽기. 쓰기: 이 서버가 브랜치를 올릴 수 있음'),
         f.problem,
         noteNode(),
         el('div', { class: 'row' }, [
@@ -1456,11 +1463,11 @@ export function projectsView(ctx) {
       el('h1', { id: 'h-projects' }, '프로젝트'),
       expiry ? expiryBanner(expiry.rows, expiry.warn, { link: true }) : null,
       el('p', { class: 'lead' }, st.list.length === 0 ? '등록된 프로젝트가 없습니다.'
-        : '등록된 프로젝트 ' + st.list.length + '개. AI 전송 허용을 바꾸거나 새로 등록하려면 패스키 서명이 필요합니다.'),
+        : st.list.length + '개 · 변경은 패스키 서명이 필요합니다'),
       el('div', { class: 'row' }, [
-        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'add', on: { click: startRegister } }, '프로젝트 추가'),
-        ' ',
         el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'create', disabled: st.busy || flow.busy, on: { click: startCreate } }, '새 프로젝트 만들기'),
+        ' ',
+        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'add', on: { click: startRegister } }, '프로젝트 추가'),
         ' ',
         el('button', { type: 'button', class: 'btn', 'data-focus-key': 'link', disabled: st.busy || flow.busy, on: { click: () => startRemote('link', null) } }, '기존 저장소 연결'),
         ' ',
@@ -1469,7 +1476,7 @@ export function projectsView(ctx) {
       noteNode(),
       orphansBlock(),
       st.list.length > 0 ? el('div', { class: 'card' }, [table]) : null,
-      el('p', { class: 'note' }, '원격 연결(GitLab·GitHub)과 자동 병합 설정은 이 표에서 바꾸지 않습니다. 원격이 없는 프로젝트에는 "원격 연결" 단추가 있습니다.'),
+      el('p', { class: 'note' }, '원격이 없는 프로젝트는 "원격 연결"로 연결합니다. 자동 병합은 여기서 바꾸지 않습니다'),
     ]);
   }
 
@@ -1527,14 +1534,14 @@ export function projectsView(ctx) {
     ]);
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-projects' }, '프로젝트 추가'),
-      el('p', { class: 'lead' }, '허용된 폴더 안의 저장소를 프로젝트로 등록합니다. 다음 화면에서 바뀔 내용을 모두 확인한 뒤 패스키로 서명합니다.'),
+      el('p', { class: 'lead' }, '허용된 폴더 안의 저장소를 프로젝트로 등록합니다'),
       el('div', { class: 'form' }, [
         field('저장소', 'p-cand', f.cand, '아직 등록되지 않은 저장소만 나옵니다.'),
         field('프로젝트 ID', 'p-id', f.id, '소문자·숫자·하이픈, 40자 이내'),
         field('종류(정책 클래스)', 'p-kind', f.kind),
         el('div', { class: 'field' }, [
           el('div', { class: 'row' }, [f.ai, ' ', el('label', { for: 'p-ai' }, 'AI 전송 허용 (기본: 꺼짐)')]),
-          el('span', { class: 'hint' }, '켜면 AI 계획 기능이 이 저장소의 일부 파일 내용을 외부 AI 서비스(OpenAI)로 보낼 수 있습니다.'),
+          el('span', { class: 'hint' }, '켜면 AI 계획 기능이 파일 일부를 OpenAI로 보낼 수 있습니다'),
         ]),
         f.problem,
         noteNode(),
@@ -1591,7 +1598,7 @@ export function projectsView(ctx) {
         ? el('section', { class: 'sec', 'aria-labelledby': 'h-msg' }, [
           el('h2', { id: 'h-msg' }, '서명할 메시지 (서버가 만든 원문)'),
           el('pre', { class: 'msg', role: 'region', tabindex: '0', 'aria-label': '서명할 메시지' }, msgText),
-          el('p', { class: 'note' }, '이 화면은 위 내용으로 변경의 해시를 직접 다시 계산해 서버가 보낸 값과 같을 때만 서명 단추를 보여 줍니다. 5분 안에 서명해야 합니다.'),
+          el('p', { class: 'note' }, '5분 안에 서명하세요. 서명 단추는 이 화면이 다시 계산한 해시가 서버 값과 같을 때만 나옵니다'),
         ])
         : null,
       controls,

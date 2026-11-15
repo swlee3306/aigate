@@ -286,3 +286,87 @@ li[data-preview] { overflow-wrap: anywhere; min-width: 0; }
 /* one lead action per screen: the quiet buttons sit beside it without competing */
 .expbar { padding: 8px 16px; }
 .expbar-head { font-size: 14px; }
+
+/* ---- polish pass 2 (P1): iOS edges, one-row phone menu, task cards, even button grids ---- */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { min-height: 100vh; min-height: 100dvh; }
+/* viewport-fit=cover: keep content out of the notch and the home indicator */
+.shell {
+  min-height: 100vh; min-height: 100dvh;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.rail { height: calc(100vh - 24px); height: calc(100dvh - 24px); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+/* the top bar carries status and actions only; the screen title is the view's h1 */
+.top { justify-content: flex-end; }
+
+/* narrow or touch screens: 44px targets, 16px form text (iOS Safari zooms into smaller inputs) */
+@media (max-width: 760px), (pointer: coarse) {
+  .btn, .pausebtn, button.pill, .form .row .btn, .tb button { min-height: 44px; min-width: 44px; }
+  a.btn { display: inline-flex; align-items: center; justify-content: center; }
+  .rail a.nav { min-height: 44px; }
+  .rowbtn { min-width: 44px; min-height: 44px; display: flex; align-items: center; padding: 0; }
+  .shell input:not([type="checkbox"]):not([type="radio"]), .shell select, .shell textarea { font-size: 16px; }
+  .shell input:not([type="checkbox"]):not([type="radio"]), .shell select { min-height: 44px; }
+  .form .ovlbox input.ovlin, .ovlbox .ovlmask { font-size: 16px; }
+  .row > label[for], .plan-check label { min-height: 44px; display: inline-flex; align-items: center; }
+  .cmd { min-height: 68px; }
+}
+
+@media (max-width: 760px) {
+  /* one sticky row: brand + a horizontally scrolling menu, edge to edge */
+  .shell { grid-template-columns: minmax(0, 1fr); padding-top: 0; gap: 8px; }
+  .rail {
+    position: sticky; top: 0; z-index: 5; flex-direction: row; align-items: center; gap: 4px;
+    height: auto; max-height: none; overflow: visible; border-radius: 0; background: var(--bg);
+    margin: 0 calc(-1 * max(12px, env(safe-area-inset-right))) 0 calc(-1 * max(12px, env(safe-area-inset-left)));
+    padding: max(4px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { flex: none; padding: 0 8px 0 4px; font-size: 15px; }
+  .rail .stagenav, .rail .rail-sep, .rail .rail-foot { display: none; }
+  .rail nav { flex: 1; min-width: 0; display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; position: relative; }
+  .rail nav::-webkit-scrollbar { display: none; }
+  .rail a.nav { flex: none; margin: 0; padding: 0 12px; gap: 8px; white-space: nowrap; }
+  .rail a.nav svg { display: none; }
+  /* the menu scrolls sideways (overflow clips): keep the focus ring inside the tab, and keep focused content below the sticky row */
+  .rail nav { padding: 3px 0; }
+  .rail a.nav:focus-visible { outline-offset: -2px; }
+  html { scroll-padding-top: 72px; }
+  .rail .badge { margin-left: 0; }
+  .top { padding: 4px 8px; }
+  .pills { flex-wrap: wrap; justify-content: flex-end; }
+
+  /* task list: each row a card (number + state, repository, request); the number button covers the card */
+  .ttable thead { display: none; }
+  .ttable, .ttable tbody { display: block; width: auto; }
+  .ttable tr { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 12px; padding: 8px 16px 12px; border-top: 1px solid var(--line); position: relative; }
+  .ttable td { display: block; padding: 0; border: 0; min-width: 0; }
+  .ttable td.hide-m { display: none; }
+  .tscroll .ttable td.mono, .tscroll .ttable td.ell { grid-column: 1 / -1; max-width: none; }
+  .tscroll .ttable td.mono { overflow-wrap: anywhere; }
+  .ttable .rowbtn { color: var(--text); font-weight: 600; }
+  .ttable .rowbtn::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+  .ttable .rowbtn:focus-visible { outline: none; }
+  .ttable .rowbtn:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+  /* button groups: an even two-column grid, a leading primary action full width */
+  .row:not(.chips):has(> .btn):not(:has(> input, > label, > select)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 8px; }
+  .row:not(.chips):has(> .btn):not(:has(> input, > label, > select)) > .btn { width: 100%; }
+  .row:not(.chips):has(> .btn):not(:has(> input, > label, > select)) > .btn.primary:first-child,
+  .row:not(.chips):has(> .btn):not(:has(> input, > label, > select)) > :only-child,
+  .row:not(.chips):has(> .btn.primary:first-child):not(:has(> input, > label, > select)) > .btn:last-child:nth-child(even),
+  .row:not(.chips):has(> .btn):not(:has(> .btn.primary:first-child)):not(:has(> input, > label, > select)) > .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+/* long hashes and paths inside prose break inside their own box instead of widening it */
+p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
+/* visually hidden text inside a scrolled table is clipped by the table's box, not placed past the page edge */
+.tscroll { position: relative; }
+/* details behind a message: quiet, one tap away (render.js whyBox) */
+.why { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+.why > summary { cursor: pointer; color: var(--faint); width: fit-content; padding: 2px 0; }
+.why > summary:hover { color: var(--muted); }
+.why > p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.trunc .why { color: var(--muted); }
+@media (pointer: coarse) { .why > summary { display: flex; align-items: center; min-height: 44px; padding: 0; } }
+/* a fixed message keeps its two lines (state, then what to do): "\n" in the text is a line break */
+.note, .lead, .hint, .trunc, .banner, .why > p { white-space: pre-line; }

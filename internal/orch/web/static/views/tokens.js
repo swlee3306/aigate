@@ -169,25 +169,25 @@ export const ERROR_TEXT = {
   not_signed: '서명이 없는 요청이라 거부되었습니다. 변경은 적용되지 않았습니다.',
   bad_signature: '서명이 올바르지 않아 거부되었습니다. 변경은 적용되지 않았습니다.',
   unknown_signer: '등록되지 않은 서명자의 서명이라 거부되었습니다. 변경은 적용되지 않았습니다.',
-  stale_signature: '서명이 만료되었습니다(5분 안에만 쓸 수 있습니다). 변경은 적용되지 않았습니다. 처음부터 다시 진행하세요.',
-  signers_unavailable: '서버의 서명자 목록을 쓸 수 없어 처리하지 못했습니다. 변경은 적용되지 않았습니다. 관리자에게 알려 주세요.',
-  request_reused: '이미 사용된 요청이라 거부되었습니다. 변경은 다시 적용되지 않았습니다. 목록을 확인하고 필요하면 새로 시작하세요.',
+  stale_signature: '서명이 만료되었습니다(5분). 변경은 적용되지 않았습니다\n처음부터 다시 진행하세요',
+  signers_unavailable: '서버의 서명자 목록을 쓸 수 없습니다. 변경은 적용되지 않았습니다\n관리자에게 알려 주세요',
+  request_reused: '이미 사용된 요청이라 거부되었습니다. 변경은 다시 적용되지 않았습니다\n목록을 확인하고 필요하면 새로 시작하세요',
   change_mismatch: '서명한 내용과 서버가 받은 내용이 달라 거부되었습니다. 변경은 적용되지 않았습니다.',
   bad_request: '요청 형식이 올바르지 않거나 만료일이 이미 지나 거부되었습니다. 변경은 적용되지 않았습니다.',
-  token_unknown: '등록되지 않은 토큰입니다(설정 파일의 키는 여기서 지울 수 없습니다). 변경은 적용되지 않았습니다. 목록을 새로 읽어 확인하세요.',
-  bad_kind: '토큰 종류가 올바르지 않습니다. openai, gitlab, github 중 하나여야 합니다. 변경은 적용되지 않았습니다.',
+  token_unknown: '등록되지 않은 토큰입니다(설정 파일의 키는 지울 수 없음). 변경은 적용되지 않았습니다\n목록을 새로 읽어 확인하세요',
+  bad_kind: '토큰 종류는 openai, gitlab, github 중 하나여야 합니다. 변경은 적용되지 않았습니다',
   token_too_short: '토큰 값이 너무 짧습니다(32자 이상). 변경은 적용되지 않았습니다.',
-  token_bad_format: '토큰 값의 형식이 올바르지 않습니다. 앞뒤를 포함해 공백이 없는 인쇄 가능한 ASCII 문자 32~512자여야 합니다. 변경은 적용되지 않았습니다.',
-  value_mismatch: '서명한 토큰 값과 보낸 토큰 값이 달라 거부되었습니다. 값을 다시 입력하고 처음부터 다시 진행하세요. 변경은 적용되지 않았습니다.',
-  openai_singleton: 'openai 종류는 이름이 openai인 토큰 하나만 둘 수 있고, 다른 종류는 openai라는 이름을 쓸 수 없습니다. 변경은 적용되지 않았습니다.',
-  token_exists_other_kind: '같은 이름의 토큰이 다른 종류로 이미 있습니다. 다른 이름을 쓰거나 먼저 삭제하세요. 변경은 적용되지 않았습니다.',
+  token_bad_format: '토큰 값은 공백 없는 ASCII 32~512자여야 합니다. 변경은 적용되지 않았습니다',
+  value_mismatch: '서명한 토큰 값과 보낸 값이 다릅니다. 변경은 적용되지 않았습니다\n값을 다시 입력하고 처음부터 진행하세요',
+  openai_singleton: 'openai 이름은 openai 종류 토큰 하나만 씁니다. 변경은 적용되지 않았습니다',
+  token_exists_other_kind: '같은 이름의 다른 종류 토큰이 있습니다. 변경은 적용되지 않았습니다\n다른 이름을 쓰거나 먼저 삭제하세요',
   tokens_unavailable: '토큰 저장소를 쓸 수 없어 처리하지 못했습니다. 관리자에게 알려 주세요.',
-  outcome_unknown: '변경이 적용되었는지 알 수 없습니다. 자동으로 다시 시도하지 않았습니다. 목록을 다시 읽어 확인한 뒤 필요하면 다시 변경하세요.',
+  outcome_unknown: '변경이 적용되었는지 알 수 없습니다. 자동으로 다시 시도하지 않았습니다\n목록을 다시 읽어 확인한 뒤 필요하면 다시 변경하세요',
   broker_unavailable: '토큰 저장 서비스에 연결하지 못했습니다. 변경은 적용되지 않았습니다.',
   token_rate_limited: '토큰 변경 요청이 너무 잦습니다. 잠시 후 다시 시도하세요.',
   deploy_key_unavailable: '배포 키의 공개 키를 읽을 수 없습니다. 관리자에게 알려 주세요.',
-  internal_error: '서버에서 내부 오류가 발생했습니다. 변경이 적용되었는지 알 수 없습니다. 목록을 다시 읽어 확인하세요.',
-  broker_error: '토큰 저장 서비스가 예상하지 못한 응답을 했습니다. 변경이 적용되었는지 알 수 없습니다. 목록을 다시 읽어 확인하세요.',
+  internal_error: '서버 내부 오류입니다. 변경이 적용되었는지 알 수 없습니다\n목록을 다시 읽어 확인하세요',
+  broker_error: '토큰 저장 서비스가 예상 밖의 응답을 했습니다. 변경이 적용되었는지 알 수 없습니다\n목록을 다시 읽어 확인하세요',
   ai_key_missing: 'AI 키가 등록되어 있지 않습니다. 토큰 화면에서 openai 키를 등록하세요.',
   body_too_large: '요청이 너무 커서 거부되었습니다. 변경은 적용되지 않았습니다.',
 };
@@ -224,7 +224,7 @@ function failureText(err) {
 // PREP_TEXT: begin and message store and apply nothing, so a failure there never
 // says "unknown whether applied".
 export const PREP_TEXT = {
-  server: '서버에서 오류가 발생했습니다. 이 단계에서는 아무것도 저장하거나 적용하지 않았습니다. 입력한 값은 지웠습니다. 잠시 후 처음부터 다시 시도하세요.',
+  server: '서버 오류로 아무것도 저장하거나 적용하지 않았습니다. 입력한 값은 지웠습니다\n잠시 후 처음부터 다시 시도하세요',
 };
 
 // prepFailureText: the fixed sentence for a failed begin or message.
@@ -240,21 +240,21 @@ function prepFailureText(err) {
 }
 
 const TEXT = {
-  mismatch: '서버가 보낸 변경 내용이 화면의 내용과 맞지 않아 서명할 수 없습니다. 아무것도 서명하거나 보내지 않았습니다. 입력한 값은 지웠습니다. 처음부터 다시 하세요. 계속 같으면 관리자에게 알려 주세요.',
+  mismatch: '서버가 보낸 변경 내용이 화면과 맞지 않아 서명할 수 없습니다. 아무것도 보내지 않았고 입력한 값은 지웠습니다\n처음부터 다시 하세요. 계속되면 관리자에게 알려 주세요',
   badAnswer: '서버가 예상하지 못한 응답을 했습니다. 아무것도 서명하거나 보내지 않았습니다. 입력한 값은 지웠습니다.',
   noPasskeySession: '패스키로 로그인한 세션에서만 웹 서명을 할 수 있습니다.',
   noSigner: '로그인한 서명자의 활성 패스키를 찾지 못했습니다.',
   signersFailed: '패스키 목록을 불러오지 못했습니다. 잠시 후 다시 시도하세요.',
   connect: '서버에 연결하지 못했습니다. 아무것도 서명하거나 보내지 않았습니다. 입력한 값은 지웠습니다.',
   unknownOutcome: ERROR_TEXT.outcome_unknown,
-  guard: '입력한 토큰 값이 아직 전송되지 않았습니다. 이동하지 않았습니다. 이 화면의 "취소"를 눌러 값을 지운 뒤 나가세요.',
-  badRef: '이름은 소문자로 시작하고 소문자·숫자·하이픈만 써서 40자 이내로 정확히 적으세요(앞뒤 공백도 안 됩니다).',
+  guard: '입력한 토큰 값이 남아 있어 이동하지 않았습니다\n"취소"로 값을 지운 뒤 나가세요',
+  badRef: '이름은 소문자로 시작하고 소문자·숫자·하이픈만, 40자 이내로 적으세요(공백 없이)',
   badKind: ERROR_TEXT.bad_kind,
-  badExpires: '만료일은 YYYY-MM-DD 형식의 실제 날짜(2000~9999년)이어야 하고, 적지 않으려면 비워 두세요.',
-  pastExpires: '만료일이 이미 지났습니다. 오늘(UTC, 이 브라우저의 시계 기준) 이후의 날짜를 쓰거나 비워 두세요.',
-  hintHost: 'GitLab·GitHub 토큰은 만료일을 적는 것을 권장합니다(임박하면 화면 위쪽에서 알려 드립니다). 직접 적은 날짜이며 서버가 GitLab·GitHub에 확인하지 않습니다. 날짜는 UTC로 셉니다.',
-  hintOther: '비워 두면 만료일 없음으로 저장됩니다. 직접 적은 날짜이며 서버가 확인하지 않습니다. 날짜는 UTC로 셉니다.',
-  delName: '삭제할 토큰의 이름을 정확히 입력하세요(대소문자·공백까지 같아야 합니다).',
+  badExpires: '만료일은 YYYY-MM-DD 형식(2000~9999년)이어야 합니다. 없으면 비워 두세요',
+  pastExpires: '만료일이 이미 지났습니다(UTC, 이 브라우저 시계 기준). 이후 날짜를 쓰거나 비워 두세요',
+  hintHost: '적기를 권장합니다(임박하면 위쪽에 알림). 직접 적은 날짜(UTC)이며 GitLab·GitHub에 확인하지 않습니다',
+  hintOther: '비워 두면 만료일 없음. 직접 적은 날짜(UTC)이며 서버가 확인하지 않습니다',
+  delName: '삭제할 토큰의 이름을 정확히 입력하세요(대소문자 구분)',
 };
 
 // --- helpers -------------------------------------------------------------------
@@ -789,9 +789,9 @@ export function tokensView(ctx) {
     ]);
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-tokens' }, '토큰'),
-      expiryBanner(st.list, st.warn),
+      expiryBanner(st.list, st.warn, { note: false }), // the footnote under the table says how the days are counted
       el('p', { class: 'lead' }, st.list.length === 0 ? '저장된 토큰이 없습니다.'
-        : '토큰 ' + st.list.length + '개. 토큰 값은 한 번 저장하면 다시 볼 수 없습니다. 추가·교체·삭제는 패스키 서명이 필요합니다.'),
+        : st.list.length + '개 · 값은 저장한 뒤 다시 볼 수 없습니다. 변경은 패스키 서명이 필요합니다'),
       el('div', { class: 'row' }, [
         el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'add', on: { click: () => openForm(null) } }, '토큰 추가'),
         ' ',
@@ -799,7 +799,7 @@ export function tokensView(ctx) {
       ]),
       noteNode(),
       st.list.length > 0 ? el('div', { class: 'card' }, [table]) : null,
-      el('p', { class: 'note' }, '남은 일수는 UTC 날짜로 셉니다. 만료일은 사용자가 직접 적은 날짜이며 서버가 GitLab·GitHub에 확인하지 않습니다. 설정 파일의 키는 여기서 지울 수 없고, 같은 이름의 저장된 키로 교체할 수 있습니다.'),
+      el('p', { class: 'note', 'data-note': 'expiry' }, '만료일은 직접 적은 날짜(UTC)이며 GitLab·GitHub에 확인하지 않습니다\n설정 파일의 키는 지울 수 없고 같은 이름으로 교체할 수 있습니다'),
     ]);
   }
 
@@ -847,11 +847,11 @@ export function tokensView(ctx) {
     ]);
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-tokens' }, f.replace ? '토큰 교체' : '토큰 추가'),
-      el('p', { class: 'lead' }, '값은 이 화면에서만 입력하고, 다음 화면에서 바뀔 내용을 확인한 뒤 패스키로 서명합니다. 서명에는 값의 해시만 묶이고, 값은 마지막 전송 한 번에만 실립니다.'),
+      el('p', { class: 'lead' }, '서명에는 값의 해시만 묶이고, 값은 마지막 전송 한 번에만 실립니다'),
       el('div', { class: 'form' }, [
-        field('종류', 't-kind', f.kind, f.replace ? el('span', { class: 'hint' }, '교체할 때는 종류와 이름을 바꿀 수 없습니다.') : null),
-        field('식별 라벨 (영문 소문자·숫자·-)', 'x-field-a', f.ref, el('span', { class: 'hint' }, '소문자로 시작, 소문자·숫자·하이픈, 40자 이내. openai 종류의 라벨은 openai 하나뿐입니다.')),
-        field('토큰 값', 'x-field-b', el('div', { class: 'ovlbox' }, [f.value, f.mask, f.len]), el('span', { class: 'hint' }, '32~512자의 인쇄 가능한 ASCII 문자, 공백 없음. 붙여넣어도 됩니다. 입력한 값은 가려지고, 확인 화면에는 마지막 4자만 보입니다.')),
+        field('종류', 't-kind', f.kind, f.replace ? el('span', { class: 'hint' }, '교체할 때는 종류와 이름을 바꿀 수 없습니다') : null),
+        field('식별 라벨 (영문 소문자·숫자·-)', 'x-field-a', f.ref, el('span', { class: 'hint' }, '소문자·숫자·하이픈, 40자 이내. openai 종류는 openai 하나뿐')),
+        field('토큰 값', 'x-field-b', el('div', { class: 'ovlbox' }, [f.value, f.mask, f.len]), el('span', { class: 'hint' }, '공백 없는 ASCII 32~512자. 값은 가려지고 확인 화면에는 마지막 4자만 보입니다')),
         field('만료일 (선택)', 't-expires', f.expires, f.hint),
         f.problem,
         noteNode(),
@@ -868,10 +868,10 @@ export function tokensView(ctx) {
     const d = st.del;
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-tokens' }, '토큰 삭제'),
-      el('p', { class: 'lead' }, '삭제하면 저장된 값이 지워집니다. 삭제할 토큰의 이름을 그대로 입력하면 다음 화면에서 패스키로 서명합니다.'),
+      el('p', { class: 'lead' }, '저장된 값이 지워집니다. 이름을 그대로 입력한 뒤 서명합니다'),
       el('div', { class: 'form' }, [
         el('p', {}, ['삭제할 토큰: ', el('span', { class: 'mono' }, d.ref)]),
-        el('div', { class: 'field' }, [el('label', { for: 't-confirm-ref' }, '이름 확인'), d.input, el('span', { class: 'hint' }, '위 이름과 똑같이 입력하세요.')]),
+        el('div', { class: 'field' }, [el('label', { for: 't-confirm-ref' }, '이름 확인'), d.input, el('span', { class: 'hint' }, '위 이름과 똑같이 입력하세요')]),
         d.problem,
         noteNode(),
         el('div', { class: 'row' }, [
@@ -909,10 +909,10 @@ export function tokensView(ctx) {
     const msgText = st.problems.length === 0 ? st.resp.message : '';
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-tokens' }, '변경 내용 확인'),
-      el('p', { class: 'lead' }, '아래 내용이 전부입니다. 서명하면 바로 적용됩니다.'),
+      el('p', { class: 'lead' }, '서명하면 바로 적용됩니다'),
       el('ul', { class: 'pfacts', 'aria-label': '바뀌는 내용' }, facts),
       isSet && st.problems.length === 0
-        ? el('p', { class: 'note' }, '토큰 값 전체는 이 화면에 다시 표시되지 않습니다. 위의 마지막 4자와 해시 앞 8자로 방금 입력한 값이 맞는지만 확인하세요.')
+        ? el('p', { class: 'note' }, '값 전체는 다시 보이지 않습니다. 마지막 4자와 해시 앞 8자로 입력한 값인지 확인하세요')
         : null,
       st.problems.length === 0
         ? el('section', { class: 'sec', 'aria-labelledby': 'h-says' }, [
@@ -924,7 +924,7 @@ export function tokensView(ctx) {
         ? el('section', { class: 'sec', 'aria-labelledby': 'h-msg' }, [
           el('h2', { id: 'h-msg' }, '서명할 메시지 (서버가 만든 원문)'),
           el('pre', { class: 'msg', role: 'region', tabindex: '0', 'aria-label': '서명할 메시지' }, msgText),
-          el('p', { class: 'note' }, '이 화면은 위 내용으로 변경의 해시와 메시지를 직접 다시 만들어 서버가 보낸 것과 같을 때만 서명 단추를 보여 줍니다. 5분 안에 서명해야 합니다.'),
+          el('p', { class: 'note' }, '5분 안에 서명하세요. 서명 단추는 이 화면이 다시 만든 해시와 메시지가 서버 것과 같을 때만 나옵니다'),
         ])
         : null,
       controls,

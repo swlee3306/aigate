@@ -655,6 +655,11 @@ test('TestExpiryBannerWithin14DaysAndPast', async () => {
   const ctx = await mount();
   assert.equal(byData(ctx.root, 'banner', 'expiry').length, 1);
   assert.match(text(byData(ctx.root, 'banner', 'expiry')[0]), /토큰 2개가 14일 안에/);
+  // P2 copy: how the days are counted is said ONCE on this screen (the footnote under the table), not in the banner too
+  const said = (re) => findAll(ctx.root, (e) => e.tagName === 'P' && re.test(text(e))).length;
+  assert.equal(said(/직접 적은 날짜/), 1, 'the self-typed-date fact once');
+  assert.equal(said(/UTC/), 1, 'the UTC fact once');
+  assert.match(text(byData(ctx.root, 'note', 'expiry')[0]), /GitLab·GitHub에 확인하지 않/);
   const calm = await mount({ '/api/v1/settings/tokens': LIST_CONFIG });
   assert.equal(byData(calm.root, 'banner', 'expiry').length, 0);
   // and on the projects screen (a small shared component)
