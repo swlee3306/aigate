@@ -197,7 +197,7 @@ function ctxFor(over) {
   return ctx;
 }
 const posts = (ctx, path) => ctx.posts.filter((p) => p.path === path);
-const signBtn = (ctx) => byLabel(ctx.root, '패스키로 서명')[0];
+const signBtn = (ctx) => byLabel(ctx.root, '패스키로 승인')[0];
 const waitSignable = (ctx) => until(() => !!signBtn(ctx), 'sign button');
 const facts = (ctx) => Object.fromEntries(byData(ctx.root, 'field').map((e) => [e.getAttribute('data-field'), text(e)]));
 const rowOf = (ctx, needle) => findAll(ctx.root, (e) => e.tagName === 'TR' && text(e).includes(needle))[0];
@@ -515,7 +515,7 @@ test('TestPublicConfirmationBold', async () => {
     const c = await mountProjects({ 'POST /api/v1/projects/create/propose': fn });
     await toCreateConfirm(c, 'gh', { ...GH_CREATE, visibility: 'public' });
     assert.equal(byData(c.root, 'warn', 'mismatch').length, 1, name);
-    assert.equal(byLabel(c.root, '패스키로 서명').length, 0, name);
+    assert.equal(byLabel(c.root, '패스키로 승인').length, 0, name);
   }
 });
 
@@ -612,7 +612,7 @@ test('TestSignOnlyWhenChangeMatchesW3e', async () => {
     for (const [name, fn] of Object.entries({ ...common, ...c.extra })) {
       const ctx = await c.mount({ ['POST /api/v1/projects/' + c.path + '/propose']: fn });
       assert.equal(byData(ctx.root, 'warn', 'mismatch').length, 1, kind + ' / ' + name + ': warning shown');
-      assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, kind + ' / ' + name + ': no sign button');
+      assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, kind + ' / ' + name + ': no sign button');
       assert.equal(auth.gets.length, 0, kind + ' / ' + name + ': nothing signed');
       assert.equal(posts(ctx, '/api/v1/projects/' + c.path + '/apply').length, 0, kind + ' / ' + name);
     }
@@ -629,7 +629,7 @@ test('TestSignOnlyWhenChangeMatchesW3e', async () => {
     fillProvider(ctx, { id: 'gh2', token: 'github-main' });
     click(proposeBtn(ctx));
     await until(() => byData(ctx.root, 'warn', 'mismatch').length === 1, name);
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, name);
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, name);
   }
   // Go's own previews and messages are accepted for the new actions
   for (const [name, mk] of Object.entries({
@@ -793,7 +793,7 @@ test('TestAttachRemoteFlow', async () => {
     click(proposeBtn(atPropose));
     await until(() => problemText(atPropose).includes(P.failureText(apiError(409, code), 'github')), code + ' at propose');
     assert.ok(!text(atPropose.root).includes('SERVER-WORDS'));
-    assert.equal(byLabel(atPropose.root, '패스키로 서명').length, 0);
+    assert.equal(byLabel(atPropose.root, '패스키로 승인').length, 0);
     const atApply = await mountProjects({ 'POST /api/v1/projects/attach/apply': () => { throw apiError(409, code, SECRET); } });
     await toAttachConfirm(atApply, 'plain-app', { provider: 'gh', remote: 'octo/Plain-App' });
     await waitSignable(atApply);
@@ -801,7 +801,7 @@ test('TestAttachRemoteFlow', async () => {
     await until(() => byData(atApply.root, 'result', 'error').length === 1, code + ' at apply');
     assert.ok(text(atApply.root).includes(P.failureText(apiError(409, code), 'github')), code);
     assert.ok(!text(atApply.root).includes('SERVER-WORDS'));
-    assert.equal(byLabel(atApply.root, '패스키로 서명').length, 0, 'a refused change is never signed again');
+    assert.equal(byLabel(atApply.root, '패스키로 승인').length, 0, 'a refused change is never signed again');
     assert.equal(posts(atApply, '/api/v1/projects/attach/apply').length, 1);
   }
   assert.match(P.ERROR_TEXT.static_remote_wins, /--git-remote-for|서버 설정/);
@@ -855,7 +855,7 @@ test('TestAllNewErrorCodesFixedTextsW3e', async () => {
       const want = P.failureText(apiError(0, code), 'github'); // both screens use a github provider
       assert.ok(shown.includes(want), name + ' ' + code);
       assert.ok(!shown.includes('SERVER-WORDS'), name + ' ' + code);
-      assert.equal(byLabel(c.root, '패스키로 서명').length, 0, name + ' ' + code + ': spent, not signable again');
+      assert.equal(byLabel(c.root, '패스키로 승인').length, 0, name + ' ' + code + ': spent, not signable again');
     }
   }
   // key_expired at propose-time or apply-time: the screen says to propose again and offers a new start, no re-sign
@@ -907,7 +907,7 @@ test('TestOutcomeUnknownNoAutoRetryW3e', async () => {
     assert.equal(posts(ctx, '/api/v1/projects/' + fl.path + '/apply').length, 1, name + ': never retried');
     assert.equal(posts(ctx, '/api/v1/projects/' + fl.path + '/propose').length, 1, name + ': never proposed again');
     assert.equal(auth.gets.length, signedBefore + 1, name + ': never signed again');
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, name);
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, name);
     assert.equal(byLabel(ctx.root, '다시 복제').length, 0, name);
     assert.ok(!text(ctx.root).includes('변경은 적용되지 않았습니다'), name + ': claims nothing about "not applied"');
   }
@@ -1343,7 +1343,7 @@ test('TestAdversarialServerCannotAddOrDropFieldsW3e', async () => {
     // either the mismatch warning or the form's own refusal; never a sign button
     const refused = byData(ctx.root, 'warn', 'mismatch').length === 1 || byData(ctx.root, 'problem', 'form').some((e) => text(e) !== '');
     assert.ok(refused, name + ': refused visibly');
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, name);
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, name);
     assert.equal(auth.gets.length, 0, name);
     assert.equal(posts(ctx, '/api/v1/projects/create/apply').length, 0, name);
   }
@@ -1358,7 +1358,7 @@ test('TestAdversarialServerCannotAddOrDropFieldsW3e', async () => {
     await toCreateConfirm(ctx, 'gh', { ...GH_CREATE, visibility: 'public' });
     const refused = byData(ctx.root, 'warn', 'mismatch').length === 1 || byData(ctx.root, 'problem', 'form').some((e) => text(e) !== '');
     assert.ok(refused, name + ': refused visibly');
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, name);
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, name);
     assert.equal(auth.gets.length, 0, name);
   }
 });
@@ -1396,12 +1396,12 @@ test('TestAttachWriteWarnsThatLocalHistoryMayBePushedW3e', async () => {
   for (const [name, fn] of Object.entries({ drop, twice })) {
     const c = await mount('write', { 'POST /api/v1/projects/attach/propose': fn });
     assert.equal(byData(c.root, 'warn', 'mismatch').length, 1, name);
-    assert.equal(byLabel(c.root, '패스키로 서명').length, 0, name);
+    assert.equal(byLabel(c.root, '패스키로 승인').length, 0, name);
   }
   const forRead = async (b) => { const q = await proposeFor(b); return { ...q, preview: [q.preview[0], q.preview[1], q.preview[2], WARN, ...q.preview.slice(3)] }; };
   const c3 = await mount('read', { 'POST /api/v1/projects/attach/propose': forRead });
   assert.equal(byData(c3.root, 'warn', 'mismatch').length, 1, 'warning for a read');
-  assert.equal(byLabel(c3.root, '패스키로 서명').length, 0);
+  assert.equal(byLabel(c3.root, '패스키로 승인').length, 0);
   // a link never carries it
   const l = await mountProjects();
   await toLinkConfirm(l, { provider: 'gh', remote: 'octo/Hello-World', publish: 'write' });

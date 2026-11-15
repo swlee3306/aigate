@@ -1578,7 +1578,7 @@ export function projectsView(ctx) {
         st.signer && supported()
           ? el('button', {
             type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'sign', disabled: st.busy, on: { click: onSign },
-          }, '패스키로 서명하고 적용')
+          }, '패스키로 승인')
           : null,
       ]);
     }

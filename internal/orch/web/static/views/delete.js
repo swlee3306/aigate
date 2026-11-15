@@ -15,7 +15,7 @@
 //    follow-up "등록 지우기" (a second, separately signed remove_project, never started or signed
 //    automatically) stays only for a remote deletion without also_local and for rows already marked
 //    remote_deleted_at;
-//  * W3g: "배포 키도 함께 떼기" (signed `detach_key`) is offered on the local removal only when the
+//  * W3g: "배포 키도 함께 삭제" (signed `detach_key`) is offered on the local removal only when the
 //    removal preview says the key can be detached; it is checked by default, and unchecking it says
 //    plainly that the key stays at the remote;
 //  * an unknown outcome is never retried and never signed again: the lists are read again and a fixed
@@ -55,7 +55,7 @@ export const DEL_TEXT = {
   busy: '대기·실행·승인 대기 중인 작업이 있어 지울 수 없습니다\n작업이 끝나거나 취소된 뒤 다시 시도하세요',
   busyUnknown: '진행 중인 작업을 확인하지 못해 지금은 지울 수 없습니다\n잠시 후 다시 시도하세요',
   localUnsafe: '복제본 폴더가 이 도구가 지울 수 있는 모양이 아니라 지울 수 없습니다\n서버 관리자가 확인해야 합니다',
-  irreversible: '[중요] 되돌릴 수 없습니다. 복제본과 원격에 올리지 않은 커밋·변경은 복구할 수 없습니다',
+  irreversible: '[중요] 되돌릴 수 없습니다. 원격에 올리지 않은 커밋과 변경은 서버의 작업 폴더와 함께 사라집니다',
   irreversibleRemote: '[중요] 원격 저장소 삭제는 되돌릴 수 없습니다',
   remoteAlreadyGone: '[중요] 원격 저장소는 이미 지워졌습니다. 복제본이 유일한 사본일 수 있습니다\n필요한 것은 먼저 다른 곳에 옮겨 두세요',
   noRemoteDelete: {
@@ -76,10 +76,10 @@ export const DEL_TEXT = {
   typedHint: '이름이 글자 그대로 같아야 다음으로 갈 수 있습니다. 붙여넣어도 됩니다',
   alsoLabel: '이어서 복제본, 배포 키 폴더, 등록도 지우기',
   alsoHint: '등록도 같은 서명으로 지웁니다. 두 번째 서명은 없습니다',
-  detachLabel: '배포 키도 함께 떼기',
+  detachLabel: '배포 키도 함께 삭제',
   detachHint: '지우기 전에 원격 저장소에서 배포 키를 먼저 뗍니다(같은 서명)\n떼지 못하거나 결과를 알 수 없으면 등록과 복제본은 지우지 않습니다',
   detachShared: 'GitLab 공용 키라 지문으로 확인합니다',
-  detachMaybeGone: '원격 저장소가 이미 지워졌을 수 있어 "배포 키도 함께 떼기"를 꺼 두었습니다\n저장소가 아직 있으면 체크하세요',
+  detachMaybeGone: '원격 저장소가 이미 지워졌을 수 있어 "배포 키도 함께 삭제"를 꺼 두었습니다\n저장소가 아직 있으면 체크하세요',
   keyRemains: '[중요] 키가 원격에 남습니다. 직접 지우세요',
   legacyBody: '처음부터 있던 프로젝트입니다. 복제본과 등록을 지우면 이 저장소로는 더 작업을 낼 수 없습니다\n원격 저장소와 작업 기록은 남습니다',
   legacyTyped: '프로젝트 이름을 한 번 더 입력하세요',
@@ -93,7 +93,7 @@ export const DEL_TEXT = {
     [ACTION_CLEAR_ORPHAN]: '고아 기록이 지워졌는지 알 수 없습니다. 자동으로 다시 시도하지 않았습니다\n다시 읽은 목록(알림 포함)을 확인하세요',
   },
   partialRemote: '원격 저장소가 지워졌는지 알 수 없습니다. 자동으로 다시 시도하지 않았고 복제본은 지우지 않았습니다',
-  partialRemoteDo: 'GitHub·GitLab에서 확인하세요. 저장소가 아직 있으면 "원격 저장소 다시 지우기"(새 서명)\n이미 없으면 "배포 키도 함께 떼기"를 끄고 "복제본과 등록 지우기"',
+  partialRemoteDo: 'GitHub·GitLab에서 확인하세요. 저장소가 아직 있으면 "원격 저장소 다시 지우기"(새 서명)\n이미 없으면 "배포 키도 함께 삭제"를 끄고 "복제본과 등록 지우기"',
   noResult: '서버의 답이 요청과 맞지 않아 결과를 확인하지 못했습니다. 자동으로 다시 시도하지 않았습니다\n다시 읽은 목록을 확인하세요',
   orphanCreated: '이 도구가 만든 저장소가 남아 있을 수 있습니다. GitHub·GitLab에서 직접 지운 뒤 이 기록을 지우세요\n저장소를 두고 기록만 지우면 같은 이름으로 다시 만들 수 없습니다',
   orphanLinked: '원래 있던 저장소입니다. 저장소는 절대 지우지 마세요\n필요하면 Deploy keys에서 orchd로 시작하는 키만 직접 지우세요',
@@ -129,10 +129,10 @@ export const DEL_FAIL = {
 };
 // W3g: the remove flow's own sentences (G-D6 reuses the codes; the page words them for this flow).
 export const DEL_REMOVE_TEXT = {
-  keyUnavailable: '배포 키를 읽지 못해 함께 뗄 수 없습니다. 아무것도 지우지 않았습니다\n"배포 키도 함께 떼기"를 끄고 진행할 수 있습니다(키는 원격에 남음)',
+  keyUnavailable: '배포 키를 읽지 못해 함께 뗄 수 없습니다. 아무것도 지우지 않았습니다\n"배포 키도 함께 삭제"를 끄고 진행할 수 있습니다(키는 원격에 남음)',
   brokerUnavailable: '서버가 처리하지 않았습니다. 아무것도 지우지 않았습니다\n목록을 다시 읽은 뒤 다시 시도하세요',
   unknownDetach: '배포 키 떼기와 등록 지우기의 결과를 알 수 없습니다. 키는 이미 떼어졌을 수 있습니다\n자동으로 다시 시도하지 않았습니다. Deploy keys와 목록을 확인하세요',
-  detachRefused: '배포 키를 떼지 못해 아무것도 지우지 않았습니다. 등록과 복제본은 그대로입니다\n키를 남기고 지우려면 "배포 키도 함께 떼기"를 끄고 새 변경에 서명하세요',
+  detachRefused: '배포 키를 떼지 못해 아무것도 지우지 않았습니다. 등록과 복제본은 그대로입니다\n키를 남기고 지우려면 "배포 키도 함께 삭제"를 끄고 새 변경에 서명하세요',
   partialDetach: '배포 키는 이미 떼어졌을 수 있습니다. 등록과 복제본은 지우지 않았고 자동으로 다시 시도하지 않았습니다\nDeploy keys를 확인한 뒤 "복제본과 등록 지우기"를 새로 서명하세요',
 };
 // The causes behind the codes above (one tap away; never the only statement of a fact the person must read).
@@ -146,7 +146,7 @@ export const DEL_REMOVE_WHY = {
   brokerUnavailable: '서버 구성 요소(broker와 orchd)의 버전이 서로 맞지 않거나, 그사이 프로젝트 상태가 바뀌었거나, 등록부 서비스에 연결하지 못했습니다.',
   unknownDetach: '필요하면 처음부터 새로 서명하세요.',
   detachRefused: '원인: 제공자가 거부했거나, 연결하지 못했거나, 원격 정보가 바뀌었거나, 뗄 키가 하나로 정해지지 않았거나, 이 서버의 배포 키가 등록할 때의 키와 다름. 토큰 권한과 원격 저장소의 Deploy keys를 확인하세요.',
-  partialDetach: '키가 이미 없으면 "배포 키도 함께 떼기"를 끄고 서명하세요.',
+  partialDetach: '키가 이미 없으면 "배포 키도 함께 삭제"를 끄고 서명하세요.',
 };
 const DETACH_REFUSALS = ['remove_refused', 'remote_changed', 'provider_unreachable', 'provider_rate_limited', 'github_refused', 'gitlab_refused', 'bad_url', 'token_ref_unknown',
   'key_not_found', 'deploy_key_mismatch', 'no_remote'];
@@ -806,7 +806,7 @@ export function makeDelete(ctx, host) {
         factItem('복제본 폴더', inline(row.path, 200), { 'data-field': 'path' }),
         factItem('원격에 올라가지 않은 커밋', pv.unpushed_known ? pv.unpushed_commits + '개' : '알 수 없음 — 있을 수 있습니다', { 'data-field': 'unpushed' }),
         factItem('수정한 파일', pv.changed_known ? pv.changed_files + '개' : '알 수 없음 — 변경이 있을 수 있습니다', { 'data-field': 'changed' }),
-        detachOffered() ? factItem('배포 키도 함께 떼기', detachKey() ? '예 — ' + keyTarget() : '아니오 — 키는 원격 저장소 ' + d.opts.remote.path + '에 남습니다. 직접 지우세요', { 'data-field': 'detach' }) : null,
+        detachOffered() ? factItem('배포 키도 함께 삭제', detachKey() ? '예 — ' + keyTarget() : '아니오 — 키는 원격 저장소 ' + d.opts.remote.path + '에 남습니다. 직접 지우세요', { 'data-field': 'detach' }) : null,
       ].filter(Boolean)),
       pv.static_remote ? el('p', { class: 'note', 'data-note': 'static' }, DEL_TEXT.legacyStatic) : null,
       warnBox(DEL_TEXT.irreversible, 'irreversible'),
@@ -853,35 +853,35 @@ export function makeDelete(ctx, host) {
     let warn = null;
     if (s.action === ACTION_REMOVE_PROJECT) {
       lead = f.detach_key
-        ? '서명하면 배포 키를 먼저 떼고 등록, 복제본, 배포 키 폴더를 바로 지웁니다. 원격 저장소는 남습니다'
-        : '서명하면 등록, 복제본, 배포 키 폴더를 바로 지웁니다. 원격 저장소는 남습니다';
-      facts.push(factItem('프로젝트', s.subject, { 'data-field': 'id' }), factItem('범위', '복제본과 등록만(원격 저장소는 남음)', { 'data-field': 'scope' }));
+        ? '승인하면 배포 키를 먼저 삭제하고, 프로젝트 목록 항목과 서버의 작업 폴더를 바로 지웁니다. 원격 저장소는 남습니다'
+        : '승인하면 프로젝트 목록 항목과 서버의 작업 폴더를 바로 지웁니다. 원격 저장소는 남습니다';
+      facts.push(factItem('프로젝트', s.subject, { 'data-field': 'id' }));
       if (f.legacy_ack) facts.push(factItem('두 번째 확인', '확인함', { 'data-field': 'legacy_ack' }));
       const remote = remoteOf(d.row);
       if (f.detach_key && remote !== null && d.pv && d.pv.detach_key_available === true) {
         const k = keyIdentity();
-        facts.push(factItem('배포 키', '지우기 전에 먼저 뗌', { 'data-field': 'detach_key' }),
-          factItem('키를 떼는 원격 저장소', k.repo, { 'data-field': 'key_repo' }));
-        if (k.title !== null) facts.push(factItem('떼는 키 제목', k.title, { 'data-field': 'key_title' }));
+        facts.push(factItem('배포 키', '지우기 전에 먼저 삭제함', { 'data-field': 'detach_key' }),
+          factItem('키를 삭제하는 원격 저장소', k.repo, { 'data-field': 'key_repo' }));
+        if (k.title !== null) facts.push(factItem('삭제할 키 제목', k.title, { 'data-field': 'key_title' }));
         else facts.push(factItem('키 확인 방법', DEL_TEXT.detachShared, { 'data-field': 'key_shared' }));
-        facts.push(factItem('떼는 키 지문(서버 값)', inline(flow.resp.deploy_key_fingerprint, 80), { 'data-field': 'key_fingerprint' }));
+        facts.push(factItem('삭제할 키 지문(서버 값)', inline(flow.resp.deploy_key_fingerprint, 80), { 'data-field': 'key_fingerprint' }));
       } else {
-        facts.push(factItem('배포 키', '떼지 않고 그대로 둠', { 'data-field': 'detach_key' }));
+        facts.push(factItem('배포 키', '삭제하지 않음', { 'data-field': 'detach_key' }));
       }
       warn = el('div', {}, [warnBox(DEL_TEXT.irreversible, 'irreversible'), !f.detach_key && remote !== null && !d.opts.gone ? keyRemainsBox() : null].filter(Boolean));
     } else if (s.action === ACTION_DELETE_REMOTE_REPO) {
-      lead = '서명하면 원격 저장소를 바로 지웁니다. 되돌릴 수 없습니다';
+      lead = '승인하면 원격 저장소를 바로 지웁니다. 되돌릴 수 없습니다';
       facts.push(factItem('프로젝트', s.subject, { 'data-field': 'id' }), factItem('원격 저장소', f.remote_path, { 'data-field': 'remote_path' }),
         factItem('저장소 번호', f.remote_id, { 'data-field': 'remote_id' }), factItem('입력한 저장소 이름', f.confirm_name, { 'data-field': 'confirm_name' }),
-        factItem('복제본·등록', f.also_local ? '같은 서명으로 함께 지움' : '지우지 않고 남김', { 'data-field': 'also_local' }));
+        factItem('작업 폴더·목록 항목', f.also_local ? '같은 승인으로 함께 지움' : '지우지 않고 남김', { 'data-field': 'also_local' }));
       warn = warnBox(DEL_TEXT.irreversibleRemote, 'remote-irreversible', DEL_WHY.irreversibleRemote);
     } else if (s.action === ACTION_REMOVE_DEPLOY_KEY) {
-      lead = '서명하면 원격 저장소에서 이 서버의 배포 키만 뗍니다. 저장소와 다른 키는 남습니다';
+      lead = '승인하면 원격 저장소에서 이 서버의 배포 키만 삭제합니다. 저장소와 다른 키는 남습니다';
       facts.push(factItem('프로젝트', s.subject, { 'data-field': 'id' }), factItem('원격 저장소', f.remote_path, { 'data-field': 'remote_path' }),
-        factItem('떼는 배포 키 지문(서버 값)', inline(flow.resp.deploy_key_fingerprint, 80), { 'data-field': 'fingerprint' }));
+        factItem('삭제할 배포 키 지문(서버 값)', inline(flow.resp.deploy_key_fingerprint, 80), { 'data-field': 'fingerprint' }));
       warn = el('div', { class: 'trunc', role: 'note', 'data-emph': 'key-detach' }, [el('strong', {}, '[중요] 키를 떼면 이 서버는 이 저장소를 복제하거나 게시하지 못합니다')]);
     } else {
-      lead = '서명하면 이 서버의 고아 기록 한 줄을 지웁니다. 원격에서는 아무것도 지우지 않습니다';
+      lead = '승인하면 이 서버의 고아 기록 한 줄을 지웁니다. 원격에서는 아무것도 지우지 않습니다';
       facts.push(factItem('제공자', s.subject, { 'data-field': 'provider' }), factItem('기록', f.project, { 'data-field': 'project' }));
     }
     return confirmPanel(flow, { title: '변경 내용 확인', lead, warn, facts, extra: [], onSign: () => flow.sign(), onCancel: backFromFlow });
@@ -1015,7 +1015,7 @@ export function makeDelete(ctx, host) {
         : '할 일: 등록은 남아 있습니다\n목록을 확인한 뒤 "복제본과 등록 지우기"를 새로 서명하세요';
       kids.push(el('p', { class: 'note', 'data-note': 'todo' }, todo));
       if (det.registryRemoved) {
-        kids.push(whyBox('또는 같은 경로를 다시 등록한 뒤 "배포 키도 함께 떼기"를 끄고 "복제본과 등록 지우기"를 새로 서명해 정리하세요. ' +
+        kids.push(whyBox('또는 같은 경로를 다시 등록한 뒤 "배포 키도 함께 삭제"를 끄고 "복제본과 등록 지우기"를 새로 서명해 정리하세요. ' +
           (det.keyState !== null ? '배포 키는 이미 처리되었습니다. ' : det.remoteDeleted ? '원격 저장소는 이미 지워졌습니다. ' : '') + '처음부터 있던 프로젝트는 두 번째 확인이 다시 필요합니다.', { 'data-why': 'todo' }));
       }
       if (det.clone === 'moved_aside' || det.key === 'moved_aside') kids.push(el('p', { class: 'note' }, '.deleting- 폴더는 서버를 다시 시작하면 정리됩니다(관리자가 직접 지워도 됨)'));

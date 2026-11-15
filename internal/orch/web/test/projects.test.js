@@ -117,7 +117,7 @@ async function toConfirm(ctx, o) {
   await until(() => !!byId(ctx.root, 'h-says') || findAll(ctx.root, (e) => e.getAttribute('data-warn') === 'mismatch').length > 0, 'confirm');
   await ctx.settle();
 }
-const signBtn = (ctx) => byLabel(ctx.root, '패스키로 서명')[0];
+const signBtn = (ctx) => byLabel(ctx.root, '패스키로 승인')[0];
 async function waitSignable(ctx) {
   await until(() => !!signBtn(ctx), 'sign button');
 }
@@ -219,7 +219,7 @@ test('TestSignButtonDisabledUntilChangeMatches', async () => {
   const bad = (mut) => async () => {
     const ctx = await mount({ 'POST /api/v1/projects/propose': async (body) => mut(await proposalFor(body)) });
     await toConfirm(ctx);
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, 'no sign button');
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, 'no sign button');
     assert.equal(buttons(ctx.root).filter((b) => /서명/.test(text(b))).length, 0);
     assert.equal(findAll(ctx.root, (e) => e.getAttribute('data-warn') === 'mismatch').length, 1);
     assert.match(text(ctx.root), /서버가 보낸 변경 내용이 화면의 내용과 맞지 않아 서명할 수 없습니다/);
@@ -240,7 +240,7 @@ test('TestSignButtonDisabledUntilChangeMatches', async () => {
   const ok = await mount();
   await toConfirm(ok);
   await waitSignable(ok);
-  assert.equal(byLabel(ok.root, '패스키로 서명').length, 1);
+  assert.equal(byLabel(ok.root, '패스키로 승인').length, 1);
   assert.equal(findAll(ok.root, (e) => e.getAttribute('data-warn') === 'mismatch').length, 0);
 });
 
@@ -343,7 +343,7 @@ test('TestApplyErrorsFixedTexts', async () => {
     assert.ok(!shown.includes('img') && !shown.includes('javascript') && !shown.includes('evil'), 'server text not shown for ' + code);
     assert.ok(!text(ctx.root).includes('evil'));
     // a spent proposal can not be signed again
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, 'no second sign button after ' + code);
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, 'no second sign button after ' + code);
     assert.equal(posts(ctx, '/api/v1/projects/apply').length, 1);
     if (code === 'outcome_unknown') {
       assert.match(shown, /목록을 다시 읽어/);
@@ -556,7 +556,7 @@ test('TestNeedsPasskeySession', async () => {
   const tokenCtx = await mount(null, { session: { principal: 'mac-ssh', kind: 'token', expires: '' } });
   await toConfirm(tokenCtx);
   await sleep(20);
-  assert.equal(byLabel(tokenCtx.root, '패스키로 서명').length, 0);
+  assert.equal(byLabel(tokenCtx.root, '패스키로 승인').length, 0);
   assert.match(text(tokenCtx.root), /패스키로 로그인한 세션에서만/);
 });
 
@@ -648,7 +648,7 @@ test('TestCancelDuringProposeDropsConfirmation', async () => {
   g.release();
   await ctx.settle();
   await sleep(20);
-  assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, 'no confirmation for an abandoned change');
+  assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, 'no confirmation for an abandoned change');
   assert.equal(findAll(ctx.root, (e) => e.tagName === 'H1' && /변경 내용 확인/.test(text(e))).length, 0);
   assert.equal(auth.gets.length, 0);
   // the page is not stuck busy: a new change can be proposed
@@ -731,13 +731,13 @@ test('TestPreviewMustAgreeWithAILine', async () => {
     b.checked = ai; fire(b, 'change');
     click(byLabel(ctx.root, '변경 내용 확인')[0]);
     await until(() => findAll(ctx.root, (e) => e.getAttribute('data-warn') === 'mismatch').length === 1, name);
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, name);
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, name);
   }
   // a set_flag whose sentences contradict the new value
   const ctx = await mount({ 'POST /api/v1/projects/propose': async (body) => ({ ...(await proposalFor(body)), preview: PROP_FLAG_OFF.preview }) });
   click(byLabel(ctx.root, 'AI 전송 켜기')[0]);
   await until(() => findAll(ctx.root, (e) => e.getAttribute('data-warn') === 'mismatch').length === 1, 'set_flag contradiction');
-  assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0);
+  assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0);
 });
 
 test('TestListReloadedAfterCheckTheListErrors', async () => {

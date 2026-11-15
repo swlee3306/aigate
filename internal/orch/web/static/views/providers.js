@@ -1053,7 +1053,7 @@ export function confirmPanel(flow, opts) {
     controls = el('div', { class: 'confirm' }, [
       flow.signerNote ? el('p', { class: 'note' }, flow.signerNote) : null,
       flow.signer && supported()
-        ? el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'sign', disabled: flow.busy, on: { click: opts.onSign } }, '패스키로 서명하고 적용')
+        ? el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'sign', disabled: flow.busy, on: { click: opts.onSign } }, '패스키로 승인')
         : null,
       flow.signer && supported() ? el('p', { class: 'hint' }, '5분 안에 한 번만 서명할 수 있습니다') : null,
     ]);
@@ -1069,7 +1069,7 @@ export function confirmPanel(flow, opts) {
     noteNode(flow.note),
     flow.problems.length === 0
       ? el('details', { class: 'proof' }, [
-        el('summary', {}, '서버가 보낸 설명과 서명 원문'),
+        el('summary', {}, '서명 내용 자세히 보기'),
         el('section', { class: 'sec', 'aria-labelledby': 'h-says' }, [
           el('h2', { id: 'h-says' }, '서버의 설명'),
           el('ul', {}, flow.resp.preview.map((x) => el('li', { 'data-preview': 'item' }, x))),

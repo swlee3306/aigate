@@ -164,7 +164,7 @@ function ctxFor(over, extra) {
   return ctx;
 }
 const posts = (ctx, path) => ctx.posts.filter((p) => p.path === path);
-const signBtn = (ctx) => byLabel(ctx.root, '패스키로 서명')[0];
+const signBtn = (ctx) => byLabel(ctx.root, '패스키로 승인')[0];
 const waitSignable = (ctx) => until(() => !!signBtn(ctx), 'sign button');
 const facts = (ctx) => Object.fromEntries(byData(ctx.root, 'field').map((e) => [e.getAttribute('data-field'), text(e)]));
 
@@ -568,7 +568,7 @@ test('TestSignOnlyWhenChangeMatches', async () => {
     const ctx = await mountProjects({ 'POST /api/v1/projects/create/propose': fn });
     await toCreateConfirm(ctx);
     assert.equal(byData(ctx.root, 'warn', 'mismatch').length, 1, name + ': warning shown');
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, name + ': no sign button');
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, name + ': no sign button');
     assert.equal(auth.gets.length, 0, name + ': nothing signed');
     assert.equal(posts(ctx, '/api/v1/projects/create/apply').length, 0, name);
   }
@@ -583,7 +583,7 @@ test('TestSignOnlyWhenChangeMatches', async () => {
     await openProviderForm(ctx, GOOD_PROVIDER);
     click(byLabel(ctx.root, '변경 내용 확인')[0]);
     await until(() => byData(ctx.root, 'warn', 'mismatch').length === 1, name);
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, name);
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, name);
     assert.equal(auth.gets.length, 0, name);
   }
   const ok = await mountProjects();

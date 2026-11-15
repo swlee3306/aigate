@@ -168,7 +168,7 @@ function ctxFor(over) {
   return ctx;
 }
 const posts = (ctx, path) => ctx.posts.filter((p) => p.path === path);
-const signBtn = (ctx) => byLabel(ctx.root, '패스키로 서명')[0];
+const signBtn = (ctx) => byLabel(ctx.root, '패스키로 승인')[0];
 const waitSignable = (ctx) => until(() => !!signBtn(ctx), 'sign button');
 const rowOf = (ctx, id) => findAll(ctx.root, (e) => e.tagName === 'TR' && text(findAll(e, (c) => c.getAttribute('data-label') === 'ID')[0] || e).trim() === id)[0];
 const proposeBtn = (ctx) => byTag(ctx.root, 'button').find((b) => b.getAttribute('data-focus-key') === 'propose');
@@ -1318,7 +1318,7 @@ test('TestDetachKeyCheckboxShownOnlyWhenAvailableDefaultChecked', async () => {
     assert.ok(box, id + ': the option is shown');
     assert.equal(box.getAttribute('type'), 'checkbox');
     assert.equal(box.checked, true, id + ': checked by default');
-    assert.ok(text(byData(ctx.root, 'detach', 'option')[0]).includes('배포 키도 함께 떼기'), id);
+    assert.ok(text(byData(ctx.root, 'detach', 'option')[0]).includes('배포 키도 함께 삭제'), id);
     assert.equal(byData(ctx.root, 'hint', 'detach-key').length, 0, id + ': the W3f "detach first" hint gives way to the option');
     assert.ok(text(byData(ctx.root, 'targets', 'list')[0]).includes('배포 키'), id + ': the provider key is listed as a target');
     click(proposeBtn(ctx));
@@ -1331,7 +1331,7 @@ test('TestDetachKeyCheckboxShownOnlyWhenAvailableDefaultChecked', async () => {
     await openDelete(ctx, id);
     await pick(ctx, 'local');
     assert.equal(detachBox(ctx), undefined, id + ': no option');
-    assert.ok(!text(ctx.root).includes('배포 키도 함께 떼기'), id);
+    assert.ok(!text(ctx.root).includes('배포 키도 함께 삭제'), id);
     await ackIfAsked(ctx);
     click(proposeBtn(ctx));
     await waitSignable(ctx);
@@ -1398,7 +1398,7 @@ test('TestConfirmationNamesRepoAndKeyTitleAndFingerprint', async () => {
   click(proposeBtn(ctx));
   await waitSignable(ctx);
   let f = factsOf(ctx);
-  assert.ok(f.detach_key.includes('먼저 뗌'), f.detach_key);
+  assert.ok(f.detach_key.includes('먼저 삭제함'), f.detach_key);
   assert.ok(f.key_repo.includes('octo/Hello-World') && f.key_repo.includes('ssh://git@github.com/octo/Hello-World') && f.key_repo.includes('GitHub'), f.key_repo);
   assert.ok(f.key_title.includes('orchd mine'), f.key_title);
   assert.ok(f.key_fingerprint.includes(FP), f.key_fingerprint);
@@ -1432,7 +1432,7 @@ test('TestUncheckedShowsKeyRemainsWarning', async () => {
   click(proposeBtn(ctx));
   await waitSignable(ctx);
   assert.deepEqual(posts(ctx, '/api/v1/projects/remove/propose')[0].body.fields, { scope: 'local', legacy_ack: false, detach_key: false });
-  assert.ok(factsOf(ctx).detach_key.includes('그대로 둠'));
+  assert.ok(factsOf(ctx).detach_key.includes('삭제하지 않음'));
   assert.ok(text(byData(ctx.root, 'emph', 'key-remains')[0]).includes('키가 원격에 남습니다. 직접 지우세요'), 'the confirmation says it too');
   await sign(ctx);
   await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'result');
@@ -1513,7 +1513,7 @@ test('TestAlsoLocalResultHasNoFollowUpSignature', async () => {
   assert.ok(!kept.includes('원격 없음') && !kept.includes('별도 서명'), kept);
   click(proposeBtn(ctx));
   await waitSignable(ctx);
-  assert.ok(factsOf(ctx).also_local.includes('등록'), factsOf(ctx).also_local);
+  assert.ok(factsOf(ctx).also_local.includes('목록 항목'), factsOf(ctx).also_local);
   await sign(ctx);
   await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'result');
   const steps = findAll(ctx.root, (e) => e.className === 'steps')[0];
@@ -1661,7 +1661,7 @@ test('TestRemoveResultShowsKeyStateW3g', async () => {
 test('TestRemoveFlowErrorTextsW3g', async () => {
   const RT = D.DEL_REMOVE_TEXT;
   // key line unavailable at propose: the remove flow's own sentence offers turning the option off
-  assert.ok(RT.keyUnavailable.includes('배포 키도 함께 떼기') && RT.keyUnavailable.includes('끄고') && RT.keyUnavailable.includes('아무것도 지우지 않았습니다'), RT.keyUnavailable);
+  assert.ok(RT.keyUnavailable.includes('배포 키도 함께 삭제') && RT.keyUnavailable.includes('끄고') && RT.keyUnavailable.includes('아무것도 지우지 않았습니다'), RT.keyUnavailable);
   const c1 = await mountProjects({ ...pvAvail('mine'), 'POST /api/v1/projects/remove/propose': () => { throw apiError(409, 'key_unavailable_for_removal', SECRET); } });
   await openDelete(c1, 'mine');
   await pick(c1, 'local');
@@ -1732,7 +1732,7 @@ test('TestRemoveFlowErrorTextsW3g', async () => {
     const todo = text(byData(c.root, 'note', 'todo')[0]);
     // P2 copy: what to do first stays in the note; the alternative recovery (re-register, option off) is behind '자세히'
     const alt = text(byData(c.root, 'why', 'todo')[0]);
-    assert.ok(todo.includes('등록은 이미 지워져') && alt.includes('"배포 키도 함께 떼기"를 끄고') && alt.includes('배포 키는 이미 처리되었습니다'), todo + ' / ' + alt);
+    assert.ok(todo.includes('등록은 이미 지워져') && alt.includes('"배포 키도 함께 삭제"를 끄고') && alt.includes('배포 키는 이미 처리되었습니다'), todo + ' / ' + alt);
   }
   for (const bad of [{ key_state: 'weird', key_detached: true }, { key_state: 'removed', key_detached: false }, { key_state: 'removed' }, { key_detached: true }]) {
     const detail = { remaining: ['clone'], clone: 'kept_in_place', key: 'removed', registry_removed: true, remote_deleted: false, reason: 'remove_failed', ...bad };
@@ -1750,9 +1750,9 @@ test('TestRemoveFlowErrorTextsW3g', async () => {
   await until(() => byData(c4.root, 'result', 'partial-local').length === 1, 'also_local partial');
   const todo4 = text(byData(c4.root, 'note', 'todo')[0]);
   const alt4 = text(byData(c4.root, 'why', 'todo')[0]);
-  assert.ok(todo4.includes('등록은 이미 지워져') && alt4.includes('"배포 키도 함께 떼기"를 끄고') && alt4.includes('원격 저장소는 이미 지워졌습니다'), todo4 + ' / ' + alt4);
+  assert.ok(todo4.includes('등록은 이미 지워져') && alt4.includes('"배포 키도 함께 삭제"를 끄고') && alt4.includes('원격 저장소는 이미 지워졌습니다'), todo4 + ' / ' + alt4);
   // delete_partial on the remote flow: the local path is taken with the option off (the repository may be gone)
-  assert.ok(D.DEL_TEXT.partialRemoteDo.includes('"배포 키도 함께 떼기"를 끄고'), D.DEL_TEXT.partialRemoteDo);
+  assert.ok(D.DEL_TEXT.partialRemoteDo.includes('"배포 키도 함께 삭제"를 끄고'), D.DEL_TEXT.partialRemoteDo);
   assert.ok(!text(c4.root).includes('SERVER-WORDS'));
 });
 
@@ -1760,7 +1760,7 @@ test('TestRemoveFlowErrorTextsW3g', async () => {
 
 test('TestDetachRefusedAfterSignatureSaysNothingChangedR1', async () => {
   const RT = D.DEL_REMOVE_TEXT;
-  assert.ok(RT.detachRefused.includes('아무것도 지우지 않았습니다') && RT.detachRefused.includes('등록과 복제본은 그대로') && RT.detachRefused.includes('"배포 키도 함께 떼기"를 끄고') && RT.detachRefused.includes('새 변경'), RT.detachRefused);
+  assert.ok(RT.detachRefused.includes('아무것도 지우지 않았습니다') && RT.detachRefused.includes('등록과 복제본은 그대로') && RT.detachRefused.includes('"배포 키도 함께 삭제"를 끄고') && RT.detachRefused.includes('새 변경'), RT.detachRefused);
   // W3h: one more possible cause (deploy_key_mismatch), no per-cause branching; P2: the causes sit behind '자세히'
   assert.ok(D.DEL_REMOVE_WHY.detachRefused.includes('이 서버의 배포 키가 등록할 때의 키와 다름'), D.DEL_REMOVE_WHY.detachRefused);
   assert.ok(!RT.detachRefused.includes('제공자가 거부'), 'the cause list is not in the message itself');
@@ -1880,14 +1880,14 @@ test('TestDetachToggledAfterProposeNeverChangesWhatIsSignedW3g', async () => {
     click(proposeBtn(ctx));
     await waitSignable(ctx);
     const shown = factsOf(ctx).detach_key;
-    assert.ok(shown.includes(startOn ? '먼저 뗌' : '그대로 둠'), shown);
+    assert.ok(shown.includes(startOn ? '먼저 삭제함' : '삭제하지 않음'), shown);
     // flip the (detached) checkbox behind the confirmation screen
     box.checked = !startOn;
     fire(box, 'change');
     await sleep(20);
     // (observed: the confirmation stays; the page does not repaint into the preview)
     assert.ok(signBtn(ctx), 'the confirmation of the proposal stays');
-    assert.ok(factsOf(ctx).detach_key.includes(startOn ? '먼저 뗌' : '그대로 둠'), 'the confirmation still shows what will be signed');
+    assert.ok(factsOf(ctx).detach_key.includes(startOn ? '먼저 삭제함' : '삭제하지 않음'), 'the confirmation still shows what will be signed');
     await sign(ctx);
     await until(() => byData(ctx.root, 'result', 'ok').length + byData(ctx.root, 'result', 'check').length === 1, 'result');
     const applied = posts(ctx, '/api/v1/projects/remove/apply');
@@ -1976,7 +1976,7 @@ test('TestFixRound1SafetyWordingP2', async () => {
   await toConfirm(ctx, 'mine', 'remote', async () => { typeInto(typed(ctx), 'Hello-World'); await alsoAndAck(ctx); });
   assert.ok(factsOf(ctx).also_local !== undefined);
   const lbl = text(findAll(ctx.root, (e) => e.getAttribute && e.getAttribute('data-field') === 'also_local')[0]);
-  assert.ok(lbl.includes('복제본·등록') && !lbl.includes('also_local'), lbl); // no internal field names on screen
+  assert.ok(lbl.includes('작업 폴더·목록 항목') && !lbl.includes('also_local'), lbl); // no internal field names on screen
   const c2 = await mountProjects();
   await openDelete(c2, 'mine');
   await pick(c2, 'remote');

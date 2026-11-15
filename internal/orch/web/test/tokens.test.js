@@ -147,7 +147,7 @@ async function toConfirm(ctx, o) {
   await until(() => !!byId(ctx.root, 'h-says') || byData(ctx.root, 'warn', 'mismatch').length > 0, 'confirm');
   await ctx.settle();
 }
-const signBtn = (ctx) => byLabel(ctx.root, '패스키로 서명')[0];
+const signBtn = (ctx) => byLabel(ctx.root, '패스키로 승인')[0];
 const waitSignable = (ctx) => until(() => !!signBtn(ctx), 'sign button');
 const posts = (ctx, name) => ctx.posts.filter((p) => p.path === '/api/v1/tokens/' + name);
 const wireOf = (ctx, name) => ctx.wire.filter((w) => w.name === name).map((w) => w.json);
@@ -455,7 +455,7 @@ test('TestSignButtonOnlyWhenChangeMatches', async () => {
     const ctx = await mount({ 'POST /api/v1/tokens/message': fn });
     await toConfirm(ctx);
     assert.equal(byData(ctx.root, 'warn', 'mismatch').length, 1, name + ': warning shown');
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, name + ': no sign button');
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, name + ': no sign button');
     assert.equal(auth.gets.length, 0, name + ': nothing signed');
     assert.equal(posts(ctx, 'apply').length, 0, name);
     assert.deepEqual(leaks(ctx.root, NEEDLES), [], name + ': value not shown');
@@ -753,7 +753,7 @@ test('TestD3ValuePreValidationBeforeHashAndSign', async () => {
     await ctx.settle();
     assert.equal(ctx.wire.length, 0, name + ': nothing requested, no hash computed');
     assert.equal(auth.gets.length, 0);
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, name + ': no sign button');
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, name + ': no sign button');
     assert.ok(!text(ctx.root).includes(value.trim()) || value.trim() === '', name + ': the sentence does not echo the value');
     assert.equal(T.heldValueLength(), 0, name + ': never held after a refusal');
   }
@@ -814,7 +814,7 @@ test('TestApplyErrorsFixedTexts', async () => {
     assert.ok(shown.includes(T.ERROR_TEXT[code]), code + ': ' + shown);
     assert.ok(!/SERVER-WORDS|img|javascript/.test(text(ctx.root)), 'server text not shown for ' + code);
     for (const e of findAll(ctx.root, () => true)) for (const [, v] of e.attrs) assert.ok(!/SERVER-WORDS|onerror/.test(v));
-    assert.equal(byLabel(ctx.root, '패스키로 서명').length, 0, 'a spent change is not signed again after ' + code);
+    assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, 'a spent change is not signed again after ' + code);
     assert.equal(posts(ctx, 'apply').length, 1, code + ': one apply');
     assert.equal(T.heldValueLength(), 0, code + ': the value is wiped');
   }
