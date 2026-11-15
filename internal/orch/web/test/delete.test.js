@@ -1398,7 +1398,7 @@ test('TestConfirmationNamesRepoAndKeyTitleAndFingerprint', async () => {
   click(proposeBtn(ctx));
   await waitSignable(ctx);
   let f = factsOf(ctx);
-  assert.ok(f.detach_key.includes('예'), f.detach_key);
+  assert.ok(f.detach_key.includes('먼저 뗌'), f.detach_key);
   assert.ok(f.key_repo.includes('octo/Hello-World') && f.key_repo.includes('ssh://git@github.com/octo/Hello-World') && f.key_repo.includes('GitHub'), f.key_repo);
   assert.ok(f.key_title.includes('orchd mine'), f.key_title);
   assert.ok(f.key_fingerprint.includes(FP), f.key_fingerprint);
@@ -1432,7 +1432,7 @@ test('TestUncheckedShowsKeyRemainsWarning', async () => {
   click(proposeBtn(ctx));
   await waitSignable(ctx);
   assert.deepEqual(posts(ctx, '/api/v1/projects/remove/propose')[0].body.fields, { scope: 'local', legacy_ack: false, detach_key: false });
-  assert.ok(factsOf(ctx).detach_key.includes('아니오'));
+  assert.ok(factsOf(ctx).detach_key.includes('그대로 둠'));
   assert.ok(text(byData(ctx.root, 'emph', 'key-remains')[0]).includes('키가 원격에 남습니다. 직접 지우세요'), 'the confirmation says it too');
   await sign(ctx);
   await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'result');
@@ -1880,14 +1880,14 @@ test('TestDetachToggledAfterProposeNeverChangesWhatIsSignedW3g', async () => {
     click(proposeBtn(ctx));
     await waitSignable(ctx);
     const shown = factsOf(ctx).detach_key;
-    assert.ok(shown.includes(startOn ? '예' : '아니오'), shown);
+    assert.ok(shown.includes(startOn ? '먼저 뗌' : '그대로 둠'), shown);
     // flip the (detached) checkbox behind the confirmation screen
     box.checked = !startOn;
     fire(box, 'change');
     await sleep(20);
     // (observed: the confirmation stays; the page does not repaint into the preview)
     assert.ok(signBtn(ctx), 'the confirmation of the proposal stays');
-    assert.ok(factsOf(ctx).detach_key.includes(startOn ? '예' : '아니오'), 'the confirmation still shows what will be signed');
+    assert.ok(factsOf(ctx).detach_key.includes(startOn ? '먼저 뗌' : '그대로 둠'), 'the confirmation still shows what will be signed');
     await sign(ctx);
     await until(() => byData(ctx.root, 'result', 'ok').length + byData(ctx.root, 'result', 'check').length === 1, 'result');
     const applied = posts(ctx, '/api/v1/projects/remove/apply');
@@ -1976,7 +1976,7 @@ test('TestFixRound1SafetyWordingP2', async () => {
   await toConfirm(ctx, 'mine', 'remote', async () => { typeInto(typed(ctx), 'Hello-World'); await alsoAndAck(ctx); });
   assert.ok(factsOf(ctx).also_local !== undefined);
   const lbl = text(findAll(ctx.root, (e) => e.getAttribute && e.getAttribute('data-field') === 'also_local')[0]);
-  assert.ok(lbl.includes('배포 키 폴더') && lbl.includes('also_local'), lbl);
+  assert.ok(lbl.includes('복제본·등록') && !lbl.includes('also_local'), lbl); // no internal field names on screen
   const c2 = await mountProjects();
   await openDelete(c2, 'mine');
   await pick(c2, 'remote');

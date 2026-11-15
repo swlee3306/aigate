@@ -1055,6 +1055,7 @@ export function confirmPanel(flow, opts) {
       flow.signer && supported()
         ? el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'sign', disabled: flow.busy, on: { click: opts.onSign } }, '패스키로 서명하고 적용')
         : null,
+      flow.signer && supported() ? el('p', { class: 'hint' }, '5분 안에 한 번만 서명할 수 있습니다') : null,
     ]);
   }
   const msgText = flow.problems.length === 0 ? flow.resp.message : '';
@@ -1062,23 +1063,25 @@ export function confirmPanel(flow, opts) {
     el('h1', { id: 'h-confirm' }, opts.title),
     el('p', { class: 'lead' }, opts.lead),
     opts.warn || null,
-    el('ul', { class: 'pfacts', 'aria-label': '바뀌는 내용' }, opts.facts),
+    el('ul', { class: ['pfacts', 'cfacts'], 'aria-label': '바뀌는 내용' }, opts.facts),
     ...(opts.extra || []),
-    flow.problems.length === 0
-      ? el('section', { class: 'sec', 'aria-labelledby': 'h-says' }, [
-        el('h2', { id: 'h-says' }, '서버의 설명'),
-        el('ul', {}, flow.resp.preview.map((x) => el('li', { 'data-preview': 'item' }, x))),
-      ])
-      : null,
-    msgText
-      ? el('section', { class: 'sec', 'aria-labelledby': 'h-msg' }, [
-        el('h2', { id: 'h-msg' }, '서명할 메시지 (서버가 만든 원문)'),
-        el('pre', { class: 'msg', role: 'region', tabindex: '0', 'aria-label': '서명할 메시지' }, msgText),
-        el('p', { class: 'note' }, '5분 안에 서명하세요. 서명 단추는 이 화면이 다시 계산한 해시가 서버 값과 같을 때만 나옵니다'),
-      ])
-      : null,
     controls,
     noteNode(flow.note),
+    flow.problems.length === 0
+      ? el('details', { class: 'proof' }, [
+        el('summary', {}, '서버가 보낸 설명과 서명 원문'),
+        el('section', { class: 'sec', 'aria-labelledby': 'h-says' }, [
+          el('h2', { id: 'h-says' }, '서버의 설명'),
+          el('ul', {}, flow.resp.preview.map((x) => el('li', { 'data-preview': 'item' }, x))),
+        ]),
+        msgText
+          ? el('section', { class: 'sec', 'aria-labelledby': 'h-msg' }, [
+            el('h2', { id: 'h-msg' }, '서명할 메시지 (서버가 만든 원문)'),
+            el('pre', { class: 'msg', role: 'region', tabindex: '0', 'aria-label': '서명할 메시지' }, msgText),
+          ])
+          : null,
+      ])
+      : null,
     el('p', {}, [el('button', { type: 'button', class: 'btn', 'data-focus-key': 'cancel', on: { click: opts.onCancel } }, '취소')]),
   ]);
 }

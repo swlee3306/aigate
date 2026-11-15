@@ -855,25 +855,25 @@ export function makeDelete(ctx, host) {
       lead = f.detach_key
         ? '서명하면 배포 키를 먼저 떼고 등록, 복제본, 배포 키 폴더를 바로 지웁니다. 원격 저장소는 남습니다'
         : '서명하면 등록, 복제본, 배포 키 폴더를 바로 지웁니다. 원격 저장소는 남습니다';
-      facts.push(factItem('프로젝트', s.subject, { 'data-field': 'id' }), factItem('범위', '복제본과 등록만(원격 저장소는 남음)', { 'data-field': 'scope' }),
-        factItem('두 번째 확인(legacy_ack)', f.legacy_ack ? '예 — 확인함' : '아니오', { 'data-field': 'legacy_ack' }));
+      facts.push(factItem('프로젝트', s.subject, { 'data-field': 'id' }), factItem('범위', '복제본과 등록만(원격 저장소는 남음)', { 'data-field': 'scope' }));
+      if (f.legacy_ack) facts.push(factItem('두 번째 확인', '확인함', { 'data-field': 'legacy_ack' }));
       const remote = remoteOf(d.row);
       if (f.detach_key && remote !== null && d.pv && d.pv.detach_key_available === true) {
         const k = keyIdentity();
-        facts.push(factItem('배포 키도 함께 떼기(detach_key)', '예 — 지우기 전에 먼저', { 'data-field': 'detach_key' }),
+        facts.push(factItem('배포 키', '지우기 전에 먼저 뗌', { 'data-field': 'detach_key' }),
           factItem('키를 떼는 원격 저장소', k.repo, { 'data-field': 'key_repo' }));
         if (k.title !== null) facts.push(factItem('떼는 키 제목', k.title, { 'data-field': 'key_title' }));
         else facts.push(factItem('키 확인 방법', DEL_TEXT.detachShared, { 'data-field': 'key_shared' }));
         facts.push(factItem('떼는 키 지문(서버 값)', inline(flow.resp.deploy_key_fingerprint, 80), { 'data-field': 'key_fingerprint' }));
       } else {
-        facts.push(factItem('배포 키도 함께 떼기(detach_key)', '아니오', { 'data-field': 'detach_key' }));
+        facts.push(factItem('배포 키', '떼지 않고 그대로 둠', { 'data-field': 'detach_key' }));
       }
       warn = el('div', {}, [warnBox(DEL_TEXT.irreversible, 'irreversible'), !f.detach_key && remote !== null && !d.opts.gone ? keyRemainsBox() : null].filter(Boolean));
     } else if (s.action === ACTION_DELETE_REMOTE_REPO) {
       lead = '서명하면 원격 저장소를 바로 지웁니다. 되돌릴 수 없습니다';
       facts.push(factItem('프로젝트', s.subject, { 'data-field': 'id' }), factItem('원격 저장소', f.remote_path, { 'data-field': 'remote_path' }),
         factItem('저장소 번호', f.remote_id, { 'data-field': 'remote_id' }), factItem('입력한 저장소 이름', f.confirm_name, { 'data-field': 'confirm_name' }),
-        factItem('복제본·배포 키 폴더·등록도 지움(also_local)', f.also_local ? '예 — 같은 서명으로' : '아니오 — 복제본과 등록은 남음', { 'data-field': 'also_local' }));
+        factItem('복제본·등록', f.also_local ? '같은 서명으로 함께 지움' : '지우지 않고 남김', { 'data-field': 'also_local' }));
       warn = warnBox(DEL_TEXT.irreversibleRemote, 'remote-irreversible', DEL_WHY.irreversibleRemote);
     } else if (s.action === ACTION_REMOVE_DEPLOY_KEY) {
       lead = '서명하면 원격 저장소에서 이 서버의 배포 키만 뗍니다. 저장소와 다른 키는 남습니다';

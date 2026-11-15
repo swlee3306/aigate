@@ -387,3 +387,15 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 /* ---- polish pass 4: cap the app width on very wide screens ---- */
 .shell { max-width: 1760px; margin-inline: auto; }
 /* ---- end width cap ---- */
+
+/* confirmation screen: facts as quiet rows, proof behind one tap */
+.cfacts { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 8px; }
+.cfacts b { font-weight: 500; color: var(--muted); }
+.proof { margin-top: 16px; }
+.proof > summary { cursor: pointer; color: var(--faint); width: fit-content; padding: 2px 0; }
+.proof > summary:hover { color: var(--muted); }
+.proof ul { padding-left: 20px; margin: 0; }
+@media (pointer: coarse) { .proof > summary { display: flex; align-items: center; min-height: 44px; padding: 0; } }
+.cfacts .mono { font-family: inherit; color: var(--text); }
+.cfacts [data-field$="fingerprint"] .mono { font-family: var(--mono); }
+.confirm .hint { font-weight: 400; color: var(--muted); margin: 0; }
