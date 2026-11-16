@@ -588,40 +588,124 @@ func legacyReviewMarker(task int64, head string) string {
 // ghRefRE: GitHub also links "GH-<n>" to issue n.
 var ghRefRE = regexp.MustCompile(`(?i)\bgh-([0-9])`)
 
-// cleanReviewText is cleanLine (mr.go): one plain line with control, format
-// and separator characters dropped and every character markdown could turn
-// into a link, mention, reference, image, code or HTML removed ("://" and
-// "www." broken), plus GitHub's "GH-<n>" reference broken. One difference
+// cleanDiagnoseText is cleanLine (mr.go): one plain line with control,
+// format and separator characters dropped and every character markdown could
+// turn into a link, mention, reference, image, code or HTML removed ("://"
+// and "www." broken), plus GitHub's "GH-<n>" reference broken. One difference
 // (docs/40 Q-D4): an underscore with a letter, digit or underscore on BOTH
 // sides (max_of, test_max.py) is kept; every other underscore is removed as
-// before. cleanLine itself (MR title and description) is unchanged.
-func cleanReviewText(s string, max int) string {
-	out := cleanLine(keepIntraWordUnderscores(s), max)
-	return ghRefRE.ReplaceAllString(strings.ReplaceAll(out, string(intraUnderscore), "_"), "GH $1")
+// before. The diagnosis (diagnose.go) uses it; cleanLine itself (MR title and
+// description) is unchanged.
+func cleanDiagnoseText(s string, max int) string {
+	out := cleanLine(markReviewKeeps(s, false), max)
+	return ghRefRE.ReplaceAllString(unmarkReviewKeeps(out), "GH $1")
 }
 
-// intraUnderscore stands in for a kept underscore while cleanLine runs (a
-// private-use character cleanLine keeps; a literal one in the input is
-// removed first so it can never turn into an underscore).
-const intraUnderscore = '\uE05F'
+// cleanReviewText is the review comment's prose cleaner (summary and notes):
+// cleanDiagnoseText, except that parentheses are kept ("예외 상황(0, 1,
+// 음수)"). A markdown link needs "[" and "]", which stay removed, so "(" and
+// ")" alone cannot form one.
+func cleanReviewText(s string, max int) string {
+	out := cleanLine(markReviewKeeps(s, true), max)
+	return ghRefRE.ReplaceAllString(unmarkReviewKeeps(out), "GH $1")
+}
+
+// Private-use stand-ins for the characters cleanReviewText keeps while
+// cleanLine runs (cleanLine keeps private-use characters). A literal one in
+// the input is removed first, so it can never turn into a kept character.
+const (
+	intraUnderscore = '\uE05F'
+	keptOpenParen   = '\uE028'
+	keptCloseParen  = '\uE029'
+)
+
+var (
+	reviewMarkStrip = strings.NewReplacer(string(intraUnderscore), "", string(keptOpenParen), "", string(keptCloseParen), "")
+	reviewUnmark    = strings.NewReplacer(string(intraUnderscore), "_", string(keptOpenParen), "(", string(keptCloseParen), ")")
+)
 
 func underscoreNeighbor(r rune) bool {
 	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
-// keepIntraWordUnderscores marks each underscore whose neighbors in s are
-// both letters, digits or underscores; restoreUnderscores turns the marks
-// back (cleanReviewText) after cleanLine dropped the other underscores.
-func keepIntraWordUnderscores(s string) string {
-	rs := []rune(strings.ReplaceAll(s, string(intraUnderscore), ""))
+// markReviewKeeps marks each underscore whose neighbors in s are both
+// letters, digits or underscores, and (parens) every parenthesis;
+// unmarkReviewKeeps turns the marks back after cleanLine dropped the other
+// characters.
+func markReviewKeeps(s string, parens bool) string {
+	rs := []rune(reviewMarkStrip.Replace(s))
 	out := make([]rune, len(rs))
 	for i, r := range rs {
 		out[i] = r
-		if r == '_' && i > 0 && i < len(rs)-1 && underscoreNeighbor(rs[i-1]) && underscoreNeighbor(rs[i+1]) {
+		switch {
+		case parens && r == '(':
+			out[i] = keptOpenParen
+		case parens && r == ')':
+			out[i] = keptCloseParen
+		case r == '_' && i > 0 && i < len(rs)-1 && underscoreNeighbor(rs[i-1]) && underscoreNeighbor(rs[i+1]):
 			out[i] = intraUnderscore
 		}
 	}
 	return string(out)
+}
+
+func unmarkReviewKeeps(s string) string { return reviewUnmark.Replace(s) }
+
+// cleanReviewEvidence is the evidence quote's cleaner. The evidence is shown
+// inside an inline code span, where markdown, mentions, references and HTML
+// are inert, so it keeps the quoted code as it is (parentheses, brackets,
+// "@", "#", "<", underscores) and removes only what could end the span or
+// the line: every backtick, control, format and line/paragraph separator
+// characters; white space runs become one space. "://" and "www." are still
+// broken (defensive, as in cleanLine). At most max characters.
+func cleanReviewEvidence(s string, max int) string {
+	s = strings.ReplaceAll(s, "://", " ")
+	s = wwwRE.ReplaceAllString(s, "www ")
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		switch {
+		case r == utf8.RuneError, unicode.IsControl(r) && !unicode.IsSpace(r), unicode.Is(unicode.Cf, r),
+			r == 0x2028 || r == 0x2029, r == '`':
+			continue
+		case unicode.IsSpace(r):
+			space = true
+			continue
+		}
+		if space && b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	out := strings.TrimSpace(b.String())
+	if utf8.RuneCountInString(out) > max {
+		out = strings.TrimSpace(string([]rune(out)[:max]))
+	}
+	return out
+}
+
+// nothingFoundPrefix is how the instruction tells a reviewer to start a
+// summary without findings (reviewprompt.Critique).
+const nothingFoundPrefix = "문제를 찾지 못했습니다"
+
+// withFindingsSummary is the neutral summary used when a reviewer listed
+// findings but its summary only said that nothing was found.
+const withFindingsSummary = "지적 사항이 있습니다. 아래를 확인하세요."
+
+// summaryFor keeps the summary from contradicting the findings below it: with
+// at least one finding, a leading "문제를 찾지 못했습니다" (and the ".", ","
+// or spaces after it) is removed, and a summary with nothing meaningful left
+// becomes withFindingsSummary. Without findings it is returned unchanged.
+func summaryFor(summary string, findings int) string {
+	if findings == 0 || !strings.HasPrefix(summary, nothingFoundPrefix) {
+		return summary
+	}
+	rest := strings.TrimLeft(strings.TrimPrefix(summary, nothingFoundPrefix), "., ")
+	if strings.IndexFunc(rest, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) < 0 {
+		return withFindingsSummary
+	}
+	return rest
 }
 
 // buildReviewComment is the R-D8 body. Findings whose path was not sent (or
@@ -629,6 +713,7 @@ func keepIntraWordUnderscores(s string) string {
 // whose evidence is not in the sent diff or is empty after cleaning are
 // dropped; when none is left the comment is the "nothing found" form;
 // findings are dropped from the end until the comment fits 4000 characters.
+// With findings, the summary may not say that nothing was found (summaryFor).
 func buildReviewComment(t reviewTarget, op ReviewOpinion) (string, error) {
 	hdr, ok := reviewerHeaders[t.reviewer]
 	if !ok {
@@ -648,11 +733,11 @@ func buildReviewComment(t reviewTarget, op ReviewOpinion) (string, error) {
 			continue
 		}
 		// docs/40 Q-D2: the evidence must be in the sent diff (checked on the
-		// raw text), and is shown sanitized on its own indented line.
+		// raw text), and is shown on its own indented line inside a code span.
 		if !evidenceInDiff(f.Evidence, t.diff) {
 			continue
 		}
-		evidence := cleanReviewText(f.Evidence, reviewprompt.MaxEvidenceRunes)
+		evidence := cleanReviewEvidence(f.Evidence, reviewprompt.MaxEvidenceRunes)
 		if evidence == "" {
 			continue
 		}
@@ -660,14 +745,14 @@ func buildReviewComment(t reviewTarget, op ReviewOpinion) (string, error) {
 		if f.Severity == "warn" {
 			label = "주의"
 		}
-		lines = append(lines, "- "+label+" `"+f.Path+"`: "+note+"\n  - 근거: "+evidence)
+		lines = append(lines, "- "+label+" `"+f.Path+"`: "+note+"\n  - 근거: `"+evidence+"`")
 	}
 	for {
 		var b strings.Builder
 		b.WriteString(reviewMarker(t.task, t.head, t.reviewer) + "\n")
 		b.WriteString(hdr[0] + "\n")
 		b.WriteString(hdr[1] + "\n\n")
-		b.WriteString(summary + "\n\n")
+		b.WriteString(summaryFor(summary, len(lines)) + "\n\n")
 		if len(lines) == 0 {
 			b.WriteString("- 특별히 지적할 점을 찾지 못했습니다.\n")
 		}

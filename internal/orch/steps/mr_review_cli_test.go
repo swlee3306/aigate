@@ -289,6 +289,7 @@ func TestCLIPromptIsACritiqueNotASummary(t *testing.T) {
 		"strict senior code reviewer", "Do not describe or summarize the change and do not praise it",
 		"empty values, zero, negative numbers, equal values, None or null, very large values",
 		"behavior that the tests do not check", `start the summary with "문제를 찾지 못했습니다"`,
+		"Use 문제를 찾지 못했습니다 only when findings is empty; if you list any finding, the summary must say what the most important point is.",
 		"copied verbatim from the diff", `"evidence": "..."`,
 		// docs/41: the analysis comes first in the shape and the rules are the shared ones
 		`{"analysis": "...", "summary": "...", "findings": [`, "- analysis: 위 지시의 분석", "게시되지 않습니다",

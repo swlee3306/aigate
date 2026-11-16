@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -249,9 +250,9 @@ func revWantBody(sent int, truncated string) string {
 		"OpenAI 모델이 변경 내용만 보고 쓴 의견입니다. 틀릴 수 있고 게이트 판정과는 무관합니다.\n\n" +
 		"헬스 체크 함수를 추가한 작은 변경입니다.\n\n" +
 		"- 참고 `main.go`: 함수가 아직 어디서도 호출되지 않습니다.\n" +
-		"  - 근거: +func healthz\n" +
+		"  - 근거: `+func healthz() {}`\n" +
 		"- 주의 `README.md`: 문서에 새 경로 설명이 없습니다.\n" +
-		"  - 근거: GET /healthz returns ok_status\n" + truncated
+		"  - 근거: `GET /healthz returns ok_status`\n" + truncated
 }
 
 func TestReviewMRPostsExactCommentGitHub(t *testing.T) {
@@ -544,6 +545,18 @@ func TestReviewOutputSanitized(t *testing.T) {
 			t.Fatal(err)
 		}
 		rest := body[strings.Index(body, "\n")+1:] // everything after our own marker line
+		// the evidence sits in one code span (inert there): one span, no
+		// backtick, link start, control or format character inside it
+		ev := regexp.MustCompile("\n  - 근거: `([^`\n]*)`\n").FindStringSubmatch(rest)
+		if ev == nil || strings.Count(rest, "근거") != 1 {
+			t.Fatalf("evidence span missing for %q: %q", h, body)
+		}
+		for _, bad := range []string{"://", "www.", "‮", "​", "\x07"} {
+			if strings.Contains(ev[1], bad) {
+				t.Fatalf("%q survived in the evidence %q", bad, ev[1])
+			}
+		}
+		rest = strings.Replace(rest, ev[0], "\n", 1)
 		rest = strings.ReplaceAll(rest, "`main.go`", "")
 		rest = strings.Replace(rest, "### AI 리뷰 의견 — OpenAI (참고용)\n", "", 1)
 		for _, bad := range []string{"://", "www.", "@", "#", "<", ">", "`", "](", "‮", "​", "\x07"} {

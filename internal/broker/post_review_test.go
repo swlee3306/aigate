@@ -44,9 +44,9 @@ func cliWantBody(reviewer, name string, truncated string) string {
 		name + "가 변경 내용만 보고 쓴 의견입니다. 틀릴 수 있고 게이트 판정과는 무관합니다.\n\n" +
 		"헬스 체크 함수를 추가한 작은 변경입니다.\n\n" +
 		"- 참고 `main.go`: 함수가 아직 어디서도 호출되지 않습니다.\n" +
-		"  - 근거: +func healthz\n" +
+		"  - 근거: `+func healthz() {}`\n" +
 		"- 주의 `README.md`: 문서에 새 경로 설명이 없습니다.\n" +
-		"  - 근거: GET /healthz returns ok_status\n" + truncated
+		"  - 근거: `GET /healthz returns ok_status`\n" + truncated
 }
 
 func TestPostReviewPostsExactCommentPerReviewer(t *testing.T) {
@@ -193,6 +193,7 @@ func TestPostReviewSanitizesTheOpinion(t *testing.T) {
 	rest := body[strings.Index(body, "\n")+1:]
 	rest = strings.Replace(rest, "### AI 리뷰 의견 — Claude (참고용)\n", "", 1)
 	rest = strings.ReplaceAll(rest, "`main.go`", "")
+	rest = strings.Replace(rest, "  - 근거: `package main`\n", "", 1) // the evidence code span
 	for _, bad := range []string{"://", "www.", "@", "#", "<", ">", "`", "](", "other.go", "GH-3"} {
 		if strings.Contains(rest, bad) {
 			t.Fatalf("%q survived in %q", bad, body)
