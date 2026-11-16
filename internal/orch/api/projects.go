@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"sync"
 	"time"
@@ -44,6 +45,10 @@ const (
 	kindPattern    = `^[a-z][a-z0-9_-]{0,31}$`
 )
 
+// flagShapeRE is the syntactic flag rule (registrymsg's flagRE); the closed
+// list of names is registrymsg.SetFlagNames.
+var flagShapeRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+
 const (
 	// maxProjectsBody bounds a propose/apply body.
 	maxProjectsBody = 64 << 10
@@ -64,7 +69,7 @@ var (
 	errProjUnknownKind    = apiErr(http.StatusBadRequest, "bad_request", "정책에 없는 종류(kind)입니다. 정책의 클래스 이름 중에서 고르세요")
 	errProjNotSigned      = apiErr(http.StatusBadRequest, "not_signed", "서명이 없는 변경 요청입니다")
 	errProjChangeMismatch = apiErr(http.StatusBadRequest, "change_mismatch", "서명한 변경 내용과 요청 내용이 다릅니다. 변경 없음")
-	errProjNotSupported   = apiErr(http.StatusBadRequest, "not_supported", "이 버전에서는 지원하지 않는 변경입니다(AI 전송 허용 여부만 바꿀 수 있습니다)")
+	errProjNotSupported   = apiErr(http.StatusBadRequest, "not_supported", "이 버전에서는 지원하지 않는 변경입니다(AI 전송 허용, PR 만들기, AI 리뷰 스위치만 바꿀 수 있습니다)")
 	errProjBadSignature   = apiErr(http.StatusForbidden, "bad_signature", "서명이 올바르지 않습니다. 변경 없음")
 	errProjUnknownSigner  = apiErr(http.StatusForbidden, "unknown_signer", "등록되지 않은 서명자의 서명입니다. 변경 없음")
 	errProjStale          = apiErr(http.StatusForbidden, "stale_signature", "서명이 만료되었거나 시각이 맞지 않습니다. 다시 변경을 만들어 서명하세요. 변경 없음")
@@ -264,8 +269,18 @@ func parseChange(rawAction, rawSubject, rawFields json.RawMessage) (registryChan
 		return registryChange{}, errProjBadBody
 	}
 	if action == registrymsg.ActionSetFlag {
-		if f, _ := fields["flag"].(string); f != "ai_context" {
-			if _, err := registrymsg.CanonicalChange(action, subject, fields); err != nil {
+		if f, _ := fields["flag"].(string); !registrymsg.ValidSetFlagName(f) {
+			// A well-formed change of a flag this version does not change is
+			// not_supported; anything malformed is bad_request.
+			if !flagShapeRE.MatchString(f) {
+				return registryChange{}, errProjBadBody
+			}
+			probe := map[string]any{}
+			for k, v := range fields {
+				probe[k] = v
+			}
+			probe["flag"] = registrymsg.FlagAIContext
+			if _, err := registrymsg.CanonicalChange(action, subject, probe); err != nil {
 				return registryChange{}, errProjBadBody
 			}
 			return registryChange{}, errProjNotSupported
@@ -401,6 +416,10 @@ type ProjectView struct {
 	// Cloned is what orchd sees on the file system right now (a directory,
 	// not a symlink, with a .git entry): the registry does not know it.
 	Cloned bool `json:"cloned"`
+	// Switches (docs/42 P-D5): every switch (a registry row without it is
+	// on). projectView always sets it; omitempty only keeps hand-built
+	// fixtures that do not care stable (the console reads absent as all on).
+	Switches *SwitchesView `json:"switches,omitempty"`
 }
 
 // projectView re-bounds a broker entry; false when it is not a plausible one.
@@ -416,7 +435,8 @@ func projectView(p broker.Project) (ProjectView, bool) {
 	default:
 		return ProjectView{}, false
 	}
-	v := ProjectView{ID: p.ID, Path: p.Path, Kind: p.Kind, AIContext: p.AIContext, AutoMerge: projectAutoMerge{Enabled: p.AutoMerge.Enabled}, Origin: origin}
+	v := ProjectView{ID: p.ID, Path: p.Path, Kind: p.Kind, AIContext: p.AIContext, AutoMerge: projectAutoMerge{Enabled: p.AutoMerge.Enabled}, Origin: origin,
+		Switches: switchesOf(p)}
 	if p.RemoteDeletedAt != nil {
 		// the exact stamp the broker writes: UTC, whole seconds
 		t, err := time.Parse(registryTimeFormat, *p.RemoteDeletedAt)
@@ -641,6 +661,9 @@ func previewSentences(c registryChange) []string {
 		}
 		return append(out, "GitLab 연결과 자동 병합은 바뀌지 않습니다(연결 없음, 자동 병합 꺼짐)", stamp)
 	default:
+		if f, _ := c.Fields["flag"].(string); registrymsg.ValidSwitchFlag(f) {
+			return switchPreview(c) // docs/42
+		}
 		v, _ := c.Fields["value"].(bool)
 		out := []string{"프로젝트 '" + c.Subject + "'의 AI 전송 허용 설정을 바꿉니다"}
 		if v {

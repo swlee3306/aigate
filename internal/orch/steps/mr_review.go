@@ -143,6 +143,9 @@ func (b *BrokerMR) ReviewMR(ctx context.Context, t store.Task, iid int64, review
 	if reviewer != reviewerOpenAI && reviewer != reviewerClaude && reviewer != reviewerCodex {
 		return mrCodeBadRequest
 	}
+	if reviewer != reviewerOpenAI && b.cliReviewSwitchedOff(ctx, t.Repo, reviewer) { // docs/42: skip the agent VM run
+		return mrCodeSwitchedOff
+	}
 	base := ""
 	if r, ok := b.readTaskReport(t); ok && factSHARE.MatchString(r.Base) {
 		base = r.Base

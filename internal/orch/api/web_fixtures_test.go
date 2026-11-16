@@ -133,8 +133,11 @@ func TestWebFixturesGolden(t *testing.T) {
 	checkFixture(t, "refine-errors.json", refineErrs)
 	// GET /api/v1/policy: classes (keys feed the submit form), allowlist, floor.
 	checkFixture(t, "policy.json", PolicyView{Hash: "0123abcd", Classes: map[string]string{"docs": "auto", "refactor": "manual", "기능": "manual"},
-		Allowlist: []string{"origin"}, Floor: []string{".git/**"}, BaseCache: true})
+		Allowlist: []string{"origin"}, Floor: []string{".git/**"}, BaseCache: true, Reviewers: []string{"openai"}})
 	checkFixture(t, "policy-empty.json", PolicyView{Hash: "0123abcd", Classes: map[string]string{}, Allowlist: []string{}, Floor: []string{}})
+	// docs/42: the limits of the project switches (draft_pr, ai_review, ai_review_reviewers).
+	checkFixture(t, "policy-switches.json", PolicyView{Hash: "0123abcd", Classes: map[string]string{"docs": "auto"},
+		Allowlist: []string{"origin", "draft_pr", "ai_review"}, Floor: []string{".git/**"}, Reviewers: []string{"openai", "claude"}})
 
 	// GET /api/v1/repos (sorted by path; detached HEAD has branch "", an
 	// unborn branch has head "").
@@ -364,6 +367,8 @@ func TestWebFixturesProjects(t *testing.T) {
 	checkFixture(t, "projects-propose-register-ai.json", regAI)
 	checkFixture(t, "projects-propose-setflag.json", flag)
 	checkFixture(t, "projects-propose-setflag-off.json", flagOff)
+	// docs/42: turning a project switch on (the console signs it like ai_context).
+	checkFixture(t, "projects-propose-switch.json", propose("set_flag", "webapp", map[string]any{"flag": "pr", "value": true}))
 	checkFixture(t, "projects-apply-ok.json", ProjectView{ID: "notes", Path: "/home/orch/repos/notes", Kind: "docs"})
 
 	e := newProjEnv(t)
@@ -676,7 +681,7 @@ func TestWebFixturesW3c(t *testing.T) {
 		Clone   map[string]json.RawMessage `json:"clone"`
 	}
 	json.Unmarshal(b, &real)
-	if ledgerKeys(anyMap(real.Project)) != "ai_context,auto_merge,cloned,gitlab,id,kind,origin,path,provider" || ledgerKeys(anyMap(real.Clone)) != "code,status" {
+	if ledgerKeys(anyMap(real.Project)) != "ai_context,auto_merge,cloned,gitlab,id,kind,origin,path,provider,switches" || ledgerKeys(anyMap(real.Clone)) != "code,status" {
 		t.Errorf("create apply member keys: %s", b)
 	}
 	// create_partial envelope keys (the first create left its folder: a second create of the name is refused before the broker, so clear it)
