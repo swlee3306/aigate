@@ -26,7 +26,7 @@
 **M2. orchd (`internal/orch`).**
 - 응답 모양이 같으므로 orchd에는 제공자를 가리는 코드가 없다. GitHub PR 응답은 GitLab MR 응답과 같은 길로 기록된다. 이것을 시험으로 고정했다.
 - **정책 관문(사용자 결정 I2, M-D10).** orchd는 정책 허용 목록(정책 파일이 없으면 `--publish-allow`)에 `draft_pr`가 있을 때만 broker에 요청한다. 없으면 broker를 부르지 않고 `mr_state=skipped`, `mr_code=policy`로 남긴다. 이 코드는 orchd만의 것이며, 저장 규칙에서 skipped가 가질 수 있는 유일한 코드다(`store.MRCodePolicy`). 관문은 `attemptMR`에 있어서 MR 훅과 재시도 끝점이 함께 지난다. 판단에는 provider가 이미 쓰는 정책(`Live.Current()`)을 쓴다. 정책은 orchd 시작 때와 각 작업의 준비 단계에서 다시 읽고, 신호로 다시 읽는 길은 없다. 그래서 운영자가 `draft_pr`를 더한 뒤 orchd를 재시작(또는 다음 작업이 시작)하면, skipped 작업을 재시도해 만들 수 있다. `cmd/orchd`는 정책 파일이 없을 때 `--publish-allow` 목록을 `MRAllow`로 넘긴다.
-- **본문 규칙(사용자 결정 I2, M-D11, broker).** `buildMRTitle(task)`는 `Draft: orch task <n>`, `buildMRDescription(a, verdict)`는 작업 번호·브랜치·head·판정과 "orch never merges" 문장만 만든다. 제목 힌트·요약·요청자는 보내지 않는다(orchd는 여전히 보내고, broker는 비밀 검사만 하고 버린다). 옛 GitLab 경로와 제공자 경로가 같은 함수를 쓴다.
+- **본문 규칙(사용자 결정 I2, M-D11, broker).** `buildMRTitle(task)`는 `Draft: orch task <n>`, `buildMRDescription(a, verdict)`는 작업 번호·브랜치·head·판정과 "orch never merges" 문장만 만든다. 제목 힌트·요약·요청자는 보내지 않는다(orchd는 여전히 보내고, broker는 비밀 검사만 하고 버린다). 옛 GitLab 경로와 제공자 경로가 같은 함수를 쓴다. (2026-11-16 이후 로컬: 본문은 한국어 고정 문구로 바뀌었다. 같은 뜻의 마지막 줄은 "병합은 사람이 합니다. orch는 이 PR을 병합하지 않습니다."이고, 선택 인자 `facts`의 숫자·경로·검사 이름만 더해진다. `docs/37-PLAN-pr-korean-summary.md`, 결과는 35번 끝.)
 - **`bad_url`이 이제 재시도할 수 있는 실패다(M2a 판정).** M1 수정 1차 이후 제공자 경로의 `bad_url`은 거의 언제나 아무것도 만들기 **전에** 나오므로, 운영자가 제공자를 고친 뒤 재시도가 성공할 수 있어야 한다. broker가 먼저 조회하므로 재시도해도 중복 생성은 없다.
 - 웹(`internal/orch/web/static/**`)은 이 브랜치에서 바꾸지 않았다. 문구 일반화는 다른 브랜치(M2b)가 맡는다(7장 12).
 
@@ -177,9 +177,9 @@
 10. **외부 주소의 MR/PR이 이미 있는 경우**에는 재시도할 때마다 bad_url이 반복된다(broker 호출 한 번씩, 생성 없음).
 11. **등록부 `Path`가 심볼릭 링크를 포함하면** 작업의 실제 경로와 달라 skipped(그리고 게시는 기본 원격)가 된다. W3d-1 이전부터 있던 문제이고, 실서버 `repo_roots`(`/home/orch/repos`)는 링크가 아니다(컨트롤러 확인).
 12. **웹 문구는 이 브랜치에서 GitLab 전용이다**(6장). M2b가 병합되기 전에 배포하면 bad_url 작업에 재시도 단추가 보이지 않는다. 이때는 CLI·API(`POST /api/v1/tasks/{id}/mr`)로 재시도한다.
-13. **(해결: 사용자 결정 I2)** PR/MR 본문에 요청 문장·요청자가 들어가던 문제. 이제 보내지 않는다(M-D11). 남는 것은 작업 번호·브랜치·head·판정(`cleanLine`을 거친 orchd 판정 문자열)과 고정 문장이다.
+13. **(해결: 사용자 결정 I2)** PR/MR 본문에 요청 문장·요청자가 들어가던 문제. 이제 보내지 않는다(M-D11). 남는 것은 작업 번호·브랜치·head·판정(`cleanLine`을 거친 orchd 판정 문자열)과 고정 문장이다. (2026-11-16 이후 로컬: 본문은 한국어 고정 문구로 바뀌었다. 같은 뜻의 마지막 줄은 "병합은 사람이 합니다. orch는 이 PR을 병합하지 않습니다."이고, 선택 인자 `facts`의 숫자·경로·검사 이름만 더해진다. `docs/37-PLAN-pr-korean-summary.md`, 결과는 35번 끝.)
 14. **(해결: 사용자 결정 I2)** Draft MR/PR 생성이 정책 밖에서 자동으로 일어나던 문제. 이제 정책 허용 목록의 `draft_pr`가 스위치다(M-D10). 남는 한계: 켜고 끄는 것은 `policy.yml` 편집과 orchd 재시작(또는 다음 작업 시작)으로만 되고, 정책 해시가 바뀌면 진행 중인 작업의 게시가 사람 승인으로 넘어간다(기존 정책 규칙). 정책을 바꾼 뒤에도 이미 skipped/`policy`가 된 작업은 저절로 만들어지지 않는다(API 재시도).
-15. **본문 마크다운은 이스케이프하지 않는다.** 요청 문장은 더 이상 보내지 않으므로 남는 마크다운은 고정 틀(목록 `- `, 브랜치·head의 백틱)뿐이다. 판정 문자열은 `cleanLine`을 거친다(`@`·`#`·링크 글자 제거).
+15. **본문 마크다운은 이스케이프하지 않는다.** 요청 문장은 더 이상 보내지 않으므로 남는 마크다운은 고정 틀(목록 `- `, 브랜치·head의 백틱)뿐이다. 판정 문자열은 `cleanLine`을 거친다(`@`·`#`·링크 글자 제거). (2026-11-16 이후 로컬: `facts`의 파일 경로는 `^[A-Za-z0-9._/@+-]{1,160}$`만 받아 백틱 안에 넣고, 검사 이름은 `^[a-z][a-z0-9_-]{0,31}$`만 받는다. `docs/37`.)
 16. **웹은 skipped/`policy`를 구분하지 않는다.** 다른 skipped와 같은 고정 문장("이 저장소는 병합 요청을 만들지 않습니다")으로 보이고, skipped에는 재시도 단추가 없다. 문구 구분이 필요하면 웹 작업(M2b 이후)이다.
 
 ## 8. 사용자 결정 목록
@@ -276,3 +276,27 @@ orchd(`b0749bd`)를 서버에 반영했다(백업 `/root/backup-sync10/orchd.bef
 ### `.aigate/` 수정 반영과 동기화 첫 성공 (2026-11-16)
 orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-broker.before` `b2294659…`, `orchd.before` `284c4791…`, `registry.json.before`), 새 sha broker `d0d25c94…`·orchd `2cfaf36c…`. 진행 중 작업 없음, 두 서비스 `active`, 등록부 sha `398d5899…` 전후 같음, 정책 `draft_pr,push_branch`·해시 `cae7af52…` 그대로, 로그 오류 0.
 실서버 동기화(`python-test-project`, 소켓 호출): 응답 `{"status":"updated","head":"0f4562d9efc3","previous":"467a69580990"}`. 서버 `main`이 병합 커밋 `0f4562d`로 fast-forward 됐고, 미추적 `.aigate/`는 그대로 남았다(건드리지 않음). 로그 `orchd: repo sync updated python-test-project`. GitHub ssh(`ssh.github.com:443`)로 배포 키 fetch가 실제로 된 것이 처음 확인됐다. 아직 못 본 것: 웹 화면에서의 자동 동기화와 base 갱신(로그인한 화면), 병합된 `main` 위에서 두 번째 작업이 도는 것.
+
+### PR 본문 한국어 요약 구현 (로컬, 서버 반영 전)
+계획 `docs/37-PLAN-pr-korean-summary.md`(K-D1..K-D6, 단계 1: 규칙 기반)대로 구현했다. 커밋: `110414a`(broker), `2a29878`(orchd), `9870e68`·`11f5fc5`(시험 보강).
+- broker(`internal/broker/mr.go`, `mr_facts.go`): `create_mr`에 선택 인자 `facts`를 더했다(`mrArgKeys`에 추가, 다른 키 처리 그대로). `decodeFacts`가 엄격하게 해석한다: 세 층(최상위·`files[]`·`checks[]`) 모두 키 이름을 대소문자까지 정확히, 모르는 키·남는 데이터 거부, 파일 최대 20·검사 최대 12, 경로 `^[A-Za-z0-9._/@+-]{1,160}$`에 `..` 조각·앞 `/` 금지, 검사 이름 `^[a-z][a-z0-9_-]{0,31}$`, 숫자 0..10,000,000(소수·문자열 거부), 경로·검사 이름에 `LooksLikeSecret`, `files_total`은 나열한 파일 수 이상, 변경 통계 네 키는 함께 오거나 함께 없어야 한다. 어긋나면 **facts만 버리고** PR은 만든다(새 오류 코드 없음). 본문은 K-D3의 한국어 고정 문구(`ok`는 `통과(ok)`, 다른 판정은 `cleanLine` 그대로). 두 경로(옛 GitLab·제공자)가 같은 `buildMRDescription`을 쓴다. 제목은 그대로 `Draft: orch task <n>`.
+- orchd(`internal/orch/steps/mr_facts.go`, `mr.go`): `BrokerMR`에 `ReportDir`·`Git`을 더했다. (a) `<ReportDir>/<작업>.json`을 4 MiB 상한으로 엄격 해석하고, 보고서 head가 작업 head와 다르면 버린다. head 쪽 검사 개수와 `approved`(= `approvals` 중 `valid:true`가 하나라도 있음: 게이트가 승인 저장소에서 사람이 이 보호 파일 diff를 승인했는지 확인한 값)를 보낸다. (b) `git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C <repo> diff --numstat -z --no-renames --no-ext-diff --no-textconv <base> <head> --`를 임시 HOME·`GIT_CONFIG_NOSYSTEM=1`·`GIT_CONFIG_GLOBAL=/dev/null`·`GIT_OPTIONAL_LOCKS=0`·`GIT_CEILING_DIRECTORIES`로, 출력 64 KiB 상한(넘으면 자르지 않고 버림)·10초 제한으로 돌린다. base는 보고서의 40자 base(없으면 작업 base가 40자 sha일 때만), git은 절대 경로일 때만 실행. 한쪽이 실패하면 그 부분만 빠지고, 둘 다 없으면 `facts` 키 자체를 보내지 않는다(인자 8개 그대로). 오류·경로·git 출력은 어디에도 남기지 않는다.
+- 배선(`cmd/orchd/vm.go`): `BrokerMR{..., ReportDir: reportDir, Git: clone.FindTool("git")}`(steps와 같은 보고서 폴더, git은 고정 도구 폴더에서).
+
+계획과 다르게 정한 것(작은 안전 쪽 선택)
+- 첫 줄의 작업 번호를 `#12`가 아니라 `작업 12번`으로 쓴다: GitHub·GitLab에서 `#12`는 대상 저장소의 이슈/PR 12번으로 링크되고 그쪽에 언급 기록을 남긴다(기존 `cleanLine`이 `#`을 지우는 이유와 같다).
+- 검사 줄: 실패·오류·건너뜀을 각각 0보다 클 때만 `·실패 n`·`·오류 n`·`·건너뜀 n`으로 붙인다(계획 예시는 실패만 보여 줬다; 보고서의 `error` 개수를 `오류`로 표시).
+- orchd가 broker 규칙을 먼저 적용한다: 규칙에 안 맞는 경로(공백·한글·탭·개행·`..`·비밀 모양)는 목록에서 빼고 합계에는 넣는다(그 파일은 broker가 그리는 "외 k개"에 들어간다). 규칙에 안 맞는 검사 이름이 하나라도 있으면 검사 개수만 뺀다. 그래야 이상한 파일 이름 하나 때문에 모든 사실이 버려지지 않는다. broker는 받은 값을 여전히 계획대로 엄격히 검사한다.
+
+추가한 시험
+- broker `mr_facts_test.go`: `TestMRKoreanBodyWithoutFacts`, `TestMRKoreanBodyWithFacts`(본문 전체를 글자 그대로), `TestMRFactsPartsAndApprovedLines`(검사만·파일만+"외 5개"·승인만·빈 객체), `TestMRBadFactsAreDroppedPRStillCreated`(35가지: 파일 21개, 검사 13개, `..`, 앞 `/`, 공백, 한글, `#`, 백틱, 개행, 긴 경로, 비밀 모양 경로·검사 이름, 대소문자 다른 키, 모르는 키, 숫자 상한·음수·소수·문자열 등), `TestMRFactsNoRequestText`, `TestMRFactsProviderPathsSameBody`, `TestDecodeFactsUnit`. 기존 `TestCreateMRHappyPath`·`TestW3d1NoRequestTextInTitleOrBody`·`TestGitHubPRCreatedAsDraftAgainstDefaultBranch`·`TestGitLabProviderMRCreatedAsDraftAgainstDefaultBranch`는 "orch never merges" 대신 "orch는 이 PR을 병합하지 않습니다"를 기대하도록만 바꿨다(요청 글이 없다는 단언은 그대로).
+- orchd `mr_facts_test.go`: `TestParseNumstatZ`, `TestBrokerMRFactsFromReportAndRealRepo`(실제 임시 git 저장소: 바이너리, 줄 삭제, 공백·탭·개행·한글 이름; `.git` 아래 모든 파일의 크기·수정 시각과 `git status`가 호출 전후 같음 = 읽기 전용), `TestBrokerMRFactsGitIsHardened`(가짜 git으로 인자 전체와 환경, 임시 HOME 삭제 확인), `TestBrokerMRFactsFailClosed`(보고서·git 없음, git 실패, git 멈춤(시간 제한), 64 KiB 초과, 이상한 출력, 상대 경로 git, 다른 head의 보고서, 깨진 보고서, 규칙 밖·비밀 모양 검사 이름: 모두 CreateMR은 성공), `TestBrokerMRFactsFileCap`, `TestBrokerMRFactsInvalidApprovalIsNotApproved`, `TestNumstatRefusesNonSHAArguments`. 기존 `TestBrokerMRSendsExactArgs`(facts 없으면 인자 8개)는 바꾸지 않고 통과.
+- orchd `cmd/orchd/main_test.go`: `TestBrokerMRGetsReportDirAndGit`(배선 고정).
+
+변이(일부러 망가뜨려 시험이 잡는지 확인 후 되돌림): broker 경로 정규식 제거, 20개 상한 제거, 비밀 모양 경로·검사 이름 통과, `..` 허용, 정확한 키 검사 제거, 숫자 상한 제거, 요청 글·행위자를 본문에 출력, 승인 줄 무조건 출력, 나쁜 facts에 `bad_request`; orchd 64 KiB 상한 제거, 20개 상한 제거, 경로 거르기 제거, `core.hooksPath` 제거, 전역·시스템 설정 허용, 다른 head 보고서 허용, 무효 승인도 승인으로, sha 아닌 인자 허용, 상대 저장소 허용, 시간 제한 늘림 — 모두 잡혔다. 처음에 살아남은 둘(비밀 모양 검사 이름: 고정값이 32자를 넘어 이름 규칙에서 먼저 걸림; 무효 승인)은 시험을 보강한 뒤 잡혔다. "ref 이름 base를 git에 넘김"은 `numstat` 안의 sha 검사가 한 번 더 막아 살아남으며, 그 안쪽 검사는 `TestNumstatRefusesNonSHAArguments`가 잡는다.
+
+못 본 것(서버 반영 전)
+- 실서버 broker·orchd 반영, 실제 GitHub PR·GitLab MR에서 한국어 본문이 어떻게 그려지는지(목록 들여쓰기, `−` 기호, 백틱 경로).
+- 실서버 보고서 폴더(`--report-dir`, 기본 `<db 폴더>/reports`)의 권한에서 orchd가 보고서를 실제로 읽는지, 서버의 git이 고정 도구 폴더(`/usr/bin` 등)에 있는지.
+- 실제로 보호 파일 승인을 거친 작업(처음 `check_weakened` → 사람 승인 → 재검증 `ok`)의 PR에 "보호 파일 변경" 두 줄이 나오는지. 코드상 근거는 재검증 보고서의 `approvals[].valid`다.
+- 실서버 PR #1·#2의 영어 본문은 과거 기록으로 그대로 둔다.

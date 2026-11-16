@@ -3,7 +3,7 @@
 상위: `19-DESIGN-webconsole-W3-projects.md` 4.4·4.6(자동 병합 설계; W3d를 둘로 나눈 것은 사용자 결정 2026-11-14), `31`·`33`(직전 결과). 사용자 승인: 2026-11-14("승인, 구현 시작해줘"). **병합은 W3d-2이고 이 계획에 없다.**
 
 ## 배경
-- 병합 코드는 아직 없다. MR은 항상 Draft이고 설명문이 "orch never merges"라고 말한다(`internal/broker/mr.go`).
+- 병합 코드는 아직 없다. MR은 항상 Draft이고 설명문이 "orch never merges"라고 말한다(`internal/broker/mr.go`). (2026-11-16 이후 로컬: 본문은 한국어 고정 문구로 바뀌었다. 같은 뜻의 마지막 줄은 "병합은 사람이 합니다. orch는 이 PR을 병합하지 않습니다."이고, 선택 인자 `facts`의 숫자·경로·검사 이름만 더해진다. `docs/37-PLAN-pr-korean-summary.md`, 결과는 35번 끝.)
 - `create_mr`은 **전역 GitLab 설정**(`broker.json`의 `gitlab`: 주소·토큰·`target_branch`·프로젝트 매핑) 위에 서 있다. 실서버 `broker.json`에는 `gitlab` 설정이 없고, 등록부 시대의 제공자(`example-group-gitlab`, `swlee3306-github`)와 연결되어 있지 않다. 그래서 MR은 서버에서 한 번도 돌아 본 적이 없다.
 - GitHub는 PR을 만드는 코드가 없다.
 - 등록부 시대의 제공자 클라이언트는 `providerForEntry(prov)`(`provider_iface.go`)로 얻고 `RepoProvider` 인터페이스(`DefaultBranch` 등)를 쓴다. GitHub 클라이언트(`githubapi.go`)에는 `DefaultBranch`가 있고 호출 허용 목록(`githubapi.go` allowlist)이 있다.
@@ -25,7 +25,7 @@
 - **M-D8 orchd.** orchd 쪽 `create_mr` 호출·`mr_state`·재시도(`RetryMR`)는 모양이 같다. 웹의 MR 표시 문구가 GitLab 전용이면 "MR/PR"로 일반화한다(작업 화면의 링크 문구만).
 - **M-D9 서버 설정.** 변경 없음(`broker.json`·유닛·방화벽·정책). 단 `api.github.com:443`·GitLab 주소는 이미 열려 있다(W3e·W3c). 새 PR 호출이 막히면 `upstream_error`로 보인다.
 - **M-D10 정책 관문(사용자 결정 2026-11-14, 구현 뒤 추가).** orchd는 정책 허용 목록(정책 파일이 없으면 `--publish-allow`)에 `draft_pr`가 있을 때만 broker에 `create_mr`을 보낸다. 없으면 broker 호출 없이 `mr_state=skipped`, `mr_code=policy`(orchd만의 코드; 저장 규칙에서 skipped가 가질 수 있는 유일한 코드)다. MR 훅과 재시도 끝점이 같은 관문을 지난다. 정책은 orchd 시작 때와 각 작업 시작 때 다시 읽는다. 실서버 허용 목록이 `[push_branch]`이므로 갱신 직후 MR/PR 생성은 꺼져 있다.
-- **M-D11 본문 규칙(사용자 결정 2026-11-14, 구현 뒤 추가).** MR/PR 제목은 `Draft: orch task <n>`, 설명은 작업 번호·브랜치·head·판정과 고정 문장("orch never merges")뿐이다. 요청 문장(제목 힌트·요약)과 요청자는 서버 밖으로 나가지 않는다. orchd의 `create_mr` 인자는 그대로 보내고(선 위 계약 불변), broker는 비밀 검사만 하고 버린다. 옛 GitLab 경로에도 같이 적용된다(M-D3의 "기존 `buildMRTitle`·`buildMRDescription`을 그대로"를 대체).
+- **M-D11 본문 규칙(사용자 결정 2026-11-14, 구현 뒤 추가).** MR/PR 제목은 `Draft: orch task <n>`, 설명은 작업 번호·브랜치·head·판정과 고정 문장("orch never merges")뿐이다. 요청 문장(제목 힌트·요약)과 요청자는 서버 밖으로 나가지 않는다. orchd의 `create_mr` 인자는 그대로 보내고(선 위 계약 불변), broker는 비밀 검사만 하고 버린다. 옛 GitLab 경로에도 같이 적용된다(M-D3의 "기존 `buildMRTitle`·`buildMRDescription`을 그대로"를 대체). (2026-11-16 이후 로컬: 본문은 한국어 고정 문구로 바뀌었다. 같은 뜻의 마지막 줄은 "병합은 사람이 합니다. orch는 이 PR을 병합하지 않습니다."이고, 선택 인자 `facts`의 숫자·경로·검사 이름만 더해진다. `docs/37-PLAN-pr-korean-summary.md`, 결과는 35번 끝.)
 
 ## 검토 초점 (개별 시험이 놓치기 쉬운 것, 가능성 순)
 1. 제공자가 연결된 행에서 **전역 GitLab 설정이 없어도** 동작하고, 제공자가 없는 행은 기존 결과(`repo_not_mapped`)가 그대로인가.
