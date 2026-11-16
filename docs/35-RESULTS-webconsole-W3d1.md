@@ -408,3 +408,5 @@ orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-br
 3. 코멘트에서 볼 것: 변경 설명이 아닌 판단인지, 지적마다 `근거:` 줄이 diff의 실제 코드인지, 지적이 없을 때 "문제를 찾지 못했습니다"로 시작하고 점검한 것을 말하는지, `max_of` 같은 이름이 보존되는지.
 
 못 본 것: 실제 모델(OpenAI·Claude·Codex)이 새 지시를 따르는지, evidence를 그대로 베끼는 비율(너무 자주 버려지면 지적이 사라짐), 응답 품질·비용 변화(입력이 최대 40 KiB로 커짐). 서버 설정·반영은 하지 않았다.
+
+반영할 때 주의(배포 순서): `post_review`의 `diff` 키와 지적의 `evidence`가 **필수**가 됐다. 새 broker + 옛 orchd면 CLI 리뷰(claude·codex)는 모두 `bad_request`(diff 없음)이고, 옛 broker + 새 orchd면 `bad_request`(모르는 키 `diff`)다. OpenAI(`review_mr`)는 broker만으로 동작해 영향이 없다. broker와 orchd를 함께 바꿔야 하며, 그 전의 원장 `bad_request`는 결함이 아니라 버전 불일치다.
