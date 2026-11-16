@@ -15,6 +15,10 @@ import (
 // scan, live PR check and marker check as review_mr's (postReview). The
 // openai reviewer is review_mr only: post_review refuses it, so no text from
 // the VM can ever appear under the OpenAI header.
+//
+// docs/40 Q-D2: orchd also sends the diff the CLI reviewer was given, so the
+// broker can drop findings whose evidence is not in it. It is checked like
+// review_mr's (checkReviewDiff, the secret scan) and goes nowhere else.
 
 type postReviewArgs struct {
 	Repo         string          `json:"repo"`
@@ -22,13 +26,14 @@ type postReviewArgs struct {
 	IID          int64           `json:"iid"`
 	Head         string          `json:"head"`
 	Reviewer     string          `json:"reviewer"`
+	Diff         string          `json:"diff"`
 	Files        []reviewFile    `json:"files"`
 	OmittedFiles int64           `json:"omitted_files"`
 	Truncated    bool            `json:"truncated"`
 	Opinion      json.RawMessage `json:"opinion"`
 }
 
-var postReviewArgKeys = []string{"repo", "task", "iid", "head", "reviewer", "files", "omitted_files", "truncated", "opinion"}
+var postReviewArgKeys = []string{"repo", "task", "iid", "head", "reviewer", "diff", "files", "omitted_files", "truncated", "opinion"}
 
 // decodePostReviewArgs is strict like decodeReviewArgs: every key present and
 // spelled exactly, files objects with only "path", no trailing data. The
@@ -76,6 +81,9 @@ func (s *Server) postReviewHandler(ctx context.Context, raw json.RawMessage) (an
 		a.OmittedFiles < 0 || a.OmittedFiles > maxReviewOmitted || a.Truncated != (a.OmittedFiles > 0) || len(a.Files) == 0 {
 		return fail("bad_request")
 	}
+	if oe := checkReviewDiff(a.Diff); oe != nil {
+		return nil, oe
+	}
 	if len(a.Files) > maxReviewFiles {
 		return fail("too_large")
 	}
@@ -85,6 +93,9 @@ func (s *Server) postReviewHandler(ctx context.Context, raw json.RawMessage) (an
 			return fail("bad_file")
 		}
 		files[f.Path] = true
+	}
+	if LooksLikeSecret(a.Diff) {
+		return fail("looks_like_secret")
 	}
 	for p := range files {
 		if LooksLikeSecret(p) {
@@ -104,7 +115,7 @@ func (s *Server) postReviewHandler(ctx context.Context, raw json.RawMessage) (an
 	case <-ctx.Done():
 		return fail("upstream_error")
 	}
-	ra := reviewArgs{Repo: a.Repo, Task: a.Task, IID: a.IID, Head: a.Head, Truncated: a.Truncated, OmittedFiles: a.OmittedFiles, Files: a.Files}
+	ra := reviewArgs{Repo: a.Repo, Task: a.Task, IID: a.IID, Head: a.Head, Diff: a.Diff, Truncated: a.Truncated, OmittedFiles: a.OmittedFiles, Files: a.Files}
 	tgt, oe := s.reviewTargetFor(ctx, row, ra, files)
 	if oe != nil {
 		return nil, oe

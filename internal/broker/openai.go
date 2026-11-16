@@ -94,12 +94,18 @@ func (c *OpenAIClient) Complete(ctx context.Context, system, user string, maxTok
 
 // CompleteWithKey is Complete with a key the caller already fetched.
 func (c *OpenAIClient) CompleteWithKey(ctx context.Context, key, system, user string, maxTokens int64, schema json.RawMessage) (string, Usage, error) {
+	return c.CompleteWithKeyModel(ctx, key, c.Model, system, user, maxTokens, schema)
+}
+
+// CompleteWithKeyModel is CompleteWithKey with the model named by the caller
+// (review_mr's openai.review_model, docs/40 Q-D5).
+func (c *OpenAIClient) CompleteWithKeyModel(ctx context.Context, key, model, system, user string, maxTokens int64, schema json.RawMessage) (string, Usage, error) {
 	base := c.BaseURL
 	if base == "" {
 		base = DefaultOpenAIBaseURL
 	}
 	body, err := json.Marshal(map[string]any{
-		"model":             c.Model,
+		"model":             model,
 		"instructions":      system,
 		"input":             user,
 		"max_output_tokens": maxTokens,

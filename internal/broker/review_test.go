@@ -42,7 +42,8 @@ type revEnv struct {
 
 const revHead = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-const revDiff = "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1,2 @@\n package main\n+func healthz() {}\n"
+const revDiff = "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1,2 @@\n package main\n+func healthz() {}\n" +
+	"diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n webapp\n+GET /healthz returns ok_status\n"
 
 func newRev(t *testing.T, cfg func(*testEnv, *testing.T)) *revEnv {
 	t.Helper()
@@ -225,9 +226,9 @@ func (e *revEnv) setAI(text string) {
 // ---------- the whole flow ----------
 
 const revOpinion = `{"summary":"헬스 체크 함수를 추가한 작은 변경입니다.","findings":[` +
-	`{"severity":"info","path":"main.go","note":"함수가 아직 어디서도 호출되지 않습니다."},` +
-	`{"severity":"warn","path":"README.md","note":"문서에 새 경로 설명이 없습니다."},` +
-	`{"severity":"warn","path":"secret/other.go","note":"보내지 않은 파일입니다."}]}`
+	`{"severity":"info","path":"main.go","note":"함수가 아직 어디서도 호출되지 않습니다.","evidence":"+func healthz() {}"},` +
+	`{"severity":"warn","path":"README.md","note":"문서에 새 경로 설명이 없습니다.","evidence":"  GET /healthz returns ok_status  "},` +
+	`{"severity":"warn","path":"secret/other.go","note":"보내지 않은 파일입니다.","evidence":"package main"}]}`
 
 func revWantBody(sent int, truncated string) string {
 	return "<!-- orch-ai-review task:12 head:" + revHead + " reviewer:openai -->\n" +
@@ -235,7 +236,9 @@ func revWantBody(sent int, truncated string) string {
 		"OpenAI 모델이 변경 내용만 보고 쓴 의견입니다. 틀릴 수 있고 게이트 판정과는 무관합니다.\n\n" +
 		"헬스 체크 함수를 추가한 작은 변경입니다.\n\n" +
 		"- 참고 `main.go`: 함수가 아직 어디서도 호출되지 않습니다.\n" +
-		"- 주의 `README.md`: 문서에 새 경로 설명이 없습니다.\n" + truncated
+		"  - 근거: +func healthz\n" +
+		"- 주의 `README.md`: 문서에 새 경로 설명이 없습니다.\n" +
+		"  - 근거: GET /healthz returns ok_status\n" + truncated
 }
 
 func TestReviewMRPostsExactCommentGitHub(t *testing.T) {
@@ -520,7 +523,9 @@ func TestReviewOutputSanitized(t *testing.T) {
 		"bidi‮evil​ zero\x07bell\nnewline",
 	}
 	for _, h := range hostile {
-		op := ReviewOpinion{Summary: "요약 " + h, Findings: []ReviewFinding{{Severity: "warn", Path: "main.go", Note: "주의 " + h}}}
+		// docs/40: the evidence is quoted from the diff and shown sanitized
+		tgt.diff = revDiff + "+// " + h + "\n"
+		op := ReviewOpinion{Summary: "요약 " + h, Findings: []ReviewFinding{{Severity: "warn", Path: "main.go", Note: "주의 " + h, Evidence: h}}}
 		body, err := buildReviewComment(tgt, op)
 		if err != nil {
 			t.Fatal(err)
@@ -533,14 +538,15 @@ func TestReviewOutputSanitized(t *testing.T) {
 				t.Fatalf("%q survived in %q", bad, rest)
 			}
 		}
-		if strings.Count(body, "\n") != 7 {
+		if strings.Count(body, "\n") != 8 || !strings.Contains(body, "\n  - 근거: ") {
 			t.Fatalf("line structure changed by %q: %q", h, body)
 		}
 	}
 	// a path not sent, or one that cannot sit in a code span, drops the finding
+	tgt.diff = revDiff
 	op := ReviewOpinion{Summary: "s", Findings: []ReviewFinding{
-		{Severity: "info", Path: "other.go", Note: "n"}, {Severity: "info", Path: "a b.go", Note: "n"},
-		{Severity: "info", Path: "x`y.go", Note: "n"}, {Severity: "info", Path: "main.go", Note: "@#`<>"}}}
+		{Severity: "info", Path: "other.go", Note: "n", Evidence: "package main"}, {Severity: "info", Path: "a b.go", Note: "n", Evidence: "package main"},
+		{Severity: "info", Path: "x`y.go", Note: "n", Evidence: "package main"}, {Severity: "info", Path: "main.go", Note: "@#`<>", Evidence: "package main"}}}
 	body, _ := buildReviewComment(tgt, op)
 	if !strings.Contains(body, "- 특별히 지적할 점을 찾지 못했습니다.") || strings.Contains(body, "other.go") {
 		t.Fatalf("forged or unsafe paths kept: %q", body)
@@ -556,7 +562,7 @@ func TestReviewSchemaStrict(t *testing.T) {
 	f := func(n int) string {
 		var parts []string
 		for i := 0; i < n; i++ {
-			parts = append(parts, `{"severity":"info","path":"main.go","note":"n"}`)
+			parts = append(parts, `{"severity":"info","path":"main.go","note":"n","evidence":"package main"}`)
 		}
 		return `{"summary":"s","findings":[` + strings.Join(parts, ",") + `]}`
 	}
@@ -568,8 +574,16 @@ func TestReviewSchemaStrict(t *testing.T) {
 		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"n","url":"x"}]}`,
 		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":""}]}`,
 		`{"summary":"` + long + `","findings":[]}`,
-		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"` + strings.Repeat("나", maxReviewNote+1) + `"}]}`,
+		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"` + strings.Repeat("나", maxReviewNote+1) + `","evidence":"e"}]}`,
 		f(maxReviewFindings + 1),
+		// docs/40: evidence is required, a string, not blank, at most 120 characters
+		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"n"}]}`,
+		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"n","evidence":null}]}`,
+		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"n","evidence":1}]}`,
+		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"n","evidence":""}]}`,
+		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"n","evidence":" \t "}]}`,
+		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"n","evidence":"` + strings.Repeat("e", 121) + `"}]}`,
+		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"n","Evidence":"e"}]}`,
 	} {
 		if _, ok := parseReviewOpinion(bad); ok {
 			t.Errorf("accepted %q", bad)

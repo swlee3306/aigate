@@ -34,12 +34,33 @@ type Config struct {
 }
 
 // OpenAIConfig names the model and its price; both are required.
+//
+// docs/40 Q-D5: review_model (optional) is the model review_mr uses instead
+// of model. The price list has one entry (pricing, the price of model), so a
+// review_model other than model must come with its own review_pricing, or
+// the budget would be computed with the wrong price; without it the load
+// fails. Absent (or equal to model), review_mr uses model and pricing as
+// before.
 type OpenAIConfig struct {
-	Model           string  `json:"model"`
-	KeyFile         string  `json:"key_file"`
-	MaxOutputTokens int64   `json:"max_output_tokens"`
-	MaxInputBytes   int64   `json:"max_input_bytes"`
-	Pricing         Pricing `json:"pricing"`
+	Model           string   `json:"model"`
+	ReviewModel     string   `json:"review_model,omitempty"`
+	KeyFile         string   `json:"key_file"`
+	MaxOutputTokens int64    `json:"max_output_tokens"`
+	MaxInputBytes   int64    `json:"max_input_bytes"`
+	Pricing         Pricing  `json:"pricing"`
+	ReviewPricing   *Pricing `json:"review_pricing,omitempty"`
+}
+
+// ReviewModelAndPricing is the model review_mr calls and the price its budget
+// is reserved and settled with (docs/40 Q-D5).
+func (o OpenAIConfig) ReviewModelAndPricing() (string, Pricing) {
+	if o.ReviewModel == "" || o.ReviewModel == o.Model {
+		return o.Model, o.Pricing
+	}
+	if o.ReviewPricing == nil {
+		return o.Model, o.Pricing // unreachable after validate
+	}
+	return o.ReviewModel, *o.ReviewPricing
 }
 
 // Pricing is USD per million tokens. Cached input is billed at the input rate
@@ -172,6 +193,13 @@ func (c *Config) validate(lookup func(string) (uint32, error)) error {
 	}
 	if !goodPositive(oa.Pricing.InputPerMTok) || !goodPositive(oa.Pricing.OutputPerMTok) {
 		return errors.New("openai.pricing의 입력·출력 단가는 양수여야 합니다(사용자가 설정에 적어야 합니다)")
+	}
+	if oa.ReviewModel != "" && oa.ReviewModel != oa.Model {
+		if oa.ReviewPricing == nil || !goodPositive(oa.ReviewPricing.InputPerMTok) || !goodPositive(oa.ReviewPricing.OutputPerMTok) {
+			return errors.New("openai.review_model의 가격(openai.review_pricing)이 없습니다(사용자가 설정에 적어야 합니다)")
+		}
+	} else if oa.ReviewPricing != nil {
+		return errors.New("openai.review_pricing은 openai.review_model이 openai.model과 다를 때만 씁니다")
 	}
 	if !filepath.IsAbs(oa.KeyFile) {
 		return errors.New("openai.key_file은 절대 경로여야 합니다")
@@ -328,17 +356,25 @@ func (l *LimitsConfig) UnmarshalJSON(b []byte) error {
 // in the same way.
 func (o *OpenAIConfig) UnmarshalJSON(b []byte) error {
 	var a struct {
-		Model           string  `json:"model"`
-		KeyFile         string  `json:"key_file"`
-		MaxOutputTokens *int64  `json:"max_output_tokens"`
-		MaxInputBytes   *int64  `json:"max_input_bytes"`
-		Pricing         Pricing `json:"pricing"`
+		Model           string   `json:"model"`
+		ReviewModel     *string  `json:"review_model"`
+		KeyFile         string   `json:"key_file"`
+		MaxOutputTokens *int64   `json:"max_output_tokens"`
+		MaxInputBytes   *int64   `json:"max_input_bytes"`
+		Pricing         Pricing  `json:"pricing"`
+		ReviewPricing   *Pricing `json:"review_pricing"`
 	}
 	if err := strictDecode(b, &a); err != nil {
 		return errConfigFormat
 	}
-	*o = OpenAIConfig{Model: a.Model, KeyFile: a.KeyFile, Pricing: a.Pricing,
+	if a.ReviewModel != nil && *a.ReviewModel == "" {
+		return errConfigFormat // present but empty: a typo, not "use model"
+	}
+	*o = OpenAIConfig{Model: a.Model, KeyFile: a.KeyFile, Pricing: a.Pricing, ReviewPricing: a.ReviewPricing,
 		MaxOutputTokens: defaultMaxOutputTokens, MaxInputBytes: defaultMaxInputBytes}
+	if a.ReviewModel != nil {
+		o.ReviewModel = *a.ReviewModel
+	}
 	if a.MaxOutputTokens != nil {
 		if *a.MaxOutputTokens <= 0 {
 			return errBadLimit

@@ -14,7 +14,7 @@ import (
 
 func (e *revEnv) postArgs(id string, iid int64, reviewer string, opinion string) map[string]any {
 	return map[string]any{
-		"repo": e.root + "/" + id, "task": 12, "iid": iid, "head": revHead, "reviewer": reviewer,
+		"repo": e.root + "/" + id, "task": 12, "iid": iid, "head": revHead, "reviewer": reviewer, "diff": revDiff,
 		"files": []map[string]any{{"path": "main.go"}, {"path": "README.md"}}, "omitted_files": 0, "truncated": false,
 		"opinion": json.RawMessage(opinion),
 	}
@@ -44,7 +44,9 @@ func cliWantBody(reviewer, name string, truncated string) string {
 		name + "가 변경 내용만 보고 쓴 의견입니다. 틀릴 수 있고 게이트 판정과는 무관합니다.\n\n" +
 		"헬스 체크 함수를 추가한 작은 변경입니다.\n\n" +
 		"- 참고 `main.go`: 함수가 아직 어디서도 호출되지 않습니다.\n" +
-		"- 주의 `README.md`: 문서에 새 경로 설명이 없습니다.\n" + truncated
+		"  - 근거: +func healthz\n" +
+		"- 주의 `README.md`: 문서에 새 경로 설명이 없습니다.\n" +
+		"  - 근거: GET /healthz returns ok_status\n" + truncated
 }
 
 func TestPostReviewPostsExactCommentPerReviewer(t *testing.T) {
@@ -113,10 +115,15 @@ func TestPostReviewRefusalsPostNothing(t *testing.T) {
 	for _, r := range []string{"openai", "OpenAI", "Claude", "gpt", "", "claude ", "codex\n", "claude,codex"} {
 		e.wantPost(e.postArgs("webapp-local", 41, r, revOpinion), "bad_request")
 	}
-	// strict args: no request text, no diff, no unknown key
+	// strict args: no request text, no unknown key; the diff (docs/40) is
+	// required and checked like review_mr's
 	for name, mod := range map[string]func(a map[string]any){
 		"prompt key":       func(a map[string]any) { a["prompt"] = "Add healthz" },
-		"diff key":         func(a map[string]any) { a["diff"] = revDiff },
+		"summary key":      func(a map[string]any) { a["summary"] = "x" },
+		"missing diff":     func(a map[string]any) { delete(a, "diff") },
+		"empty diff":       func(a map[string]any) { a["diff"] = "" },
+		"NUL in diff":      func(a map[string]any) { a["diff"] = revDiff + "\x00" },
+		"diff case":        func(a map[string]any) { a["Diff"] = a["diff"]; delete(a, "diff") },
 		"actor key":        func(a map[string]any) { a["actor"] = "user:alice" },
 		"missing reviewer": func(a map[string]any) { delete(a, "reviewer") },
 		"missing opinion":  func(a map[string]any) { delete(a, "opinion") },
@@ -134,14 +141,22 @@ func TestPostReviewRefusalsPostNothing(t *testing.T) {
 	// wrong shape of the opinion
 	for _, bad := range []string{
 		`{"summary":"s","findings":[],"extra":1}`, `{"summary":"","findings":[]}`, `{"findings":[]}`, `[]`, `"text"`, `null`,
-		`{"summary":"s","findings":[{"severity":"error","path":"main.go","note":"n"}]}`,
+		`{"summary":"s","findings":[{"severity":"error","path":"main.go","note":"n","evidence":"package main"}]}`,
+		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"n"}]}`, // docs/40: no evidence
 		`{"summary":"` + strings.Repeat("가", maxReviewSummary+1) + `","findings":[]}`,
 	} {
 		e.wantPost(e.postArgs("webapp-local", 41, "claude", bad), "bad_review")
 	}
+	// the diff: too large, secret-shaped
+	a := e.postArgs("webapp-local", 41, "claude", revOpinion)
+	a["diff"] = strings.Repeat("x", maxReviewDiffBytes+1)
+	e.wantPost(a, "too_large")
+	a = e.postArgs("webapp-local", 41, "claude", revOpinion)
+	a["diff"] = revDiff + "+key := \"AKIAABCDEFGHIJKLMNOP\"\n"
+	e.wantPost(a, "looks_like_secret")
 	// a secret-shaped opinion or path is never posted
 	e.wantPost(e.postArgs("webapp-local", 41, "codex", `{"summary":"키는 AKIAABCDEFGHIJKLMNOP 입니다.","findings":[]}`), "looks_like_secret")
-	a := e.postArgs("webapp-local", 41, "codex", revOpinion)
+	a = e.postArgs("webapp-local", 41, "codex", revOpinion)
 	a["files"] = []map[string]any{{"path": "ghp_abcdefghijklmnopqrstuvwxyz0123.txt"}}
 	e.wantPost(a, "looks_like_secret")
 	a = e.postArgs("webapp-local", 41, "codex", revOpinion)
@@ -171,8 +186,8 @@ func TestPostReviewRefusalsPostNothing(t *testing.T) {
 func TestPostReviewSanitizesTheOpinion(t *testing.T) {
 	e := newRev(t, nil)
 	op := `{"summary":"요약 https://evil.example @alice #12 <b>x</b> ` + "`c`" + ` [l](javascript:x)","findings":[` +
-		`{"severity":"warn","path":"main.go","note":"주의 www.evil.example @org/team GH-3"},` +
-		`{"severity":"info","path":"other.go","note":"보내지 않은 파일"}]}`
+		`{"severity":"warn","path":"main.go","note":"주의 www.evil.example @org/team GH-3","evidence":"package main"},` +
+		`{"severity":"info","path":"other.go","note":"보내지 않은 파일","evidence":"package main"}]}`
 	e.wantPost(e.postArgs("webapp-local", 41, "claude", op), "")
 	body := e.sGH.posted[0]
 	rest := body[strings.Index(body, "\n")+1:]
