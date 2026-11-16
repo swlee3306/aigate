@@ -59,6 +59,20 @@ func ParseLevel(s string) (Level, error) {
 // it just created; it is off unless listed and needs draft_pr too.
 var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review"}
 
+// KnownReviewers are the names ai_review_reviewers may list (docs/39).
+var KnownReviewers = []string{"openai", "claude", "codex"}
+
+// DefaultReviewers is ai_review_reviewers when the key is absent.
+var DefaultReviewers = []string{"openai"}
+
+// Reviewers returns the AI reviewers (a copy; the default when unset).
+func (p Policy) Reviewers() []string {
+	if len(p.AIReviewReviewers) == 0 {
+		return append([]string(nil), DefaultReviewers...)
+	}
+	return append([]string(nil), p.AIReviewReviewers...)
+}
+
 // MaxFileBytes caps the size of policy.yml.
 const MaxFileBytes = 64 << 10
 
@@ -79,8 +93,11 @@ type Policy struct {
 	Allowlist    []string // sorted, unique
 	Limits       Limits
 	RepoRoots    []string // sorted, unique, absolute and clean
-	path         string
-	hash         string
+	// AIReviewReviewers (docs/39 V-D1) are the AI reviewers of the ai_review
+	// action: sorted, unique, 1..3 of KnownReviewers. Default [openai].
+	AIReviewReviewers []string
+	path              string
+	hash              string
 }
 
 // Hash is the sha256 of the canonical content: the same for any key order,
@@ -114,6 +131,7 @@ type rawPolicy struct {
 	Allowlist    []string            `yaml:"allowlist"`
 	Limits       *rawLimits          `yaml:"limits"`
 	RepoRoots    []string            `yaml:"repo_roots"`
+	Reviewers    []string            `yaml:"ai_review_reviewers"`
 }
 
 type rawClass struct {
@@ -269,6 +287,29 @@ func Parse(b []byte) (Policy, error) {
 		p.RepoRoots = append(p.RepoRoots, r)
 	}
 	sort.Strings(p.RepoRoots)
+	if raw.Reviewers != nil {
+		if len(raw.Reviewers) == 0 || len(raw.Reviewers) > len(KnownReviewers) {
+			return Policy{}, fmt.Errorf("ai_review_reviewers must list 1 to %d of %v", len(KnownReviewers), KnownReviewers)
+		}
+		rv := map[string]bool{}
+		for _, r := range raw.Reviewers {
+			known := false
+			for _, k := range KnownReviewers {
+				known = known || k == r
+			}
+			if !known {
+				return Policy{}, fmt.Errorf("ai_review_reviewers entry %q is not a known reviewer (known: %v)", r, KnownReviewers)
+			}
+			if rv[r] {
+				return Policy{}, fmt.Errorf("ai_review_reviewers entry %q is listed twice", r)
+			}
+			rv[r] = true
+			p.AIReviewReviewers = append(p.AIReviewReviewers, r)
+		}
+		sort.Strings(p.AIReviewReviewers)
+	} else {
+		p.AIReviewReviewers = append([]string(nil), DefaultReviewers...)
+	}
 	p.hash = p.canonicalHash()
 	return p, nil
 }
@@ -288,8 +329,14 @@ func (p Policy) canonicalHash() string {
 		MaxCommits   int               `json:"max_commits"`
 		MaxFetch     int64             `json:"max_fetch_bytes"`
 		RepoRoots    []string          `json:"repo_roots"`
+		// docs/39: left out when it is the default [openai], so a policy
+		// file without the key keeps the hash it had before the key existed.
+		Reviewers []string `json:"ai_review_reviewers,omitempty"`
 	}{p.Version, p.DefaultLevel.String(), classes, nonNil(p.Allowlist), int64(p.Limits.AgentTimeout),
-		p.Limits.MaxConcurrent, p.Limits.MaxCommits, p.Limits.MaxFetchBytes, nonNil(p.RepoRoots)}
+		p.Limits.MaxConcurrent, p.Limits.MaxCommits, p.Limits.MaxFetchBytes, nonNil(p.RepoRoots), nil}
+	if fmt.Sprint(p.AIReviewReviewers) != fmt.Sprint(DefaultReviewers) && len(p.AIReviewReviewers) > 0 {
+		canon.Reviewers = p.AIReviewReviewers
+	}
 	b, _ := json.Marshal(canon) // map keys are sorted by encoding/json
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])

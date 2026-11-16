@@ -251,3 +251,50 @@ func TestAIReviewKind(t *testing.T) {
 		t.Fatal("unknown kind accepted")
 	}
 }
+
+func TestAIReviewReviewers(t *testing.T) {
+	// default: openai only, and the hash of a file without the key is the one
+	// it had before the key existed (pinned)
+	g, err := Parse([]byte(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(g.Reviewers(), ",") != "openai" {
+		t.Fatalf("default reviewers %v", g.Reviewers())
+	}
+	if g.Hash() != "24779c3622572f07ce37a8ae908dff313d22755db35150840a57765aa26e22c2" {
+		t.Fatalf("hash of a policy without ai_review_reviewers changed: %s", g.Hash())
+	}
+	explicit, err := Parse([]byte(good + "ai_review_reviewers: [openai]\n"))
+	if err != nil || explicit.Hash() != g.Hash() {
+		t.Fatalf("[openai] is the default: %v %s", err, explicit.Hash())
+	}
+	both, err := Parse([]byte(good + "ai_review_reviewers: [codex, claude]\n"))
+	if err != nil || strings.Join(both.Reviewers(), ",") != "claude,codex" || both.Hash() == g.Hash() {
+		t.Fatalf("claude+codex: %v %v", err, both.Reviewers())
+	}
+	same, _ := Parse([]byte(good + "ai_review_reviewers: [claude, codex]\n"))
+	if same.Hash() != both.Hash() {
+		t.Fatal("order of reviewers changed the hash")
+	}
+	all, err := Parse([]byte(good + "ai_review_reviewers: [openai, claude, codex]\n"))
+	if err != nil || len(all.Reviewers()) != 3 || all.Hash() == both.Hash() {
+		t.Fatalf("all three: %v %v", err, all.Reviewers())
+	}
+	for _, bad := range []string{
+		"ai_review_reviewers: []\n", "ai_review_reviewers: [claude, claude]\n", "ai_review_reviewers: [gpt]\n",
+		"ai_review_reviewers: [Claude]\n", "ai_review_reviewers: [openai, claude, codex, openai]\n",
+		"ai_review_reviewers: [openai, claude, codex, gemini]\n", "ai_review_reviewers: claude\n",
+		"ai_review_reviewer: [claude]\n",
+	} {
+		if _, err := Parse([]byte(good + bad)); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	// a copy: the caller cannot change the policy's list
+	r := both.Reviewers()
+	r[0] = "x"
+	if both.Reviewers()[0] != "claude" {
+		t.Fatal("Reviewers returned the policy's own slice")
+	}
+}
