@@ -291,9 +291,9 @@ func finishDiagnosis(d Diagnosis, f diagnoseFacts) (Diagnosis, *OpError) {
 		d.Evidence, d.Confidence = "", "low"
 	}
 	out := Diagnosis{
-		Cause:      cleanReviewText(d.Cause, reviewprompt.DiagnoseMaxCause),
-		Evidence:   cleanReviewText(d.Evidence, reviewprompt.MaxEvidenceRunes),
-		Proposal:   cleanReviewText(d.Proposal, reviewprompt.DiagnoseMaxProposal),
+		Cause:      cleanDiagnoseText(d.Cause, reviewprompt.DiagnoseMaxCause),
+		Evidence:   cleanDiagnoseText(d.Evidence, reviewprompt.MaxEvidenceRunes),
+		Proposal:   cleanDiagnoseText(d.Proposal, reviewprompt.DiagnoseMaxProposal),
 		Confidence: d.Confidence,
 	}
 	if out.Cause == "" || out.Proposal == "" {

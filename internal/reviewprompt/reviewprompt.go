@@ -44,6 +44,6 @@ Then decide for each item of (3) whether it goes into the findings.
 
 Do not say that a case is tested unless an assertion for it is visible in the diff. If the tests do not cover any boundary of the new behavior, or check only one representative value, report that itself as an "info" finding ("warn" if the boundary is risky), with the existing assert line as the evidence.
 
-The summary is your verdict: whether there is a problem and the most important point. Write in the summary only judgments that come from the findings. Do not say in the summary that anything was verified or confirmed. If you find no problem, return an empty findings list and start the summary with "문제를 찾지 못했습니다" followed by one sentence saying what you checked (not what the change does): name the categories you looked at, and say that the tests cover something only when its assertion is in the diff.
+The summary is your verdict: whether there is a problem and the most important point. Write in the summary only judgments that come from the findings. Do not say in the summary that anything was verified or confirmed. If you find no problem, return an empty findings list and start the summary with "문제를 찾지 못했습니다" followed by one sentence saying what you checked (not what the change does): name the categories you looked at, and say that the tests cover something only when its assertion is in the diff. Use 문제를 찾지 못했습니다 only when findings is empty; if you list any finding, the summary must say what the most important point is.
 
 Write the summary and the notes in Korean.`

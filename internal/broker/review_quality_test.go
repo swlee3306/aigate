@@ -20,6 +20,7 @@ func TestReviewPromptIsACritiqueNotASummary(t *testing.T) {
 		"behavior that the tests do not check", "error handling", "secrets, input validation", "break existing behavior",
 		`"warn" is a real bug or risk`, "scenario that triggers it", `"info" is an optional improvement`,
 		`start the summary with "문제를 찾지 못했습니다"`, "what you checked (not what the change does)",
+		"Use 문제를 찾지 못했습니다 only when findings is empty; if you list any finding, the summary must say what the most important point is.",
 		"The summary is your verdict", "Write the summary and the notes in Korean",
 		// Q-D2: evidence
 		`"evidence"`, "copied verbatim from the diff", "at most 120 characters", "not in the diff is discarded",
@@ -139,7 +140,7 @@ func TestReviewEvidenceDropsInventedFindings(t *testing.T) {
 		`{"severity":"warn","path":"main.go","note":"진짜","evidence":"func healthz() {}"}]}`))
 	m.wantReview(m.args("webapp-local", 41), "")
 	body := m.sGH.posted[0]
-	if strings.Contains(body, "가짜") || !strings.HasSuffix(body, "\n\n버그 1건\n\n- 주의 `main.go`: 진짜\n  - 근거: func healthz\n") {
+	if strings.Contains(body, "가짜") || !strings.HasSuffix(body, "\n\n버그 1건\n\n- 주의 `main.go`: 진짜\n  - 근거: `func healthz() {}`\n") {
 		t.Fatalf("comment %q", body)
 	}
 }
@@ -152,13 +153,15 @@ func TestReviewEvidenceSanitizedAndFormatted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "- 참고 `main.go`: 노트\n  - 근거: x := ahttps evil.example bob 7 GH 3 bc max_of\n"
+	// inside the code span only backticks go ("://" is broken as before);
+	// links, mentions, refs, HTML and underscores are inert there and stay
+	want := "- 참고 `main.go`: 노트\n  - 근거: `x := [a](https evil.example) @bob #7 GH-3 <b>_c_ max_of`\n"
 	if !strings.Contains(body, "\n\n"+want) {
 		t.Fatalf("comment %q\nwant line %q", body, want)
 	}
-	// evidence that is only markup is empty after cleaning: the finding is dropped
-	diff = revDiff + "+\t}}`<>\n"
-	op.Findings[0].Evidence = "}}`<>"
+	// evidence that is only backticks is empty after cleaning: the finding is dropped
+	diff = revDiff + "+\t``` ``\n"
+	op.Findings[0].Evidence = "``` ``"
 	body, _ = buildReviewComment(evidenceTarget(diff), op)
 	if strings.Contains(body, "노트") || !strings.Contains(body, "- 특별히 지적할 점을 찾지 못했습니다.") {
 		t.Fatalf("markup-only evidence kept: %q", body)
@@ -179,7 +182,7 @@ func TestSanitizeKeepsIntraWordUnderscores(t *testing.T) {
 	for in, want := range map[string]string{
 		"max_of":            "max_of",
 		"test_max.py":       "test_max.py",
-		"call max_of(a, b)": "call max_ofa, b",
+		"call max_of(a, b)": "call max_of(a, b)",
 		"a_b_c and x1_2":    "a_b_c and x1_2",
 		"함수_이름":             "함수_이름",
 		"_italic_":          "italic",
