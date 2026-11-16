@@ -26,6 +26,7 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+v1Prefix+"/tasks/{id}/mr", h.requireWrite(h.mrRetry))
 	mux.HandleFunc("GET "+v1Prefix+"/tasks/{id}/report", h.report)
 	mux.HandleFunc("GET "+v1Prefix+"/tasks/{id}/diff", h.diff)
+	mux.HandleFunc("GET "+v1Prefix+"/tasks/{id}/diagnosis", h.diagnosis) // docs/43
 	mux.HandleFunc("GET "+v1Prefix+"/approvals", h.approvals)
 	mux.HandleFunc("GET "+v1Prefix+"/approvals/{id}", h.approvalGet)
 	mux.HandleFunc("POST "+v1Prefix+"/approvals/{id}/reverify", h.requireWrite(h.reverify))

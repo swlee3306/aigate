@@ -153,6 +153,10 @@ type Config struct {
 	// draft_pr and ai_review. Best effort, in its own goroutine; nothing about
 	// the task or its MR changes. Nil: never.
 	Review MRReviewer
+	// Diagnose, when set, asks for a diagnosis of a task that failed because
+	// its base is not green (docs/43), only when the allowlist names
+	// ai_review. Best effort, in its own goroutine. Nil: never.
+	Diagnose BaseDiagnoser
 }
 
 // DefaultConfig returns a Config with the documented defaults.
@@ -176,6 +180,10 @@ type Provider struct {
 	cliReviewTimeout time.Duration
 	// reviews tracks the review goroutines (tests wait for them).
 	reviews sync.WaitGroup
+	// diagnoseTimeout bounds one diagnosis (diagnoseHookTimeout; tests shorten it).
+	diagnoseTimeout time.Duration
+	// diagnoses tracks the diagnosis goroutines (tests wait for them).
+	diagnoses sync.WaitGroup
 }
 
 // NewProvider validates cfg and fills the defaults.

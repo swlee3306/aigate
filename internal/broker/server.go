@@ -147,8 +147,10 @@ var defaultOpTimeouts = map[string]time.Duration{
 	// docs/39: post_review has no model call: live repo and PR reads, the
 	// comment list, then the same again and one POST.
 	"post_review": 30 * time.Second,
-	"status":      5 * time.Second,
-	"tokens":      5 * time.Second,
+	// docs/43: diagnose_base has the model call (60 s) and nothing else.
+	"diagnose_base": 70 * time.Second,
+	"status":        5 * time.Second,
+	"tokens":        5 * time.Second,
 
 	// A `timeout` reply to a write op means the outcome is unknown: the
 	// handler may still complete. Re-read `projects` before retrying.
@@ -194,6 +196,8 @@ type State struct {
 	Budget   *Budget
 	// ReviewMR caps review_mr's model calls (docs/38, default 20 per hour).
 	ReviewMR *HourlyLimiter
+	// Diagnose caps diagnose_base's model calls (docs/43, default 10 per hour).
+	Diagnose *HourlyLimiter
 
 	// Broker-wide caps of the W3c writes (D9; per-actor limits live in orchd).
 	CreateProject *HourlyLimiter
@@ -322,6 +326,7 @@ func New(cfg Config, o Options) (*Server, error) {
 			CreateMR: NewHourlyLimiter(cfg.Limits.CreateMRPerHour, o.Clock),
 			Budget:   bud,
 			ReviewMR: NewHourlyLimiter(cfg.Limits.ReviewMRPerHour, o.Clock),
+			Diagnose: NewHourlyLimiter(cfg.Limits.DiagnosePerHour, o.Clock),
 
 			CreateProject: NewHourlyLimiter(maxCreateProjectPerHour, o.Clock),
 			CreateGroup:   NewHourlyLimiter(maxCreateGroupPerHour, o.Clock),
@@ -350,6 +355,8 @@ func New(cfg Config, o Options) (*Server, error) {
 		"create_mr":   s.createMRHandler,
 		"review_mr":   s.reviewMRHandler,
 		"post_review": s.postReviewHandler,
+		// docs/43: the base failure diagnosis (posts nothing).
+		"diagnose_base": s.diagnoseBaseHandler,
 
 		"projects":         s.projectsHandler,
 		"register_project": s.registerProjectHandler,
