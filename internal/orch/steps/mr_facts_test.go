@@ -296,7 +296,7 @@ func TestBrokerMRFactsFailClosed(t *testing.T) {
 		t.Fatalf("bad check id: %v", f)
 	}
 	// a secret-looking check id: no checks
-	r.Checks[1].ID = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+	r.Checks[1].ID = "sk-abcdefghijklmnop0123456"
 	writeTaskReport(t, dir2, 6, r)
 	if f = run("secret check id", &BrokerMR{ReportDir: dir2}, task(6, base), sock, got); f == nil || f["checks"] != nil {
 		t.Fatalf("secret check id: %v", f)

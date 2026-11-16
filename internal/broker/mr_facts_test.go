@@ -168,7 +168,7 @@ func TestMRBadFactsAreDroppedPRStillCreated(t *testing.T) {
 		"empty path":         withFiles(file("")),
 		"long path":          withFiles(file(strings.Repeat("a", 161))),
 		"secret path":        withFiles(file("AKIAIOSFODNN7EXAMPLE.txt")),
-		"secret check id":    check("ghp_abcdefghijklmnopqrstuvwxyz0123456789", 1),
+		"secret check id":    check("sk-abcdefghijklmnop0123456", 1),
 		"bad check id":       check("Unit", 1),
 		"check id space":     check("unit test", 1),
 		"check id long":      check("a"+strings.Repeat("b", 32), 1),
