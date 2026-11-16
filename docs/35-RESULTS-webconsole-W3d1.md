@@ -414,3 +414,32 @@ orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-br
 ### AI 리뷰 품질 개선·리뷰어 선택 서버 반영, 옵션 A (2026-11-16)
 사용자 요청("A로 반영해줘")으로 broker·orchd만 교체(`7a0b1b4`). 컨트롤러가 전체 게이트를 직접 확인: gofmt 없음, go vet(darwin·linux), `go test ./internal/... ./cmd/... -race` 전체, 웹 338, `infra/test/run.sh` 통과(리뷰어 선택 커밋 때). 백업 `/root/backup-q14/`(두 바이너리 `3af32055…`·`a474e348…`, `registry.json.before`, `policy.yml.before`, `broker.json.before`). 진행 중 작업 없음에서 orchd 정지 → 교체 → broker 재시작 → orchd 시작. 새 sha broker `8f968fce…`, orchd `196a3dee…`. 두 서비스 `active`, 등록부 sha `398d5899…`·`broker.json`·`policy.yml` 전후 같음(바이트 비교), 정책 `ai_review,draft_pr,push_branch`·해시 `704f46a1…` 그대로(기본 `[openai]`는 정규형에서 빠져 해시가 안 바뀐다), 로그 오류 0.
 이번에 하지 않은 것: 에이전트 VM `agent-runner` 재설치, 정책에 `ai_review_reviewers` 추가(그래서 리뷰어는 OpenAI 하나), `openai.review_model` 설정. 새 검토형 지시문·근거 검증·`-U15`/40 KiB·밑줄 보존은 OpenAI 경로에 적용된다. 아직 못 본 것: 실제 모델이 새 지시를 따르는지, 근거 인용이 diff에서 그대로 오는 비율, 40 KiB 입력의 비용. 롤백: 백업 두 바이너리를 되돌리고 같은 순서로 재시작(설정·정책·등록부는 안 바뀌어 복원 불필요).
+
+### AI 리뷰 분석 필드 구현 (로컬, 서버 반영 전)
+계획 `41`(A-D1~A-D5)을 로컬 main에 구현(`97696d1` broker, `f7b91f8` orchd). 서버는 건드리지 않았다.
+
+바뀐 것
+- 스키마(A-D1): `reviewSchema`의 첫 속성이 `analysis`(문자열), `required`는 `["analysis","summary","findings"]`. `parseReviewOpinion`(review_mr의 모델 답)은 `analysis`가 있고 비어 있지 않은 문자열(UTF-8)이어야 통과하고, 확인 직후 버린다: `ReviewOpinion`에 자리가 없어 코멘트·로그·전달 어디에도 갈 수 없다. 다른 모르는 키는 계속 거부.
+- `post_review`는 지금 모양 그대로(`summary`, `findings`): 새 함수 `parsePostedOpinion`으로 해석하고, `analysis`가 든 의견은 모르는 키로 거부(`bad_review`).
+- orchd CLI(A-D1): 프롬프트의 JSON 모양에 `"analysis"`를 맨 앞에 넣고 설명 한 줄 추가. `parseCLIOpinion`은 키 3개(`analysis` 필수, 비어 있지 않은 문자열)를 받고 `analysis`를 지운 뒤 나머지를 예전처럼 엄격히 해석한다. `post_review` 인자는 11개 키 그대로, `opinion`은 `{summary, findings}`만.
+- 공유 지시(`reviewprompt.Critique`, A-D2/A-D3): 변경된 함수·동작마다 (1) 입력 종류와 경계, (2) diff의 시험이 실제로 단언하는 경우(단언 줄 인용), (3) 단언하지 않는 경계를 `analysis`에 쓰고 (3)을 지적할지 판단하라는 절차; "단언이 diff에 보이지 않으면 시험된다고 쓰지 마라, 경계를 다루지 않거나 대표 값 하나만 확인하면 그 자체를 info(위험하면 warn)로, evidence는 있는 단언 줄"; "summary는 findings에서 나온 판단만, 확인·검증했다고 쓰지 마라, 시험이 덮는다는 말은 단언이 diff에 있을 때만". 주입 방어·근거 필수·설명 금지 문구는 그대로.
+- 비용(A-D4): 코드 변경 없음(예약은 기존 `max_output_tokens`).
+
+계획과 다르게·작게 정한 것
+- 4000자 상한: `analysis`는 해석 직후 버려지므로 "잘라서 버림"은 "길이와 무관하게 받아들임"과 같다. 자르는 코드는 두지 않고 길이로 거부하지 않는다(5000자 시험으로 고정). 실제 크기는 OpenAI 쪽 `max_output_tokens`, CLI 쪽 VM 출력 상한이 막는다.
+- `parseReviewOpinion` 하나를 두 경로가 같이 쓰고 있어서, 모델 답(필수)과 `post_review` 의견(없어야 함)을 `parseOpinion(text, withAnalysis)` 하나로 나눴다. 계획의 "허용하는 쪽으로만"은 모델 답에만 적용했다(post_review에 analysis가 오면 orchd 결함이므로 거부가 더 안전).
+- CLI 리뷰어도 `analysis`가 없으면 `bad_review`(계획의 "필수"를 두 경로에 똑같이 적용).
+- 잘못된 UTF-8은 원시 바이트로 검사한다(JSON 해석은 잘못된 바이트를 U+FFFD로 바꿔 통과시키므로).
+
+추가·갱신한 시험
+- broker 새 `review_analysis_test.go`: `TestReviewPromptAsksForAnalysisAndNoVerifiedClaims`(분석 절차·두 규칙·출력 문장·기존 방어 문구, `analysis`가 판정 지시보다 앞, 스키마 첫 속성·필수), `TestReviewAnalysisParse`(있음·끝에 있음·5000자 통과, 없음·빈 값·공백·숫자·null·객체·대소문자·다른 키·잘못된 UTF-8 거부, post_review는 analysis 거부), `TestReviewAnalysisNeverLeaks`(표식 문자열이 게시된 코멘트, GitHub로 간 모든 요청, broker 로그, 시험 디렉터리의 모든 파일에 없음; post_review에 analysis를 넣으면 `bad_review`·게시 0).
+- orchd 새 `mr_review_analysis_test.go`: `TestCLIReviewAnalysisNeverLeaks`(startReview → 실제 `BrokerMR` → 가짜 CLI → post_review → 원장 전체 경로; 표식이 post_review 인자, 원장 파일, 보고서 디렉터리, orchd 로그에 없음, 인자 11개, opinion은 `{findings, summary}`만).
+- 의도적으로 갱신(모델 답에 `analysis`가 필수가 되어서): broker `newRev` 기본 답과 모든 `setAI` 고정값을 `modelAnswer(...)`(analysis를 앞에 붙임)로 감쌌다(`revOpinion`·`inventedOpinion` 자체는 post_review에도 쓰여 그대로). `TestReviewSchemaStrict`는 각 결함을 analysis를 붙인 모델 답과 붙이지 않은 post_review 의견 두 경로에서 모두 거부하는지로 바꿨다. orchd `cliAnswer`, `TestCLIReviewFailuresPostNothing`의 `ok`(+ "no analysis" 사례), `TestExtractOpinion`(좋은 사례·나쁜 사례에 analysis를 붙여 각 결함만 시험, analysis 전용 거부 7개 추가), `TestCLIPromptIsACritiqueNotASummary`(새 JSON 모양·두 규칙), `TestCLIReviewPostsTheExtractedOpinion`(인자에 analysis 없음). 게시되는 코멘트 본문은 바뀌지 않으므로 정확한 본문 시험(`TestReviewMRPostsExactComment*`, `noFindingsBody` 등)은 그대로다.
+
+변이(되돌림 확인, 3개 모두 잡힘): analysis를 summary에 붙임(누출 시험·정확한 본문 시험 실패), "단언이 보이지 않으면 시험된다고 쓰지 마라" 삭제(broker·orchd 프롬프트 시험 실패), analysis를 선택으로(broker 해석 시험, orchd 추출·실패 시험 실패).
+
+못 본 것: 실제 모델(OpenAI·Claude·Codex)이 분석을 쓰고 그에 따라 경계 지적을 내는지, 출력 토큰·비용 증가 폭, `max_output_tokens` 안에서 분석 때문에 답이 잘려 `bad_review`가 늘지 않는지.
+
+서버 반영 뒤 다시 보는 방법: 작업 57과 같은 요청(`apply_discount`에 `rate=0.5` 시험 하나만 있는 변경)을 다시 제출해 새 Draft PR의 OpenAI 코멘트를 본다. 기대: 경계(0, 1, 음수, 1 초과 등) 시험이 없다는 지적이 하나 이상 있고 `근거:` 줄이 diff의 `apply_discount(100, 0.5) == 50` 같은 실제 단언 줄이며, summary에 "확인했습니다/검증했습니다"가 없다. 원장의 `ai_review` 코드가 `posted`인지(분석 때문에 답이 잘리면 `bad_review`)도 본다.
+
+반영할 때 주의(배포 순서): `post_review`의 모양은 바뀌지 않았다. 새 broker + 옛 orchd: 옛 orchd는 analysis 없는 옛 모양을 보내고 새 broker가 받는다. 옛 broker + 새 orchd: 새 orchd가 analysis를 버리고 옛 모양을 보내 옛 broker가 받는다. 그래서 **어느 순서로 바꿔도 깨지지 않는다**(OpenAI 경로는 broker만으로 새 동작). 함께 바꾸라는 것은 두 경로가 같은 지시(공유 상수)를 쓰게 하기 위해서이고, 지금 서버 정책은 리뷰어가 OpenAI 하나라 CLI 경로는 쓰이지 않는다.
