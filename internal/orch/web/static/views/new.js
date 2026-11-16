@@ -284,7 +284,6 @@ function renderNewForm(env) {
     const oldHead = headOf(r);
     st.syncing++;
     syncButton();
-    showSync('원격에서 최신 커밋을 확인하는 중…', '');
     let res = null;
     try {
       res = await env.post('/api/v1/repos/sync', { repo: path });
@@ -381,7 +380,7 @@ function renderNewForm(env) {
   const blocked = () => st.busy || st.done || st.syncing > 0 || !!st.problem;
   function syncButton() {
     h.submit.setAttribute('aria-disabled', blocked() ? 'true' : 'false');
-    h.submit.setAttribute('aria-busy', st.busy ? 'true' : 'false');
+    h.submit.setAttribute('aria-busy', st.busy || st.syncing > 0 ? 'true' : 'false');
   }
   function showResult(text, kind, extra) {
     clear(h.result);

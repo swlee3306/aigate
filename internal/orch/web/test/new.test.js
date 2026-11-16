@@ -559,6 +559,8 @@ test('TestNewViewSubmitWaitsForSync', async () => {
   fill(ctx.root);
   const btn = submitBtn(ctx.root);
   assert.equal(btn.getAttribute('aria-disabled'), 'true', 'blocked while the sync runs');
+  assert.equal(btn.getAttribute('aria-busy'), 'true');
+  assert.equal(byId(ctx.root, 'f-sync').hidden, true, 'no line while it runs (an unsupported repository stays silent)');
   assert.equal(btn.hasAttribute('disabled'), false);
   click(btn); await flush();
   assert.equal(ctx.posts.length, 0, 'nothing sent during the sync');
