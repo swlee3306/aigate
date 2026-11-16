@@ -320,8 +320,13 @@ type BrokerMR struct {
 	// Git is the absolute path of git for the read-only change statistics
 	// ("" = no change statistics).
 	Git string
+	// Agent runs a CLI reviewer (claude, codex) on the agent VM (docs/39;
+	// *vm.AgentVM in production). Nil: those reviewers end as
+	// reviewer_unavailable.
+	Agent CLIReviewer
 
-	factsTimeout time.Duration // 0 = factsGitTimeout (tests shorten it)
+	factsTimeout   time.Duration // 0 = factsGitTimeout (tests shorten it)
+	cliCallTimeout time.Duration // 0 = cliReviewCallTimeout (tests shorten it)
 }
 
 // CreateMR sends exactly the D9 arguments: repo, branch and task from the

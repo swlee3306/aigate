@@ -24,18 +24,24 @@ import (
 // fakeReviewer records the review calls and answers code (or waits for
 // release, then answers code).
 type fakeReviewer struct {
-	mu      sync.Mutex
-	tasks   []store.Task
-	iids    []int64
-	code    string
-	release chan struct{}
+	mu        sync.Mutex
+	tasks     []store.Task
+	iids      []int64
+	reviewers []string
+	code      string
+	codes     map[string]string // per reviewer, else code
+	release   chan struct{}
 }
 
-func (f *fakeReviewer) ReviewMR(ctx context.Context, t store.Task, iid int64) string {
+func (f *fakeReviewer) ReviewMR(ctx context.Context, t store.Task, iid int64, reviewer string) string {
 	f.mu.Lock()
 	f.tasks = append(f.tasks, t)
 	f.iids = append(f.iids, iid)
+	f.reviewers = append(f.reviewers, reviewer)
 	code, rel := f.code, f.release
+	if c, ok := f.codes[reviewer]; ok {
+		code = c
+	}
 	f.mu.Unlock()
 	if rel != nil {
 		select {
@@ -112,11 +118,12 @@ func TestAIReviewOnlyWhenAllowedAndCreated(t *testing.T) {
 	e = newEnv(t, withReview(okMR(), r, "draft_pr", "ai_review"))
 	e.drain()
 	e.p.waitReviews()
-	if r.calls() != 1 || r.iids[0] != 7 || r.tasks[0].ID != e.id {
-		t.Fatalf("review calls %d %v", r.calls(), r.iids)
+	if r.calls() != 1 || r.iids[0] != 7 || r.tasks[0].ID != e.id || r.reviewers[0] != "openai" {
+		t.Fatalf("review calls %d %v %v", r.calls(), r.iids, r.reviewers)
 	}
 	l := e.ledgerReview(t)
-	if len(l) != 1 || fmt.Sprint(l[0].Payload["task"]) != fmt.Sprint(e.id) || l[0].Payload["code"] != "posted" || len(l[0].Payload) != 2 {
+	if len(l) != 1 || fmt.Sprint(l[0].Payload["task"]) != fmt.Sprint(e.id) || l[0].Payload["code"] != "posted" ||
+		l[0].Payload["reviewer"] != "openai" || len(l[0].Payload) != 3 {
 		t.Fatalf("ledger %+v", l)
 	}
 	if _, err := ledger.Verify(policy.OrchLedgerPath(e.p.cfg.GateHome)); err != nil {
@@ -187,7 +194,8 @@ func reviewBroker(t *testing.T, reply string) (string, func() []map[string]any) 
 				}
 				json.Unmarshal(line, &req)
 				mu.Lock()
-				if req.Op == "review_mr" {
+				if req.Op == "review_mr" || req.Op == "post_review" {
+					req.Args["__op"] = req.Op
 					got = append(got, req.Args)
 				}
 				mu.Unlock()
@@ -207,13 +215,13 @@ func TestBrokerReviewSendsOnlyTheDiff(t *testing.T) {
 	c := &BrokerMR{Client: &broker.Client{Socket: sock}, ReportDir: t.TempDir(), Git: g}
 	tk := store.Task{ID: 9, Repo: repo, Base: base, HeadSHA: head, Prompt: "Add healthz SECRET-PROMPT-TEXT", Verdict: "ok"}
 	ctx := store.WithActor(context.Background(), "session:mac-passkey")
-	if code := c.ReviewMR(ctx, tk, 41); code != "posted" {
+	if code := c.ReviewMR(ctx, tk, 41, "openai"); code != "posted" {
 		t.Fatalf("code %s", code)
 	}
 	a := got()[0]
 	// four unusual names (space; tab, newline and Hangul are quoted by git) are
 	// omitted and counted; the binary file is left out without counting
-	if len(a) != 8 || a["repo"] != repo || a["task"] != float64(9) || a["iid"] != float64(41) || a["head"] != head ||
+	if len(a) != 9 || a["__op"] != "review_mr" || a["repo"] != repo || a["task"] != float64(9) || a["iid"] != float64(41) || a["head"] != head ||
 		a["truncated"] != true || a["omitted_files"] != float64(4) {
 		t.Fatalf("args %v", a)
 	}
@@ -246,7 +254,7 @@ func TestBrokerReviewGitIsHardened(t *testing.T) {
 	repo := t.TempDir()
 	base := strings.Repeat("b", 40)
 	c := &BrokerMR{Client: &broker.Client{Socket: sock}, ReportDir: t.TempDir(), Git: g}
-	if code := c.ReviewMR(context.Background(), store.Task{ID: 8, Repo: repo, Base: base, HeadSHA: fakeHead}, 3); code != "posted" {
+	if code := c.ReviewMR(context.Background(), store.Task{ID: 8, Repo: repo, Base: base, HeadSHA: fakeHead}, 3, "openai"); code != "posted" {
 		t.Fatalf("code %s", code)
 	}
 	args, _ := os.ReadFile(argsFile)
@@ -320,15 +328,15 @@ func TestBrokerReviewRefusesWithoutCalling(t *testing.T) {
 	} {
 		g, _, _ := fakeGit(t, tc.body)
 		c := &BrokerMR{Client: &broker.Client{Socket: sock}, ReportDir: t.TempDir(), Git: g}
-		if code := c.ReviewMR(context.Background(), store.Task{ID: 8, Repo: t.TempDir(), Base: base, HeadSHA: fakeHead}, 3); code != tc.code {
+		if code := c.ReviewMR(context.Background(), store.Task{ID: 8, Repo: t.TempDir(), Base: base, HeadSHA: fakeHead}, 3, "openai"); code != tc.code {
 			t.Errorf("%s: code %q want %q", name, code, tc.code)
 		}
 	}
 	c := &BrokerMR{Client: &broker.Client{Socket: sock}, ReportDir: t.TempDir(), Git: "/nonexistent/git"}
-	if code := c.ReviewMR(context.Background(), store.Task{ID: 8, Repo: t.TempDir(), HeadSHA: fakeHead}, 3); code != "no_diff" {
+	if code := c.ReviewMR(context.Background(), store.Task{ID: 8, Repo: t.TempDir(), HeadSHA: fakeHead}, 3, "openai"); code != "no_diff" {
 		t.Errorf("no base: %s", code)
 	}
-	if code := c.ReviewMR(context.Background(), store.Task{ID: 8, Repo: t.TempDir(), Base: base, HeadSHA: "abc"}, 3); code != "bad_request" {
+	if code := c.ReviewMR(context.Background(), store.Task{ID: 8, Repo: t.TempDir(), Base: base, HeadSHA: "abc"}, 3, "openai"); code != "bad_request" {
 		t.Errorf("bad head: %s", code)
 	}
 	if n := len(got()); n != 0 {
@@ -343,7 +351,7 @@ func TestBrokerReviewRefusesWithoutCalling(t *testing.T) {
 		s2, _ := reviewBroker(t, reply)
 		g, _, _ := fakeGit(t, `printf 'diff --git a/x.go b/x.go\n+b\n'`)
 		c := &BrokerMR{Client: &broker.Client{Socket: s2}, ReportDir: t.TempDir(), Git: g}
-		if code := c.ReviewMR(context.Background(), store.Task{ID: 8, Repo: t.TempDir(), Base: base, HeadSHA: fakeHead}, 3); code != want {
+		if code := c.ReviewMR(context.Background(), store.Task{ID: 8, Repo: t.TempDir(), Base: base, HeadSHA: fakeHead}, 3, "openai"); code != want {
 			t.Errorf("reply %s: %s want %s", reply, code, want)
 		}
 	}

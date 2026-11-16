@@ -172,6 +172,8 @@ type Provider struct {
 	mrTimeout time.Duration
 	// reviewTimeout bounds one AI review (reviewHookTimeout; tests shorten it).
 	reviewTimeout time.Duration
+	// cliReviewTimeout bounds one CLI reviewer (cliReviewHookTimeout; tests shorten it).
+	cliReviewTimeout time.Duration
 	// reviews tracks the review goroutines (tests wait for them).
 	reviews sync.WaitGroup
 }
@@ -201,7 +203,8 @@ func NewProvider(st *store.Store, cfg Config) (*Provider, error) {
 			return nil, errors.New("steps: with a policy the Publisher must implement Planner")
 		}
 	}
-	return &Provider{st: st, cfg: cfg, now: time.Now, mrTimeout: mrHookTimeout, reviewTimeout: reviewHookTimeout}, nil
+	return &Provider{st: st, cfg: cfg, now: time.Now, mrTimeout: mrHookTimeout, reviewTimeout: reviewHookTimeout,
+		cliReviewTimeout: cliReviewHookTimeout}, nil
 }
 
 // maxLedgerNote caps the note written into a task_transition event.

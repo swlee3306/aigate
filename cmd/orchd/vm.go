@@ -242,7 +242,9 @@ func (v *vmFlags) provider(st *store.Store, dbPath string) (api.StepProvider, er
 		bmr := &steps.BrokerMR{Client: &broker.Client{Socket: v.BrokerSocket}, ReportDir: reportDir, Git: clone.FindTool("git")}
 		cfg.MR = bmr
 		// docs/38: the AI review comment, only when the allowlist also names
-		// ai_review (checked at every PR creation).
+		// ai_review (checked at every PR creation). docs/39: the claude and
+		// codex reviewers run on the agent VM (`agent-runner review`).
+		bmr.Agent = agent
 		cfg.Review = bmr
 		// W3d-1: a Draft MR/PR only when draft_pr is allowed: the policy's
 		// allowlist (cfg.Policy) or, without a policy file, --publish-allow.

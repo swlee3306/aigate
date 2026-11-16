@@ -35,16 +35,29 @@ import (
 
 const (
 	// reviewHookTimeout bounds one review (git, the broker's 85 s, margins).
-	reviewHookTimeout  = 90 * time.Second
-	maxReviewDiffBytes = 24 * 1024 // what the broker accepts
-	maxDiffReadBytes   = 1 << 20   // git output cap: more is diff_too_large
-	reviewPosted       = "posted"
+	reviewHookTimeout = 90 * time.Second
+	// cliReviewHookTimeout bounds one CLI reviewer (docs/39 V-D2): git (10 s),
+	// the agent VM call (cliReviewCallTimeout) and post_review (33 s).
+	cliReviewHookTimeout = 120 * time.Second
+	maxReviewDiffBytes   = 24 * 1024 // what the broker accepts
+	maxDiffReadBytes     = 1 << 20   // git output cap: more is diff_too_large
+	reviewPosted         = "posted"
 )
 
-// MRReviewer asks for the AI review comment of a task's created Draft MR/PR
-// and returns a fixed lowercase code ("posted" on success).
+// MRReviewer asks one reviewer (openai, claude or codex; docs/39) for the AI
+// review comment of a task's created Draft MR/PR and returns a fixed
+// lowercase code ("posted" on success).
 type MRReviewer interface {
-	ReviewMR(ctx context.Context, t store.Task, iid int64) string
+	ReviewMR(ctx context.Context, t store.Task, iid int64, reviewer string) string
+}
+
+// reviewers is the policy's ai_review_reviewers (default openai only;
+// without a policy file openai only).
+func (p *Provider) reviewers() []string {
+	if p.cfg.Policy != nil {
+		return p.cfg.Policy.Current().Reviewers()
+	}
+	return append([]string(nil), policy.DefaultReviewers...)
 }
 
 // aiReviewAllowed: draft_pr and ai_review both pass the floor and the
@@ -57,52 +70,61 @@ func (p *Provider) aiReviewAllowed() bool {
 	return allow.Permit(publish.KindDraftPR) == nil && allow.Permit(publish.KindAIReview) == nil
 }
 
-// startReview runs the review in its own goroutine (it never delays or fails
-// the MR step) when a reviewer is wired in and the allowlist allows it.
+// startReview runs each reviewer of the policy in its own goroutine (they
+// never delay or fail the MR step, and one reviewer's failure does not stop
+// another) when a reviewer is wired in and the allowlist allows it.
 func (p *Provider) startReview(ctx context.Context, t store.Task, iid int64) {
 	if p.cfg.Review == nil || !p.aiReviewAllowed() {
 		return
 	}
-	limit := p.reviewTimeout
-	if limit <= 0 {
-		limit = reviewHookTimeout
-	}
 	wctx := context.WithoutCancel(ctx)
-	p.reviews.Add(1)
-	go func() {
-		defer p.reviews.Done()
-		code := mrCodeInternal
-		defer func() {
-			if recover() != nil {
+	for _, rv := range p.reviewers() {
+		limit := p.reviewTimeout
+		if limit <= 0 {
+			limit = reviewHookTimeout
+		}
+		if rv != reviewerOpenAI {
+			limit = p.cliReviewTimeout
+			if limit <= 0 {
+				limit = cliReviewHookTimeout
+			}
+		}
+		p.reviews.Add(1)
+		go func(rv string, limit time.Duration) {
+			defer p.reviews.Done()
+			code := mrCodeInternal
+			defer func() {
+				if recover() != nil {
+					code = mrCodeInternal
+				}
+				log.Printf("orchd: ai review %s task %d reviewer %s", code, t.ID, rv)
+				p.recordReview(wctx, t.ID, rv, code)
+			}()
+			cctx, cancel := context.WithTimeout(wctx, limit)
+			defer cancel()
+			code = p.cfg.Review.ReviewMR(cctx, t, iid, rv)
+			if !mrCodeRe.MatchString(code) {
 				code = mrCodeInternal
 			}
-			log.Printf("orchd: ai review %s task %d", code, t.ID)
-			p.recordReview(wctx, t.ID, code)
-		}()
-		cctx, cancel := context.WithTimeout(wctx, limit)
-		defer cancel()
-		code = p.cfg.Review.ReviewMR(cctx, t, iid)
-		if !mrCodeRe.MatchString(code) {
-			code = mrCodeInternal
-		}
-		if code != reviewPosted && errors.Is(cctx.Err(), context.DeadlineExceeded) {
-			code = mrCodeTimeout
-		}
-	}()
+			if code != reviewPosted && errors.Is(cctx.Err(), context.DeadlineExceeded) {
+				code = mrCodeTimeout
+			}
+		}(rv, limit)
+	}
 }
 
 // waitReviews waits for the review goroutines (tests).
 func (p *Provider) waitReviews() { p.reviews.Wait() }
 
 // recordReview appends the ai_review ledger event (best effort).
-func (p *Provider) recordReview(ctx context.Context, id int64, code string) {
+func (p *Provider) recordReview(ctx context.Context, id int64, reviewer, code string) {
 	home, err := gate.Home(p.cfg.GateHome)
 	if err != nil {
 		log.Printf("orchd: ledger: ai review of task %d not recorded", id)
 		return
 	}
 	err = ledger.Append(policy.OrchLedgerPath(home), "ai_review", policy.OrchRepo, map[string]any{
-		"task": int(id), "code": code,
+		"task": int(id), "reviewer": reviewer, "code": code,
 	}, time.Now().UTC())
 	if err != nil {
 		log.Printf("orchd: ledger: ai review of task %d not recorded", id)
@@ -110,9 +132,13 @@ func (p *Provider) recordReview(ctx context.Context, id int64, code string) {
 }
 
 // ReviewMR collects the diff of the task (base..head, from the task's report
-// base or the task's own base) and calls review_mr.
-func (b *BrokerMR) ReviewMR(ctx context.Context, t store.Task, iid int64) string {
+// base or the task's own base) and calls review_mr (openai) or has the CLI
+// reviewer read it on the agent VM and calls post_review (claude, codex).
+func (b *BrokerMR) ReviewMR(ctx context.Context, t store.Task, iid int64, reviewer string) string {
 	if !headRe.MatchString(t.HeadSHA) || t.ID < 1 || t.ID > 999999999 || iid < 1 || iid > 999999999 {
+		return mrCodeBadRequest
+	}
+	if reviewer != reviewerOpenAI && reviewer != reviewerClaude && reviewer != reviewerCodex {
 		return mrCodeBadRequest
 	}
 	base := ""
@@ -136,11 +162,19 @@ func (b *BrokerMR) ReviewMR(ctx context.Context, t store.Task, iid int64) string
 	for _, f := range sel.files {
 		files = append(files, map[string]any{"path": f})
 	}
+	if reviewer != reviewerOpenAI {
+		return b.cliReview(ctx, t, iid, reviewer, sel, files)
+	}
 	args := map[string]any{
 		"repo": t.Repo, "task": t.ID, "iid": iid, "head": t.HeadSHA,
 		"diff": sel.diff, "truncated": sel.omitted > 0, "omitted_files": sel.omitted, "files": files,
 	}
-	raw2, oerr := b.Client.Do(ctx, "review_mr", args)
+	return b.callPosted(ctx, "review_mr", args)
+}
+
+// callPosted calls op and expects exactly {"posted":true}.
+func (b *BrokerMR) callPosted(ctx context.Context, op string, args map[string]any) string {
+	raw2, oerr := b.Client.Do(ctx, op, args)
 	if oerr != nil {
 		if oerr.TimedOut {
 			return mrCodeTimeout
