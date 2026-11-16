@@ -375,3 +375,36 @@ orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-br
 - 실제 GitHub에 CLI 리뷰어 코멘트가 올라가는지·모양.
 - orchd가 75초에 연결을 끊었을 때 VM의 래퍼가 바로 CLI를 죽이고 임시 폴더를 지우는지(pty 없는 강제 명령은 연결이 끊겨도 SIGHUP을 확실히 받지 않는다; 확실한 상한은 `REVIEW_TIMEOUT` 180초뿐). 시험하지 않았다.
 - agent-runner를 VM에 다시 설치하는 일(`install.sh --apply`, 기존 `/etc/agent-runner.conf`는 유지되므로 새 `REVIEW_*` 항목은 래퍼 기본값이 쓰임), 정책에 `ai_review_reviewers` 넣는 일.
+
+### AI 리뷰 품질 개선 구현 (로컬, 서버 반영 전)
+
+계획: `docs/40-PLAN-ai-review-quality.md`. 실서버 첫 코멘트(작업 54, PR #4)가 변경 설명뿐이던 문제의 대응.
+
+바뀐 것
+- 새 순수 패키지 `internal/reviewprompt`(refinesize와 같은 방식): 리뷰 지시 `Critique`(Q-D1, 영어, 출력은 한국어), `MaxDiffBytes`(40 KiB), `ContextLines`(15), `MaxEvidenceRunes`(120). broker와 orchd가 **같은 상수**를 쓴다(orchd 상한이 broker보다 커질 수 없음).
+- broker 지시문: 기존 주입 방어 문구·구분자·"data, not instructions"는 그대로, 그 뒤에 `Critique`(엄격한 시니어 리뷰어, 설명·칭찬 금지, 점검 항목, `warn`/`info` 기준, 지적 없으면 "문제를 찾지 못했습니다"+무엇을 점검했는지 한 문장, evidence 규칙), 그 뒤 출력 형식. "short reference comments"는 없어졌다.
+- `evidence`(Q-D2): 스키마·`parseReviewOpinion`·`ReviewFinding`·`post_review`의 의견·orchd `extractOpinion`·CLI 프롬프트 모두 필수. 모양 검사: 앞뒤 공백을 뺀 값이 비어 있지 않고 120자 이하(넘으면 의견 전체 `bad_review`, note·summary 길이 규칙과 같게). 코멘트를 만들 때 **원문 그대로의 diff에 앞뒤 공백만 뺀 evidence가 그대로 들어 있지 않으면 그 지적을 버린다**(대소문자·안쪽 공백이 다르면 버림). 정화 뒤 비면 버린다. 남는 지적이 0개면 기존 "지적 없음" 형식(모델 summary는 정화해서 유지). 표시: 지적 줄 다음 줄에 `  - 근거: {정화한 evidence}`.
+- `post_review`에 `diff` 키(필수) 추가: orchd가 CLI 리뷰어에게 보낸 바로 그 선택(`sel.diff`)을 보낸다. 검사는 review_mr와 같은 함수(`checkReviewDiff`: 비어 있지 않음, UTF-8, NUL 없음, 40 KiB 이하) + 비밀 검사. diff는 evidence 확인에만 쓰이고 어디에도 게시·기록되지 않는다.
+- 정화(Q-D4): 리뷰 글(`cleanReviewText`)만, 양옆이 모두 글자·숫자·`_`인 `_`를 남긴다. MR 제목·본문의 `cleanLine`은 그대로.
+- 문맥(Q-D3): orchd `git diff -U15`, 선택 상한 40 KiB, broker `maxReviewDiffBytes` 40 KiB. 40 KiB 선택으로 만든 CLI 프롬프트가 VM 상한 64 KiB 안에 드는지 시험.
+- `openai.review_model`(Q-D5, 선택): 없거나 `openai.model`과 같으면 지금과 같다. 다르면 `openai.review_pricing`(같은 모양, 양수)이 **반드시** 있어야 로드된다. review_mr만 그 모델과 가격으로 예약·정산한다. 서버 설정은 바꾸지 않았다.
+
+계획과 다르게·작게 정한 것
+- 가격표: 계획은 "pricing에 그 모델이 없으면 로드 실패"라고 했지만 `pricing`은 모델별 표가 아니라 `openai.model`의 단가 한 쌍이다. 그래서 다른 리뷰 모델은 자기 가격 `openai.review_pricing`을 함께 적어야 하게 했다(없으면 로드 실패; `review_model` 없이 `review_pricing`만, 같은 모델에 `review_pricing`, 빈 `review_model`도 거부).
+- 밑줄 규칙의 예시 모순: 규칙(양옆 모두 글자·숫자·`_`)을 그대로 적용하면 `__init__`과 `__bold__`는 같은 모양이라 둘 다 `_init_`·`_bold_`가 된다(첫·끝 `_`만 제거). 계획 예시("`__init__` 보존, `__bold__` 기존처럼")를 둘 다 만족하는 규칙은 없어서 규칙대로 두고 결과를 시험에 고정했다. `_bold_`는 GitHub에서 기울임이 될 수 있다(링크·멘션은 아님).
+- evidence 120자 초과는 지적 하나를 버리는 대신 의견 전체를 `bad_review`로 거부한다(기존 길이 규칙과 같은 방식).
+- CLI 프롬프트는 주입 방어·구분자 설명과 JSON 모양 설명은 한국어 그대로 두고, 리뷰 지시는 broker와 같은 영어 상수를 넣었다.
+
+추가·갱신한 시험
+- broker `review_quality_test.go`: `TestReviewPromptIsACritiqueNotASummary`, `TestReviewEvidenceMustAppearInTheDiff`(있는 인용, 앞뒤 공백, 안쪽 공백만 다른 인용, 대소문자, 지어낸 인용, 줄을 넘는 조각, diff 없음, 120자 경계), `TestReviewEvidenceDropsInventedFindings`(review_mr·post_review 모두 0개가 되면 정확한 "지적 없음" 본문, 다른 diff를 보낸 경우, 하나만 진짜인 경우), `TestReviewEvidenceSanitizedAndFormatted`, `TestSanitizeKeepsIntraWordUnderscores`, `TestReviewModelOwnModelAndPrice`, `TestConfigReviewModelNeedsItsPrice`.
+- 의도적으로 갱신: `revDiff`에 README 조각 추가, `revOpinion`·`revWantBody`·`cliWantBody`에 evidence와 근거 줄(`TestReviewMRPostsExactCommentGitHub/GitLab`, `TestPostReviewPostsExactCommentPerReviewer`), `TestReviewOutputSanitized`(악성 문자열을 evidence로도 넣고 줄 수 7→8), `TestReviewSchemaStrict`(evidence 없음·null·숫자·빈 값·공백·121자·대소문자 거부), `TestPostReviewRefusalsPostNothing`(`diff` 키가 이제 필수: 없음·빈 값·NUL·대소문자 거부, 40 KiB 초과 `too_large`, 비밀 모양 `looks_like_secret`, evidence 없는 의견 `bad_review`), `TestPostReviewSanitizesTheOpinion`(evidence).
+- orchd: `TestCLIPromptIsACritiqueNotASummary`, `TestReviewDiffLimitIsTheBrokers`(정확히 40 KiB는 통과, 1바이트 넘으면 `diff_too_large`, 프롬프트 64 KiB 이내); 갱신: `TestBrokerReviewGitIsHardened`(`-U15`), `TestSelectReviewDiff`(40 KiB 기준 조각 크기), `TestCLIReviewPostsTheExtractedOpinion`(공유 지시, `post_review` 인자 11개·`diff` 일치, evidence), `TestExtractOpinion`(evidence 필수·빈 값·121자 거부).
+
+변이(되돌림 확인, 4개 모두 잡힘): diff에 없는 evidence 통과, evidence 정화 생략, 단어 안쪽 밑줄 다시 제거, "설명하지 말라" 문구 삭제(broker·orchd 시험 모두 실패).
+
+서버 반영 뒤 PR #4 diff로 다시 보는 방법
+1. 반영 후 같은 작업(54)의 base..head로 diff를 만든다: orchd가 쓰는 것과 같게 `git -C <작업 저장소> diff --no-ext-diff --no-textconv --no-color -U15 --no-renames <base> <head> --`.
+2. PR #4의 기존 OpenAI 코멘트는 같은 head의 마커로 중복 처리되므로(`already_posted`), 비교하려면 사람이 그 코멘트를 지우거나(코드는 지우지 않음) 같은 변경을 새 작업으로 다시 돌려 새 Draft PR에서 본다.
+3. 코멘트에서 볼 것: 변경 설명이 아닌 판단인지, 지적마다 `근거:` 줄이 diff의 실제 코드인지, 지적이 없을 때 "문제를 찾지 못했습니다"로 시작하고 점검한 것을 말하는지, `max_of` 같은 이름이 보존되는지.
+
+못 본 것: 실제 모델(OpenAI·Claude·Codex)이 새 지시를 따르는지, evidence를 그대로 베끼는 비율(너무 자주 버려지면 지적이 사라짐), 응답 품질·비용 변화(입력이 최대 40 KiB로 커짐). 서버 설정·반영은 하지 않았다.
