@@ -544,7 +544,7 @@ func TestOnlyHealthzAndLoginRoutesOpen(t *testing.T) {
 		"POST /api/v1/auth/webauthn/login/begin", "POST /api/v1/healthz",
 		"GET /api/v1/tasks", "POST /api/v1/tasks", "GET /api/v1/tasks/1", "GET /api/v1/tasks/1/events",
 		"POST /api/v1/tasks/1/cancel", "POST /api/v1/tasks/1/retry", "GET /api/v1/tasks/1/report",
-		"GET /api/v1/tasks/1/diff", "GET /api/v1/approvals", "GET /api/v1/approvals/1",
+		"GET /api/v1/tasks/1/diff", "GET /api/v1/tasks/1/diagnosis", "GET /api/v1/approvals", "GET /api/v1/approvals/1",
 		"POST /api/v1/approvals/1/reverify", "POST /api/v1/approvals/1/grant", "GET /api/v1/stages",
 		"GET /api/v1/overview", "GET /api/v1/projects", "GET /api/v1/policy", "GET /api/v1/ops",
 		"GET /api/v1/nope", "GET /tasks", "POST /tasks", "GET /approvals", "GET /", "GET /api/v1/auth",
