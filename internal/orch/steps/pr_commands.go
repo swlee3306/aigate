@@ -273,7 +273,7 @@ func (p *Provider) acceptedLastHour(id int64) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	since := time.Now().Add(-time.Hour)
+	since := p.now().Add(-time.Hour)
 	n := 0
 	for _, e := range evs {
 		if e.Type != "pr_command" || e.Payload["code"] != CommandAccepted {

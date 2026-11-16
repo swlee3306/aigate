@@ -290,6 +290,17 @@ func TestPRCommandsHourlyCapPerPR(t *testing.T) {
 	if len(r.got()) != 3 || len(e.cmdEvents()) != 4 {
 		t.Fatal("rate-limited command ran later")
 	}
+	// an hour later the window has room again (the ledger times are read)
+	e.p.now = func() time.Time { return time.Now().Add(61 * time.Minute) }
+	l.mu.Lock()
+	l.cmds = []PRCommand{{CommentID: 15}}
+	l.mu.Unlock()
+	e.p.pollCommands(context.Background())
+	e.p.waitReviews()
+	evs := e.cmdEvents()
+	if len(r.got()) != 4 || r.got()[3] != "openai:15" || fmt.Sprint(evs[len(evs)-1].Payload["code"]) != "accepted" {
+		t.Fatalf("after an hour: %v", r.got())
+	}
 }
 
 func TestPRCommandsReviewerArgument(t *testing.T) {

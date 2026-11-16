@@ -548,4 +548,6 @@ docs/45 구현. 코멘트 원문은 브로커 밖으로 나가지 않고, orchd�
 
 서버에서 켜는 법(서버 반영 후, 사람이 직접): 정책 파일 허용 목록에 `pr_commands`를 더하고(`draft_pr`, `ai_review`도 있어야 함), `/etc/orch-broker/broker.json`에 `"pr_commands": {"authors": ["<GitHub 로그인>"]}`를 넣은 뒤 브로커 재시작. 토큰 주인 계정을 authors에 넣어도 orch 자신의 코멘트(마커 줄)는 건너뛰지만, 사람 명령도 같은 계정으로 쓰게 되니 계정을 확인하고 넣을 것.
 
+운영 참고: 정책 허용 목록에 `pr_commands`를 더하면 정책 해시가 바뀌어, 그때 진행 중인 작업은 게시 단계에서 "정책이 바뀜" 승인 대기로 멈춘다(기존 동작). 명령은 최대 한 번 처리라서, 받아들인 직후 orchd가 재시작돼 리뷰가 취소되면 다시 실행하지 않는다(코멘트를 새로 달아야 함).
+
 반영 순서: **broker 먼저, 그다음 orchd, 마지막에 `broker.json`의 `pr_commands` 항목.** 옛 broker는 설정의 모르는 키를 거부하므로 새 broker 바이너리 전에 `pr_commands`를 넣으면 브로커가 시작하지 못한다. 섞인 상태: 옛 broker+새 orchd는 정책에 `pr_commands`가 있을 때만 주기마다 `unknown_op` 로그 한 줄(작업·자동 리뷰 영향 없음; 정책에 없으면 호출 자체가 없음), 요청 리뷰는 옛 broker가 `request`를 `bad_request`로 거부. 새 broker+옛 orchd는 `list_commands`를 아무도 부르지 않아 아무 일 없음(자동 리뷰 마커·본문 동일).
