@@ -494,3 +494,8 @@ docs/43 계획대로 만들었다(2026-11-17). push·서버 반영은 하지 않
 - `ProjectView.switches`는 orchd가 항상 채우지만 JSON에서는 `omitempty`(손으로 만든 픽스처가 그대로; 웹은 없으면 모두 켜짐으로 읽는다).
 
 확인하지 못한 것: 실제 패스키로 새 이름(`pr`, `review_*`)에 서명하는 것, 실제 GitHub/GitLab에서 꺼진 스위치가 PR·코멘트를 막는 것, 실서버 등록부의 v5 → v6 마이그레이션과 `registry.json.v5.bak`, 20장 롤백 스크립트를 실서버에서 돌리는 것.
+
+### 분석 필드·진단·프로젝트별 스위치 서버 반영 (2026-11-17)
+사용자 요청("반영해줘")으로 broker·orchd를 교체하고 등록부를 v5에서 v6으로 마이그레이션했다(`980dab5`: 분석 필드 docs/41, 자동 복구 1단계 진단 docs/43, 스위치 docs/42를 `main`에 합친 것). 컨트롤러가 합친 결과를 직접 확인: gofmt 없음, go vet(darwin·linux), `go test ./internal/... ./cmd/... -race` 전체, 웹 350(건너뜀 0). 백업 `/root/backup-sw15/`(두 바이너리 `8f968fce…`·`196a3dee…`, `registry.json.before`, `policy.yml.before`, `broker.json.before`, `projects-before.json`). 진행 중 작업 없음에서 orchd 정지 → 교체 → broker 재시작(마이그레이션, `registry.json.v5.bak` 한 번 생성) → orchd 시작. 새 sha broker `85e25538…`, orchd `960c4dc2…`.
+서버에서 본 것: 두 서비스 `active`, 등록부 `"version":6`, 프로젝트 행(`toy`·`sample-app` 등)의 제공자·원격 경로·origin이 전후 같음, `broker.json`·`policy.yml` 바이트 같음, 정책 해시 `704f46a1…` 그대로, `GET /policy`가 `ai_review_reviewers: [openai]`를 돌려줌, 로그 오류 0, 콘솔 200.
+아직 못 본 것: 새 스위치 화면과 패스키 서명(켜기), 끄기가 PR·리뷰를 실제로 막는지, 분석 필드 개선 뒤의 실제 리뷰 품질, 진단 상자(실제 `base_not_green` 작업). 롤백: 바이너리 백업 복원, 등록부는 `registry.json.v5.bak` 복원 또는 `docs/10` 20장 스크립트(새 필드 제거, version 5), 이미 끈 스위치는 롤백하면 다시 켜짐.
