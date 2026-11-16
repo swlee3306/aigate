@@ -69,6 +69,8 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+v1Prefix+"/policy", h.policyView)
 	mux.HandleFunc("GET "+v1Prefix+"/ops", h.opsView)
 	mux.HandleFunc("GET "+v1Prefix+"/repos", h.repos)
+	// Fast-forward a provider-linked clone from its remote (repo_sync.go).
+	mux.HandleFunc("POST "+v1Prefix+"/repos/sync", h.requireWrite(h.repoSync))
 	// AI plan path: both read the repository's HEAD and may reach the broker,
 	// so both need the write tier (and CSRF for sessions).
 	mux.HandleFunc("POST "+v1Prefix+"/refine/preview", h.requireWrite(h.refinePreview))

@@ -51,6 +51,7 @@ import (
 	"aigate/internal/orch/keys"
 	"aigate/internal/orch/machine"
 	"aigate/internal/orch/refine"
+	"aigate/internal/orch/reposync"
 	"aigate/internal/orch/store"
 )
 
@@ -275,6 +276,15 @@ type handler struct {
 	guard                                                                            pathGuard
 	localMu                                                                          sync.Mutex
 	staticRepos                                                                      map[string]bool
+	// Repository sync (repo_sync.go): the publish resolver's answer for a
+	// repository (nil: every repository is unsupported), the per-actor bucket,
+	// the repositories being synced right now and the sync runner
+	// (reposync.Sync; tests replace it).
+	remoteResolver func(repo string) (remote, key string, ok bool)
+	syncLimit      *actorLimiter
+	syncMu         sync.Mutex
+	syncing        map[string]bool
+	syncFn         func(ctx context.Context, o reposync.Options) reposync.Result
 }
 
 func newHandler(st *store.Store, m *machine.Machine, allowed []string, gateHome string) (*handler, error) {
@@ -306,6 +316,9 @@ func newHandler(st *store.Store, m *machine.Machine, allowed []string, gateHome 
 	h.removeKeyLimit = newActorLimiter(RemoveKeyPerActorHour, time.Hour)
 	h.orphanLimit = newActorLimiter(ClearOrphanPerActorHour, time.Hour)
 	h.previewRemovalLimit = newActorLimiter(RemovalPreviewPerActorHour, time.Hour)
+	h.syncLimit = newActorLimiter(RepoSyncPerActorMinute, time.Minute)
+	h.syncing = map[string]bool{}
+	h.syncFn = reposync.Sync
 	for _, r := range allowed {
 		if !filepath.IsAbs(r) || filepath.Clean(r) != r {
 			return nil, fmt.Errorf("allowed repo root %q must be an absolute clean path", r)

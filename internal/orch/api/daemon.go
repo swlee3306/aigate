@@ -105,6 +105,10 @@ type Config struct {
 	// priority over the registry, so attach_remote refuses such a project
 	// (static_remote_wins) before anything is signed.
 	StaticRemoteRepos []string
+	// RemoteResolver is the publish resolver (clone.Resolver.Resolve): the
+	// remote and key of a provider-linked project. POST /repos/sync fetches
+	// only from what it returns (nil: every repository is unsupported).
+	RemoteResolver func(repo string) (remote, key string, ok bool)
 }
 
 const (
@@ -211,6 +215,7 @@ func NewDaemon(cfg Config, st *store.Store, p StepProvider) (*Daemon, error) {
 		h.knownHosts = cfg.GitSSHKnownHosts
 	}
 	h.onRegistryChange = cfg.OnRegistryChange
+	h.remoteResolver = cfg.RemoteResolver
 	// Per-repository GitHub deploy keys live next to the shared key
 	// (<dir of --git-ssh-key>/keys and /keys-staging); no new flag. Nothing
 	// staged survives a restart.

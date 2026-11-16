@@ -194,6 +194,8 @@ func run(args []string) int {
 		// A registry change (create_project and the like) drops the resolver's
 		// cache at once instead of waiting for its 30 s TTL.
 		cfg.OnRegistryChange = res.Invalidate
+		// POST /repos/sync fetches only from the remote publish would push to.
+		cfg.RemoteResolver = res.Resolve
 	}
 	cfg.Policy = policySupplier(vf.live, vf.baseCacheDir != "")
 	cfg.Ops = opsSupplier(buildID(), time.Now(), cfg.PolicyHash, vf.restoreRecord, vf.baseCacheDir)
