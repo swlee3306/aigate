@@ -46,6 +46,7 @@ const task = "7"
 const fakeAgent = `#!/bin/sh
 sb=$(dirname "$0")/..
 echo "$0 $*" >> "$sb/agent.args"
+printf '[%s]\n' "$@" > "$sb/agent.argv"
 cat > "$sb/agent.stdin"
 git config core.hooksPath >> "$sb/agent.hooks" 2>&1
 case $(cat "$sb/agent.mode") in
@@ -57,6 +58,8 @@ none) echo "did nothing" ;;
 noisy) i=0; while [ $i -lt 4000 ]; do echo "line $i xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"; i=$((i+1)); done; echo THE-END ;;
 fail) echo failing; exit 3 ;;
 sleep) echo $$ > "$sb/agent.pids"; sleep 60 & echo $! >> "$sb/agent.pids"; sleep 60 ;;
+review) pwd -P > "$sb/agent.pwd"; ls -A > "$sb/agent.ls"; echo "progress on stderr" >&2; printf 'Here: {"summary":"ok","findings":[]} done' ;;
+bigout) i=0; while [ $i -lt 200 ]; do echo "line $i xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"; i=$((i+1)); done ;;
 esac
 `
 
@@ -144,6 +147,8 @@ func TestWrapperRejectsUnknownSubcommand(t *testing.T) {
 		"run abc claude", "collect-info", "collect-info 7 8", "collect-info 7;id", "collect", "cat /etc/passwd", "git-upload-pack '/srv/aigate/work/7/repo'",
 		"upload-pack", "upload-pack /7", "upload-pack '/etc'", "upload-pack '/7/../8'", "upload-pack '/7/repo'", "upload-pack '/7' --foo",
 		"upload-pack '../7'", "upload-pack '/srv/aigate/work/7/repo'", "upload-pack '/7';id", "upload-pack \"/7\"", "prepare 7\tx",
+		"review", "review 7", "review 7 evil", "review 7 claude extra", "review 7 CLAUDE", "review abc claude", "review 7 claude; id",
+		"review 7 claude --tools Bash", "review 7 openai", "review -7 claude", "review 7 codex\nid", "review  7 claude",
 	}
 	for _, c := range bad {
 		rc, out := f.wrapperRun(c, "stdin data")

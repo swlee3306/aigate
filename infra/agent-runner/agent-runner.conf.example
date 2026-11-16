@@ -8,3 +8,10 @@ RUN_TIMEOUT=3600
 CLAUDE_ARGS=(-p --permission-mode acceptEdits --allowedTools "Bash,Edit,Write,Read,Glob,Grep")
 # Codex: non-interactive, writes only inside the workspace; the prompt is read from stdin ("-").
 CODEX_ARGS=(exec --skip-git-repo-check --sandbox workspace-write -)
+# review (docs/39): the CLI runs in an EMPTY temp dir (never the task workspace), stdout only, killed after REVIEW_TIMEOUT.
+REVIEW_TIMEOUT=180
+REVIEW_OUT_MAX=65536
+# Claude: print mode, all tools disabled (--tools ""), no MCP servers, nothing that would prompt, no saved session.
+CLAUDE_REVIEW_ARGS=(-p --tools "" --strict-mcp-config --permission-prompts none --no-session-persistence)
+# Codex: non-interactive, read-only sandbox, no saved session; the prompt is read from stdin ("-").
+CODEX_REVIEW_ARGS=(exec --skip-git-repo-check --sandbox read-only --ephemeral --color never -)

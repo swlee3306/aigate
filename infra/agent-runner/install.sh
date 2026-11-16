@@ -90,7 +90,7 @@ vm 'ls -l /usr/local/sbin/agent-runner /etc/agent-runner.conf /etc/ssh/aigate/ag
 if [ -n "$VERIFY_KEY" ]; then
   fvm() { ssh -i "$VERIFY_KEY" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ProxyCommand="$J" "agent@$IP" "$@"; }
   bad=0
-  for c in 'id' 'cat /etc/passwd' 'prepare abc' 'run 1 evil' "upload-pack '/etc'"; do
+  for c in 'id' 'cat /etc/passwd' 'prepare abc' 'run 1 evil' 'review 1 evil' "upload-pack '/etc'"; do
     if out=$(fvm "$c" </dev/null 2>&1); then echo "FAIL: '$c' was accepted: $out" >&2; bad=1; else echo "ok: '$c' rejected"; fi
   done
   [ $bad = 0 ] || { echo "forced-command check FAILED" >&2; exit 1; }

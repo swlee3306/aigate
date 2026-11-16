@@ -4,6 +4,8 @@
 #   prepare <task>            stdin: git bundle (size-capped) -> fresh workspace, branch task-<task> at the base commit
 #   run <task> <claude|codex> stdin: prompt (size-capped) -> agent in the workspace, bounded time and output
 #   collect-info <task>       fixed-format summary of the task branch (never file contents)
+#   review <task> <claude|codex> stdin: review prompt (size-capped) -> the CLI in an EMPTY temp dir with no tools /
+#                             a read-only sandbox (docs/39); never reads the task workspace; bounded time and output
 #   upload-pack '/<task>'     git-upload-pack of exactly that task's workspace repo (read-only fetch by the orchestrator)
 # <task> is [0-9]{1,18}. Anything else exits 2 before any side effect. Nothing here connects to another machine
 # except the agent CLIs themselves (egress is limited by the VM firewall).
@@ -24,6 +26,11 @@ CODEX_BIN=codex
 # Tunable here only (the conf file), never by the caller:
 CLAUDE_ARGS=(-p --permission-mode acceptEdits --allowedTools "Bash,Edit,Write,Read,Glob,Grep")
 CODEX_ARGS=(exec --skip-git-repo-check --sandbox workspace-write -)
+# review (docs/39): no tools (Claude) / read-only sandbox (Codex), print the answer and exit.
+REVIEW_TIMEOUT=180      # seconds; the orchestrator cannot raise it
+REVIEW_OUT_MAX=65536    # stdout bytes; more is reported as overflow=1 with no output
+CLAUDE_REVIEW_ARGS=(-p --tools "" --strict-mcp-config --permission-prompts none --no-session-persistence)
+CODEX_REVIEW_ARGS=(exec --skip-git-repo-check --sandbox read-only --ephemeral --color never -)
 GIT_NAME="agent-runner"
 GIT_EMAIL="agent-runner@localhost"
 if [ -r "$CONF" ]; then . "$CONF" || exit 5; fi
@@ -38,6 +45,7 @@ sub= task= agent=
 if   [[ $cmd =~ ^prepare\ ([0-9]{1,18})$ ]];                 then sub=prepare task=${BASH_REMATCH[1]}
 elif [[ $cmd =~ ^collect-info\ ([0-9]{1,18})$ ]];            then sub=collect-info task=${BASH_REMATCH[1]}
 elif [[ $cmd =~ ^run\ ([0-9]{1,18})\ (claude|codex)$ ]];     then sub=run task=${BASH_REMATCH[1]} agent=${BASH_REMATCH[2]}
+elif [[ $cmd =~ ^review\ ([0-9]{1,18})\ (claude|codex)$ ]];  then sub=review task=${BASH_REMATCH[1]} agent=${BASH_REMATCH[2]}
 elif [[ $cmd =~ ^upload-pack\ \'/?([0-9]{1,18})\'$ ]];       then sub=upload-pack task=${BASH_REMATCH[1]}
 else reject; fi
 
@@ -142,7 +150,54 @@ run_cleanup() {
 	rm -f "$d/go"
 }
 
+# review: everything lives in its own temp dir; the task workspace, its lock and run.pid are never touched.
+rv=
+review_cleanup() {
+	trap - EXIT INT TERM HUP
+	[ -n "${leader:-}" ] && kill -s KILL -- "-$leader" >/dev/null 2>&1
+	[ -n "${rd:-}" ] && kill -s KILL -- "-$rd" >/dev/null 2>&1
+	[ -n "${wd:-}" ] && kill -s KILL -- "-$wd" >/dev/null 2>&1
+	cd / && [ -n "$rv" ] && rm -rf "$rv"
+}
+
 case $sub in
+review)
+	rv=$(mktemp -d "${TMPDIR:-/tmp}/agent-review.XXXXXXXX") || fail "cannot create a temp dir" 5
+	trap review_cleanup EXIT
+	trap 'exit 143' INT TERM HUP
+	head -c "$((PROMPT_MAX + 1))" > "$rv/in"
+	psize=$(wc -c < "$rv/in" | tr -d ' ')
+	if [ "$psize" -eq 0 ] || [ "$psize" -gt "$PROMPT_MAX" ]; then fail "prompt empty or over $PROMPT_MAX bytes"; fi
+	mkdir "$rv/cwd" && mkfifo "$rv/ot" || fail "cannot prepare the temp dir" 5
+	set -m   # each background job is its own process group, so a timeout kills the whole tree
+	# keep the first REVIEW_OUT_MAX+1 bytes, drain the rest (the CLI never blocks on a full pipe)
+	( head -c "$((REVIEW_OUT_MAX + 1))" > "$rv/out"; cat > /dev/null ) < "$rv/ot" &
+	rd=$!
+	cd "$rv/cwd" || fail "cannot enter the temp dir" 5
+	if [ "$agent" = claude ]; then bin=$CLAUDE_BIN; set -- "${CLAUDE_REVIEW_ARGS[@]}"; else bin=$CODEX_BIN; set -- "${CODEX_REVIEW_ARGS[@]}"; fi
+	# stdout only: stderr (progress, logs) is dropped
+	( exec env -u SSH_ORIGINAL_COMMAND -u SSH_CONNECTION -u SSH_CLIENT -u SSH_AUTH_SOCK "$bin" "$@" < "$rv/in" > "$rv/ot" 2>/dev/null ) &
+	leader=$!
+	( sleep "$REVIEW_TIMEOUT"; : > "$rv/to"; kill -s KILL -- "-$leader" ) >/dev/null 2>&1 < /dev/null &
+	wd=$!
+	wait "$leader"; rc=$?
+	kill -s KILL -- "-$wd" >/dev/null 2>&1; wd=
+	kill -s KILL -- "-$leader" >/dev/null 2>&1; leader=
+	( sleep 5; kill -s KILL -- "-$rd" ) >/dev/null 2>&1 < /dev/null &
+	gd=$!
+	wait "$rd"
+	kill -s KILL -- "-$gd" >/dev/null 2>&1; gd=; rd=
+	timedout=0
+	if [ -f "$rv/to" ] && [ "$rc" -eq 137 ]; then timedout=1; rc=124; fi
+	: >> "$rv/out"
+	osize=$(wc -c < "$rv/out" | tr -d ' ')
+	overflow=0
+	if [ "$osize" -gt "$REVIEW_OUT_MAX" ]; then overflow=1; : > "$rv/out"; osize=0; fi
+	printf 'AGENT-RUNNER-REVIEW1\nrc=%s\ntimedout=%s\noverflow=%s\nout=%s\n' "$rc" "$timedout" "$overflow" "$osize"
+	cat "$rv/out"
+	printf '\nEND\n'
+	;;
+
 upload-pack)
 	have_ws || fail "no workspace for task $task" 4
 	# Only the task branch is advertised and fetchable; everything else (other branches, tags, the agent's refs) is hidden.

@@ -20,4 +20,13 @@ assert "private key rejected" "! sh '$S' '$T/k' >/dev/null 2>&1"
 assert "admin key rejected" "! AIGATE_ADMIN_KEY='$T/admin' sh '$S' '$T/admin.pub' >/dev/null 2>&1"
 assert "private key never printed" "! grep -q 'PRIVATE' '$T/o'"
 assert "extra args rejected" "! sh '$S' '$T/k.pub' '$T/k.pub' >/dev/null 2>&1"
+# docs/39: the review command's CLI arguments come only from the conf: no tools / read-only sandbox
+C="$INFRA/agent-runner/agent-runner.conf.example"; W="$INFRA/agent-runner/agent-runner"
+assert "wrapper is valid bash" "bash -n '$W'"
+assert "conf: claude review has all tools off in print mode" "grep -q '^CLAUDE_REVIEW_ARGS=(-p --tools \"\" ' '$C'"
+assert "conf: codex review uses the read-only sandbox" "grep -q '^CODEX_REVIEW_ARGS=(exec .*--sandbox read-only .* -)$' '$C'"
+assert "conf: no review arg grants write or bypass" "! grep -E '^(CLAUDE|CODEX)_REVIEW_ARGS=.*(workspace-write|danger|bypass|allowedTools|acceptEdits)' '$C'"
+assert "conf example parses and sets the review settings" "bash -c '. \"$C\" && [ \"\${#CLAUDE_REVIEW_ARGS[@]}\" -eq 7 ] && [ -z \"\${CLAUDE_REVIEW_ARGS[2]}\" ] && [ \"\$REVIEW_TIMEOUT\" = 180 ]'"
+assert "wrapper and conf defaults agree" "[ \"\$(grep '^CLAUDE_REVIEW_ARGS=' '$W')\" = \"\$(grep '^CLAUDE_REVIEW_ARGS=' '$C')\" ] && [ \"\$(grep '^CODEX_REVIEW_ARGS=' '$W')\" = \"\$(grep '^CODEX_REVIEW_ARGS=' '$C')\" ]"
+assert "verify step also tries a bad review command" "grep -q \"'review 1 evil'\" '$INFRA/agent-runner/install.sh'"
 [ $fails -eq 0 ]

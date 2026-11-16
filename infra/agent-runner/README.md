@@ -18,6 +18,7 @@ authorized_keys를 `agent` 홈이 아니라 root 소유 파일에 두는 이유:
 - `prepare <task>`: stdin의 git bundle(최대 200 MiB, `refs/aigate/<sha>` 하나)로 `/srv/aigate/work/<task>/repo`를 지우고 다시 만든다. 기준 커밋에서 브랜치 `task-<task>`, 훅 비활성(`core.hooksPath=/dev/null`), 서브모듈 갱신 없음.
 - `run <task> <claude|codex>`: stdin의 프롬프트(최대 64 KiB)로 작업 폴더에서 에이전트 실행. `RUN_TIMEOUT`(기본 3600초) 후 프로세스 그룹을 SIGKILL, 로그는 마지막 64 KiB만. 에이전트가 커밋 안 한 변경은 래퍼가 `git add -A && git commit`(고정 신원 `agent-runner`, 훅 없음). 응답은 `rc`, `timedout`, `committed`, `tail`이 든 고정 형식.
 - `collect-info <task>`: `head`, `base`, `commits`(base..head), `bytes`(객체 크기 추정)만 출력. 파일 내용은 출력하지 않는다.
+- `review <task> <claude|codex>`(docs/39): stdin의 리뷰 프롬프트(최대 64 KiB)로 CLI를 **비어 있는 임시 폴더**(`mktemp -d`, 끝나면 삭제)에서 실행한다. 작업 폴더·`run.lock`·`run.pid`는 읽지도 건드리지도 않는다. 인자는 `/etc/agent-runner.conf`의 `CLAUDE_REVIEW_ARGS`(기본 `-p --tools "" --strict-mcp-config --permission-prompts none --no-session-persistence`: 도구 모두 끔, 출력 전용)와 `CODEX_REVIEW_ARGS`(기본 `exec --skip-git-repo-check --sandbox read-only --ephemeral --color never -`: 읽기 전용 샌드박스)에서만 정한다. `REVIEW_TIMEOUT`(기본 180초) 뒤 프로세스 그룹 SIGKILL, 표준출력만(표준에러는 버림) 최대 `REVIEW_OUT_MAX`(64 KiB), 넘으면 `overflow=1`에 출력 없음. 응답은 `AGENT-RUNNER-REVIEW1`, `rc`, `timedout`, `overflow`, `out` 고정 형식. 한계: Codex 읽기 전용 샌드박스는 모델이 낸 셸 명령이 `agent` 사용자로 읽을 수 있는 파일(다른 작업 폴더 포함)을 **읽는 것**까지 막지는 않는다(빈 폴더는 완화책일 뿐).
 - `upload-pack '/<task>'`: 그 작업 폴더의 저장소에 대한 `git-upload-pack`만 실행(읽기 전용). `refs/heads/task-<task>` 외 모든 ref(다른 브랜치, 태그)는 숨긴다. 오케스트레이터의 `git fetch --upload-pack=upload-pack`이 쓴다. 다른 경로는 거부.
 
 `<task>`는 `[0-9]{1,18}`. 인자 추가, 셸 문자, 줄바꿈은 모두 거부한다.
@@ -55,7 +56,7 @@ authorized_keys를 `agent` 홈이 아니라 root 소유 파일에 두는 이유:
    ```sh
    sh infra/agent-runner/install.sh --apply --verify-key <개인 키 경로> /tmp/agent_runner.pub
    ```
-   `id`, `cat /etc/passwd`, `prepare abc`, `run 1 evil`, `upload-pack '/etc'`가 모두 거부되는지 확인한다. orch-vm에서의 같은 확인:
+   `id`, `cat /etc/passwd`, `prepare abc`, `run 1 evil`, `review 1 evil`, `upload-pack '/etc'`가 모두 거부되는지 확인한다. orch-vm에서의 같은 확인:
    `ssh -i ~/.ssh/aigate_agent_runner_ed25519 -o IdentitiesOnly=yes agent@10.70.0.12 id` 는 `agent-runner: command not allowed`로 끝나야 한다.
 
 5. 로그인 상태 재확인: `sh infra/agent-login.sh status`. 방화벽 허용 목록 밖으로 나가지 않는지 `infra/verify-firewall.sh`를 다시 돌린다.
