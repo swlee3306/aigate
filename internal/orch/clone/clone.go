@@ -104,6 +104,15 @@ func Clone(ctx context.Context, o Options) error {
 	return clone(ctx, o, nil)
 }
 
+// SSHSafe reports whether a path may be named in SSHCommand (absolute,
+// clean, no shell or ssh-option characters).
+func SSHSafe(s string) bool { return sshSafe(s) }
+
+// SSHCommand is the GIT_SSH_COMMAND every orchd git transfer uses (clone and
+// repository sync): this key, the pinned host keys, nothing else. All three
+// paths must pass SSHSafe (sshBin may be "").
+func SSHCommand(sshBin, key, knownHosts string) string { return sshCommand(sshBin, key, knownHosts) }
+
 func sshSafe(s string) bool {
 	return filepath.IsAbs(s) && filepath.Clean(s) == s && !strings.ContainsAny(s, " \t'\"\\$`;&|<>(){}*?[]!#~\n\r\x00")
 }
