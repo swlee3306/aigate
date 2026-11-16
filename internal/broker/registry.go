@@ -29,32 +29,38 @@ import (
 // 0600 is never treated as "absent": the broker keeps running but every read
 // and write that depends on the registry answers registry_unavailable.
 //
-// Versions. The file is version 5 (W3h: a remote may carry key_sha256, the
-// signed deploy_key_sha256 of the registration that linked it). Version 4 (W3f)
+// Versions. The file is version 6 (docs/42: a project may carry the switches
+// pr, review_openai, review_claude and review_codex, booleans; absent means
+// on). Version 5 (W3h) let a remote carry key_sha256, the
+// signed deploy_key_sha256 of the registration that linked it. Version 4 (W3f)
 // gave every project its origin, created|linked|unknown|legacy, and
 // remote_deleted_at. Version 3
 // (W3e) added provider kinds gitlab and github, per-project remote:{path,id}
 // and orphan records. A valid version 1 (W3a/W3b), version 2 (W3c,
-// gitlab:{project,project_id} links), version 3 or version 4 file is migrated
-// to 5 when it is opened: same content and meaning (v1-v3 rows get their
-// origin; v4 rows are kept as they are, with no key hash), rewritten
+// gitlab:{project,project_id} links), version 3, 4 or 5 file is migrated
+// to 6 when it is opened: same content and meaning (v1-v3 rows get their
+// origin; v4 rows are kept as they are, with no key hash; v5 rows get no
+// switch fields, which means every switch is on), rewritten
 // atomically as 0600 (temp file, fsync, rename), after a byte-exact backup
 // registry.json.v<N>.bak that is never overwritten; if either write fails the
 // old file is untouched and the open is a start failure. An older broker
 // accepts only its own version and refuses unknown keys, so it treats a newer
 // file as broken (fail closed): rolling the broker back means restoring the
-// registry from that backup (W3g: registry.json.v4.bak).
+// registry from that backup (W3g: registry.json.v4.bak; docs/42:
+// registry.json.v5.bak).
 
 const (
 	// RegistryFileName and UsedRequestsFileName live in the state directory.
 	RegistryFileName     = "registry.json"
 	UsedRequestsFileName = "used-requests.json"
 
-	// registryVersion is what this code writes. registryVersionV4, V3, V2 and V1
-	// are the older versions it still reads (and migrates). TestOldBrokerRefusesV5,
-	// TestOldBrokerRefusesV4, TestOldBrokerRefusesV3 and
-	// TestOldBrokerVersionRefusesV2 pin them.
-	registryVersion = 5
+	// registryVersion is what this code writes. registryVersionV5, V4, V3, V2
+	// and V1 are the older versions it still reads (and migrates).
+	// TestOldBrokerRefusesV6, TestOldBrokerRefusesV5, TestOldBrokerRefusesV4,
+	// TestOldBrokerRefusesV3 and TestOldBrokerVersionRefusesV2 pin them.
+	registryVersion = 6
+	// registryVersionV5 is the W3h file shape: projects have no switches.
+	registryVersionV5 = 5
 	// registryVersionV4 is the W3f/W3g file shape: remotes have no key_sha256.
 	registryVersionV4 = 4
 	// registryVersionV3 is the W3e file shape: projects have no origin.
@@ -89,7 +95,7 @@ const orphanTimeLayout = "2006-01-02T15:04:05Z"
 // broker.json (the old config knows no classes).
 const legacyKind = "legacy"
 
-// Registry is the D1 shape (version 5).
+// Registry is the D1 shape (version 6).
 type Registry struct {
 	Version         int           `json:"version"`
 	Providers       []Provider    `json:"providers"`
@@ -212,6 +218,15 @@ type Project struct {
 	// with Remote null and origin created.
 	Origin          string  `json:"origin"`
 	RemoteDeletedAt *string `json:"remote_deleted_at,omitempty"`
+	// Switches (version 6, docs/42 P-D1). Absent (nil) means on: a row from
+	// before version 6 behaves as before. Only a provider-linked row (provider
+	// and remote) is affected: create_mr refuses with switched_off when PR is
+	// false, review_mr/post_review when the reviewer's switch is false.
+	// set_flag (signed) writes true or false; disable_flag writes false.
+	PR           *bool `json:"pr,omitempty"`
+	ReviewOpenAI *bool `json:"review_openai,omitempty"`
+	ReviewClaude *bool `json:"review_claude,omitempty"`
+	ReviewCodex  *bool `json:"review_codex,omitempty"`
 }
 
 // RemoteLink is the project's remote repository: Path is group/…/name (GitLab)
@@ -334,16 +349,16 @@ func OpenRegistry(dir string, legacy LegacySource, o RegistryOptions) (*Registry
 				return st, ErrRegistryBroken
 			}
 			if migrated {
-				// v1/v2/v3/v4 -> v5: same content, atomic replace (never
+				// v1-v5 -> v6: same content, atomic replace (never
 				// exclusive: the old file is the one being replaced). First a
 				// byte-exact backup registry.json.v<N>.bak (0600, only if absent,
-				// never overwritten, fsynced): an older broker cannot read v5, so
+				// never overwritten, fsynced): an older broker cannot read v6, so
 				// a rollback restores it. Any error is a start failure. Per
 				// stage: before the rename (temp write, fsync) the old file is
 				// untouched; after the rename (only the directory fsync can
-				// still fail) the file is already v5 and the next start reads
-				// it as a normal v5 file. There is no lock between reading the
-				// old file and renaming v5: stop the old broker first.
+				// still fail) the file is already v6 and the next start reads
+				// it as a normal v6 file. There is no lock between reading the
+				// old file and renaming v6: stop the old broker first.
 				if berr := writeBackupOnce(st.path, data, string(topLevelVersion(data))); berr != nil {
 					return nil, errors.New("프로젝트 등록부의 백업을 저장할 수 없습니다")
 				}
@@ -559,6 +574,12 @@ func cloneRegistry(r Registry) Registry {
 			v := *p.RemoteDeletedAt
 			p.RemoteDeletedAt = &v
 		}
+		for _, sw := range []**bool{&p.PR, &p.ReviewOpenAI, &p.ReviewClaude, &p.ReviewCodex} {
+			if *sw != nil {
+				v := **sw
+				*sw = &v
+			}
+		}
 		c.Projects[i] = p
 	}
 	return c
@@ -599,7 +620,29 @@ func (g *remoteLinkV4) toRemote() *RemoteLink {
 	return r
 }
 
-// registryV4 is the exact version 4 file shape (W3f/W3g): the current shape
+// registryV5 is the exact version 5 file shape (W3h): the current shape
+// without the project switches.
+type registryV5 struct {
+	Version         int           `json:"version"`
+	Providers       []Provider    `json:"providers"`
+	Projects        []projectV5   `json:"projects"`
+	AutoMergeGlobal AutoMergeGlob `json:"auto_merge_global"`
+	Orphans         []Orphan      `json:"orphans"`
+}
+
+type projectV5 struct {
+	ID              string      `json:"id"`
+	Path            string      `json:"path"`
+	Kind            string      `json:"kind"`
+	AIContext       bool        `json:"ai_context"`
+	Provider        *string     `json:"provider"`
+	Remote          *RemoteLink `json:"remote"`
+	AutoMerge       AutoMerge   `json:"auto_merge"`
+	Origin          string      `json:"origin"`
+	RemoteDeletedAt *string     `json:"remote_deleted_at,omitempty"`
+}
+
+// registryV4 is the exact version 4 file shape (W3f/W3g): the version 5 shape
 // without the remote's key_sha256.
 type registryV4 struct {
 	Version         int           `json:"version"`
@@ -692,7 +735,7 @@ func topLevelVersion(data []byte) string {
 // is never replaced, fsynced (file and directory). An existing backup is not an
 // error.
 func writeBackupOnce(path string, data []byte, version string) error {
-	if version != "1" && version != "2" && version != "3" && version != "4" {
+	if version != "1" && version != "2" && version != "3" && version != "4" && version != "5" {
 		return errors.New("unexpected version")
 	}
 	bak := path + ".v" + version + ".bak"
@@ -765,14 +808,15 @@ func topLevelKeys(data []byte) (map[string]json.RawMessage, bool) {
 	return out, true
 }
 
-// parseRegistry decodes and validates a registry file. Only versions 1 to 5
+// parseRegistry decodes and validates a registry file. Only versions 1 to 6
 // are known; all are decoded strictly, each in its own shape (unknown keys,
 // trailing data and wrong types are refused; a key_sha256 in a version 3 or 4
-// file is an unknown key). migrated reports that data was a valid version 1, 2,
-// 3 or 4 file that was converted to the version 5 shape in memory (content and
-// meaning unchanged; each project of a version 1-3 file gets the origin legacy
-// when its kind is legacy and unknown otherwise; version 4 rows are kept as
-// they are, without a key hash): the caller rewrites it.
+// file and a switch in a version 1-5 file are unknown keys). migrated reports
+// that data was a valid version 1, 2, 3, 4 or 5 file that was converted to the
+// version 6 shape in memory (content and meaning unchanged; each project of a
+// version 1-3 file gets the origin legacy when its kind is legacy and unknown
+// otherwise; version 4 rows are kept as they are, without a key hash; no row
+// gets a switch field, so every switch reads as on): the caller rewrites it.
 func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 	head, ok := topLevelKeys(data)
 	if !ok {
@@ -789,8 +833,8 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 	}
 	needOrigin := false // versions 1-3 have no project origin
 	switch string(head["version"]) {
-	case "5":
-		if !strict(&r) || r.Version != registryVersion {
+	case "6":
+		if !strict(&r) || r.Version != registryVersion || !switchKeysStrict(head["projects"]) {
 			return Registry{}, false, ErrRegistryBroken
 		}
 		if r.Providers == nil {
@@ -798,6 +842,24 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 		}
 		if r.Projects == nil {
 			r.Projects = []Project{}
+		}
+		if r.Orphans == nil {
+			r.Orphans = []Orphan{}
+		}
+	case "5":
+		var v5 registryV5
+		if !strict(&v5) || v5.Version != registryVersionV5 {
+			return Registry{}, false, ErrRegistryBroken
+		}
+		r = Registry{Version: registryVersion, Providers: v5.Providers, AutoMergeGlobal: v5.AutoMergeGlobal, Orphans: v5.Orphans}
+		r.Projects = []Project{}
+		for _, p := range v5.Projects {
+			r.Projects = append(r.Projects, Project{ID: p.ID, Path: p.Path, Kind: p.Kind, AIContext: p.AIContext, Provider: p.Provider,
+				Remote: p.Remote, AutoMerge: p.AutoMerge, Origin: p.Origin, RemoteDeletedAt: p.RemoteDeletedAt})
+		}
+		migrated = true
+		if r.Providers == nil {
+			r.Providers = []Provider{}
 		}
 		if r.Orphans == nil {
 			r.Orphans = []Orphan{}

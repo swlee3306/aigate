@@ -673,7 +673,12 @@ func TestSetFlagAIContextOnlyAndSigned(t *testing.T) {
 	before := w.regFile()
 	for _, f := range []string{"auto_merge", "auto_merge_global", "enabled", "provider"} {
 		for _, v := range []bool{true, false} {
-			w.wantCode("set_flag", w.signedArgs(w.alice, "set_flag", "repo-a", flagFields(f, v)), "not_supported")
+			// registrymsg refuses these names (docs/42), so the args are a
+			// signed ai_context change with the flag swapped: the broker must
+			// refuse on the name before it looks at the signature.
+			a := w.signedArgs(w.alice, "set_flag", "repo-a", flagFields("ai_context", v))
+			a["flag"] = f
+			w.wantCode("set_flag", a, "not_supported")
 		}
 	}
 	if !bytes.Equal(before, w.regFile()) {
@@ -809,7 +814,8 @@ func TestOpAllowlistIncludesOnlyNewOps(t *testing.T) {
 	// delete_remote_repo, remove_deploy_key, clear_orphan); docs/38 adds
 	// review_mr (the AI review comment); docs/39 adds post_review (a CLI
 	// reviewer's opinion) and nothing else.
-	want := []string{"attach_remote", "clear_orphan", "create_group", "create_mr", "create_project", "delete_provider", "delete_remote_repo", "delete_token", "link_project",
+	// docs/42 adds disable_flag (a project switch off, unsigned).
+	want := []string{"attach_remote", "clear_orphan", "create_group", "create_mr", "create_project", "delete_provider", "delete_remote_repo", "delete_token", "disable_flag", "link_project",
 		"list_groups", "post_review", "projects", "providers", "refine", "register_project", "remove_deploy_key", "remove_project", "review_mr", "set_flag", "set_provider", "set_token", "status", "tokens"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("ops = %v, want %v", got, want)

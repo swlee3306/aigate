@@ -62,6 +62,37 @@ var (
 	hashRE     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
+// Project switches (docs/42 P-D1/P-D2): per-project on/off of the Draft PR
+// and of each AI reviewer. A switch row field that is absent means on.
+const (
+	FlagAIContext    = "ai_context"
+	FlagPR           = "pr"
+	FlagReviewOpenAI = "review_openai"
+	FlagReviewClaude = "review_claude"
+	FlagReviewCodex  = "review_codex"
+)
+
+// SwitchFlags are the project switches (P-D1), in display order. The browser
+// carries a copy (TestConstantsAgreeWithWeb).
+var SwitchFlags = []string{FlagPR, FlagReviewOpenAI, FlagReviewClaude, FlagReviewCodex}
+
+// SetFlagNames are the only flag names a set_flag change may carry: ai_context
+// and the four switches. The signed shape (flag, value) is unchanged.
+var SetFlagNames = []string{FlagAIContext, FlagPR, FlagReviewOpenAI, FlagReviewClaude, FlagReviewCodex}
+
+// ValidSwitchFlag reports whether s is one of the four project switches.
+func ValidSwitchFlag(s string) bool {
+	for _, f := range SwitchFlags {
+		if s == f {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidSetFlagName reports whether s may be the flag of a set_flag change.
+func ValidSetFlagName(s string) bool { return s == FlagAIContext || ValidSwitchFlag(s) }
+
 // tokenKinds is the closed set of token kinds.
 var tokenKinds = map[string]bool{"openai": true, "gitlab": true, "github": true}
 
@@ -325,7 +356,7 @@ func validate(action, subject string, fields map[string]any) error {
 					return errors.New("registrymsg: bad value_hash")
 				}
 			case "flag":
-				if !flagRE.MatchString(s) {
+				if !flagRE.MatchString(s) || !ValidSetFlagName(s) {
 					return errors.New("registrymsg: bad flag")
 				}
 			}

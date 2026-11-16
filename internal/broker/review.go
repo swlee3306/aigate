@@ -154,6 +154,9 @@ func (s *Server) reviewMRHandler(ctx context.Context, raw json.RawMessage) (any,
 	if !linked {
 		return fail("repo_not_mapped")
 	}
+	if oe := switchedOffReview(row, reviewerOpenAI); oe != nil { // docs/42
+		return nil, oe
+	}
 	if a.Task < 1 || a.Task > maxTaskNumber || !validIID(a.IID) || !mrHeadRE.MatchString(a.Head) ||
 		a.OmittedFiles < 0 || a.OmittedFiles > maxReviewOmitted || a.Truncated != (a.OmittedFiles > 0) {
 		return fail("bad_request")

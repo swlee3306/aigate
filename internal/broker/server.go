@@ -68,6 +68,9 @@ var fixedMessages = map[string]string{
 	"already_posted": "이 작업과 커밋의 AI 리뷰 의견이 이미 PR에 있습니다.",
 	"bad_review":     "AI 응답이 리뷰 의견 형식을 지키지 않았습니다.",
 
+	// docs/42: the project's switch (PR or this reviewer) is off.
+	"switched_off": "이 프로젝트에서 이 기능이 꺼져 있습니다.",
+
 	"repo_not_mapped": "이 저장소는 GitLab 프로젝트에 연결되어 있지 않습니다.",
 	"bad_branch":      "브랜치 이름이 올바르지 않습니다.",
 	"bad_url":         "제공자 주소가 허용되지 않습니다. 설정한 제공자 주소나 제공자가 돌려준 주소가 허용 범위 밖입니다.",
@@ -155,6 +158,7 @@ var defaultOpTimeouts = map[string]time.Duration{
 	"projects":         10 * time.Second,
 	"register_project": 10 * time.Second,
 	"set_flag":         10 * time.Second,
+	"disable_flag":     10 * time.Second, // docs/42; `timeout` = outcome unknown, re-read `projects`
 
 	// Same for the token writes: `timeout` means the outcome is unknown;
 	// re-read `tokens` before retrying.
@@ -354,6 +358,7 @@ func New(cfg Config, o Options) (*Server, error) {
 		"projects":         s.projectsHandler,
 		"register_project": s.registerProjectHandler,
 		"set_flag":         s.setFlagHandler,
+		"disable_flag":     s.disableFlagHandler, // docs/42: unsigned, only ever to false
 
 		"set_token":    s.setTokenHandler,
 		"delete_token": s.deleteTokenHandler,
