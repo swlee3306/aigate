@@ -379,7 +379,9 @@ func TestBrokerMRGetsReportDirAndGit(t *testing.T) {
 		strings.Index(s, `bmr := &steps.BrokerMR{Client: &broker.Client{Socket: v.BrokerSocket}, ReportDir: reportDir, Git: clone.FindTool("git")}`)
 	// docs/38: the same instance creates the PR and asks for the AI review
 	// (which the steps run only when ai_review is allowed).
-	if steps < 0 || mr < 0 || !strings.Contains(s, "cfg.MR = bmr\n") || !strings.Contains(s, "cfg.Review = bmr\n") {
+	// docs/39: the CLI reviewers use the same agent VM as the runs.
+	if steps < 0 || mr < 0 || !strings.Contains(s, "cfg.MR = bmr\n") || !strings.Contains(s, "cfg.Review = bmr\n") ||
+		!strings.Contains(s, "bmr.Agent = agent\n") || !strings.Contains(s, "agent := &vm.AgentVM{") {
 		t.Fatalf("BrokerMR wiring changed: steps %d, mr %d", steps, mr)
 	}
 }
