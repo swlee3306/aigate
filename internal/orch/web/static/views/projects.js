@@ -57,7 +57,7 @@ const MAX_KINDS = 64;
 const MAX_GROUPS = 500;
 const NAME_MAX_CHARS = 40;
 const KEY_PREFIX_CHARS = 64;
-const TEMPLATE_TEXT = { basic: 'basic — README, .gitignore, .aigate.yml (검사는 README가 비어 있지 않은지 하나뿐)', go: 'go — Go 모듈, main.go, 시험, .aigate.yml' };
+const TEMPLATE_TEXT = { basic: 'basic — README, .gitignore, .aigate.yml (검사는 README가 비어 있지 않은지 하나뿐)', go: 'go — Go 모듈, main.go, 시험, .aigate.yml', python: 'python — app.py, pytest 시험, .aigate.yml (표준 라이브러리만)', node: 'node — index.js, 내장 시험(node --test), .aigate.yml (의존성 없음)' };
 const PUBLISH_TEXT = { write: '쓰기 — 이 서버가 브랜치를 올릴 수 있음', read: '읽기 — 읽기 전용' };
 
 const utf8Len = (s) => new TextEncoder().encode(s).length;

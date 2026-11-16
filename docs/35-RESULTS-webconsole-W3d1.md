@@ -239,3 +239,10 @@
 
 ### 기본 템플릿 검사 추가 반영 (2026-11-16)
 사용자 요청("반영해줘")으로 orch-broker 바이너리를 교체(`7a7d4db`, 템플릿 상수만 변경). 백업 `/root/backup-tpl8/`(`orch-broker.before` sha `049281fa…`, `registry.json.before`). 진행 중 작업 없음에서 orchd 정지 → broker 교체·재시작 → orchd 시작. 새 broker sha `2f955846…`, 두 서비스 `active`, 등록부 sha `739ea946…`·`"version":5` 그대로(마이그레이션 없음), `allowlist: push_branch`·정책 해시 `d4adff7b…` 그대로, 로그 오류 0. 새 템플릿으로 실제 프로젝트를 만들어 보는 것은 사용자 몫(아직 못 봄). 롤백: 백업 broker를 되돌리고 같은 순서로 재시작(등록부는 바뀌지 않았으므로 복원 불필요).
+
+### Python·Node 템플릿 추가 (2026-11-16, 로컬 구현, 서버 반영 전)
+`create_project`의 템플릿이 `basic`·`go`에서 `basic`·`go`·`python`·`node` 넷이 됐다(서명되는 `template` 필드의 허용 값도 같이: `registrymsg.Templates`가 Go와 웹의 단일 기준이고 `TestConstantsAgreeWithWeb`이 웹 목록과 맞는지 본다).
+- `python`: `app.py`, `test_app.py`, `pytest.ini`(`pythonpath = .`), 필수 검사 `unit`(pytest 프리셋)·`compile`. 보호 파일: `test_*.py`, `pytest.ini`, `.aigate.yml`. 표준 라이브러리와 pytest만(검사 VM에는 pytest 7.4.4가 이미 있다).
+- `node`: `index.js`, `index.test.js`, `package.json`, 필수 검사 `unit`(`node --test`, junit 보고서). 의존성 없음(검사 VM Node v22.23.4).
+- 실제로 본 것: (1) test-vm에서 `python -P -m pytest`와 `compileall`이 통과(임시 폴더, 정리함), Node junit 출력 확인(앞서). (2) 실제 게이트(`aigate run`)로 템플릿 저장소를 만들어: 정상 변경 `ok`, 깨는 변경 `behavior_failure`(regression), python에서 시험 파일 삭제는 `check_weakened`(protected_modified)로 막힘. 로컬 Python은 pytest 9.2(venv)였고 test-vm은 7.4.4다.
+- 못 본 것: 새 템플릿으로 실제 프로젝트를 만들고 에이전트 작업을 끝까지 돌리는 것(서버 반영 전, 패스키 서명 필요). 외부 라이브러리가 필요한 프로젝트는 `.aigate.yml`에 설치 단계(`setup`)를 직접 더해야 하며, test-vm만 npm·PyPI에 접속된다(에이전트 VM은 막혀 있다).

@@ -249,13 +249,13 @@ func TestDeployKeyHashField(t *testing.T) {
 
 func TestTemplateAndPublishEnums(t *testing.T) {
 	f := projectFields()
-	for _, ok := range []string{"basic", "go"} {
+	for _, ok := range []string{"basic", "go", "python", "node"} {
 		f["template"] = ok
 		if _, err := CanonicalChange(ActionCreateProject, "my-app", f); err != nil {
 			t.Errorf("template %q refused: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"", "Basic", "GO", "python", "basic ", "basic\n", "go/../x", "../basic"} {
+	for _, bad := range []string{"", "Basic", "GO", "Python", "NODE", "rust", "basic ", "basic\n", "go/../x", "../basic"} {
 		f["template"] = bad
 		if _, err := CanonicalChange(ActionCreateProject, "my-app", f); err == nil {
 			t.Errorf("template %q accepted", bad)

@@ -403,7 +403,7 @@ func checkProviderConstants(t *testing.T) {
 	}
 	// Enums, in the order the browser shows them.
 	templates, modes := jsList("TEMPLATES"), jsList("PUBLISH_MODES")
-	if strings.Join(templates, ",") != "basic,go" || strings.Join(modes, ",") != "write,read" {
+	if strings.Join(templates, ",") != strings.Join(registrymsg.Templates, ",") || strings.Join(modes, ",") != "write,read" {
 		t.Errorf("TEMPLATES %v PUBLISH_MODES %v", templates, modes)
 	}
 	okFields := map[string]any{"provider": "gl", "group_path": "team", "template": "go", "description": "", "ai_context": false, "publish": "write", "deploy_key_sha256": strings.Repeat("a", 64)}

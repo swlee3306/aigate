@@ -1112,7 +1112,7 @@ test('TestNoClockAndConstants', () => {
   assert.equal(P.NAME_RE.test('ab'), true);
   assert.equal(P.NAME_RE.test('a'), false);
   assert.equal(P.PROVIDER_ID_RE.test('a'), true);
-  assert.deepEqual(P.TEMPLATES, ['basic', 'go']);
+  assert.deepEqual(P.TEMPLATES, ['basic', 'go', 'python', 'node']);
   assert.deepEqual(P.PUBLISH_MODES, ['write', 'read']);
 });
 

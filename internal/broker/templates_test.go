@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"aigate/internal/registrymsg"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,7 +12,7 @@ import (
 )
 
 func TestTemplatesParseWithGateConfig(t *testing.T) {
-	for _, tpl := range []string{"basic", "go"} {
+	for _, tpl := range []string{"basic", "go", "python", "node"} {
 		files := TemplateFiles(tpl, "my-app")
 		if len(files) == 0 || files[0].Path != "README.md" {
 			t.Fatalf("%s: README.md must come first: %v", tpl, files)
@@ -87,7 +88,7 @@ func TestTemplateContentFixed(t *testing.T) {
 	// only the validated name is substituted: two different names yield the
 	// same files except where the name stands
 	const a, b = "alpha-one", "beta-two-xx"
-	for _, tpl := range []string{"basic", "go"} {
+	for _, tpl := range []string{"basic", "go", "python", "node"} {
 		fa, fb := TemplateFiles(tpl, a), TemplateFiles(tpl, b)
 		if len(fa) != len(fb) {
 			t.Fatalf("%s: file sets differ", tpl)
@@ -111,7 +112,7 @@ func TestTemplateContentFixed(t *testing.T) {
 		t.Fatal("unknown template accepted")
 	}
 	// every file passes the GitLab client's own file rules (<= 20 files, paths, size, text)
-	for _, tpl := range []string{"basic", "go"} {
+	for _, tpl := range []string{"basic", "go", "python", "node"} {
 		var cf []CommitFile
 		for _, f := range TemplateFiles(tpl, "ok-name") {
 			cf = append(cf, f)
@@ -133,7 +134,7 @@ func TestTemplateContentFixed(t *testing.T) {
 // check, or its first task ends in verification_incomplete (seen on the real
 // server with W3d-1 task 49).
 func TestEveryTemplateHasARequiredCheck(t *testing.T) {
-	for _, tpl := range []string{"basic", "go"} {
+	for _, tpl := range registrymsg.Templates {
 		var yml string
 		for _, f := range TemplateFiles(tpl, "demo-app") {
 			if f.Path == ".aigate.yml" {

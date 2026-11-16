@@ -165,7 +165,7 @@ func validateNewField(action, name, s string) error {
 	case ActionCreateProject + ".group_path":
 		ok = ValidOwnerField(s) // superset; the broker op applies the provider's own rule before the signature
 	case ActionCreateProject + ".template":
-		ok = s == "basic" || s == "go"
+		ok = ValidTemplate(s)
 	case ActionCreateProject + ".description":
 		ok = ValidDescription(s)
 	case ActionCreateProject + ".publish", ActionLinkProject + ".publish", ActionAttachRemote + ".publish":
@@ -427,4 +427,17 @@ func ParseFields(raw []byte) (map[string]any, error) {
 		return nil, fmt.Errorf("registrymsg: trailing data after fields")
 	}
 	return out, nil
+}
+
+// Templates lists the project templates a create_project may name.
+var Templates = []string{"basic", "go", "python", "node"}
+
+// ValidTemplate reports whether s names a project template.
+func ValidTemplate(s string) bool {
+	for _, t := range Templates {
+		if s == t {
+			return true
+		}
+	}
+	return false
 }

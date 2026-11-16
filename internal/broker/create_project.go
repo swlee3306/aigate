@@ -176,7 +176,7 @@ func (s *Server) createProjectHandler(ctx context.Context, raw json.RawMessage) 
 		if !registrymsg.ValidName(a.ID) {
 			return fail1("bad_request")
 		}
-		if a.Template != "basic" && a.Template != "go" {
+		if !registrymsg.ValidTemplate(a.Template) {
 			return fail1("template_unknown")
 		}
 		if !deployKeyRE.MatchString(a.DeployKey) {

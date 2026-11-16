@@ -38,6 +38,25 @@ var templateSets = map[string][]tmplFile{
 			"  - id: vet\n    adapter: exit-code\n    command: go vet ./...\n    required: true\n" +
 			"  - id: build\n    adapter: exit-code\n    command: go build ./...\n    required: true\n"},
 	},
+	"python": {
+		{"README.md", "# " + nameMarker + "\n\nA Python project created by aigate (standard library and pytest only).\n\n    python -m pytest -q\n\nThe checks run on a machine without secrets. Third-party packages are not installed there\nunless you add an install step to `.aigate.yml`.\n"},
+		{".gitignore", "__pycache__/\n*.pyc\n.pytest_cache/\n.venv/\n.DS_Store\n"},
+		{"pytest.ini", "[pytest]\npythonpath = .\ntestpaths = .\n"},
+		{"app.py", "def greeting() -> str:\n    \"\"\"The text the program prints.\"\"\"\n    return \"hello\"\n\n\nif __name__ == \"__main__\":\n    print(greeting())\n"},
+		{"test_app.py", "from app import greeting\n\n\ndef test_greeting():\n    assert greeting() == \"hello\"\n"},
+		{".aigate.yml", "version: 1\nprotected:\n  - \"test_*.py\"\n  - \"**/test_*.py\"\n  - \"pytest.ini\"\n  - \".aigate.yml\"\nchecks:\n" +
+			"  - id: unit\n    preset: pytest\n    required: true\n" +
+			"  - id: compile\n    adapter: exit-code\n    command: python -m compileall -q .\n    required: true\n"},
+	},
+	"node": {
+		{"README.md", "# " + nameMarker + "\n\nA Node.js project created by aigate (built-in test runner, no dependencies).\n\n    node --test\n\nThe checks run on a machine without secrets. Add `npm ci` as a setup step in `.aigate.yml`\nbefore using third-party packages.\n"},
+		{".gitignore", "node_modules/\n*.log\n.DS_Store\n"},
+		{"package.json", "{\n  \"name\": \"" + nameMarker + "\",\n  \"version\": \"0.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"test\": \"node --test\"\n  },\n  \"engines\": {\n    \"node\": \">=22\"\n  }\n}\n"},
+		{"index.js", "function greeting() {\n  return 'hello';\n}\n\nmodule.exports = { greeting };\n\nif (require.main === module) {\n  console.log(greeting());\n}\n"},
+		{"index.test.js", "const test = require('node:test');\nconst assert = require('node:assert');\nconst { greeting } = require('./index.js');\n\ntest('greeting', () => {\n  assert.strictEqual(greeting(), 'hello');\n});\n"},
+		{".aigate.yml", "version: 1\nprotected:\n  - \"**/*.test.js\"\n  - \"package.json\"\n  - \".aigate.yml\"\nchecks:\n" +
+			"  - id: unit\n    adapter: junit\n    command: [node, --test, --test-reporter=junit, \"--test-reporter-destination=${AIGATE_JUNIT}\"]\n    required: true\n"},
+	},
 }
 
 // TemplateFiles returns the files of template for project name, README.md
