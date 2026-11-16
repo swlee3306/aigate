@@ -642,7 +642,7 @@ func TestW3d1NoRequestTextInTitleOrBody(t *testing.T) {
 		if title != "Draft: orch task 12" {
 			t.Fatalf("%s: title %q", what, title)
 		}
-		for _, w := range []string{"orch/12", strings.Repeat("a", 40), "pass", "orch never merges"} {
+		for _, w := range []string{"orch/12", strings.Repeat("a", 40), "pass", "orch는 이 PR을 병합하지 않습니다"} {
 			if !strings.Contains(body, w) {
 				t.Fatalf("%s: body lacks %q: %s", what, w, body)
 			}

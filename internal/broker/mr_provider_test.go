@@ -307,7 +307,7 @@ func TestGitHubPRCreatedAsDraftAgainstDefaultBranch(t *testing.T) {
 	if strings.Contains(body, "user:alice") || strings.Contains(body, "healthz") {
 		t.Fatalf("request text in the body: %s", body)
 	}
-	for _, w := range []string{"orch/12", strings.Repeat("a", 40), "pass", "orch never merges"} {
+	for _, w := range []string{"orch/12", strings.Repeat("a", 40), "pass", "orch는 이 PR을 병합하지 않습니다"} {
 		if !strings.Contains(body, w) {
 			t.Fatalf("body lacks %q: %s", w, body)
 		}
@@ -415,7 +415,7 @@ func TestGitLabProviderMRCreatedAsDraftAgainstDefaultBranch(t *testing.T) {
 		b["title"] != "Draft: orch task 12" || b["remove_source_branch"] != false || b["squash"] != false {
 		t.Fatalf("create body %v", b)
 	}
-	if d, _ := b["description"].(string); !strings.Contains(d, "orch never merges") {
+	if d, _ := b["description"].(string); !strings.Contains(d, "orch는 이 PR을 병합하지 않습니다") {
 		t.Fatalf("description %q", d)
 	}
 	for k := range b {

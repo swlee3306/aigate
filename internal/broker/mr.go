@@ -45,9 +45,12 @@ type mrArgs struct {
 	Actor     string `json:"actor"`
 	Verdict   string `json:"verdict"`
 	Head      string `json:"head"`
+	// Facts (optional, docs/37 K-D2) is validated separately by decodeFacts:
+	// a bad value drops the facts, never the request.
+	Facts json.RawMessage `json:"facts"`
 }
 
-var mrArgKeys = []string{"repo", "branch", "task", "title_hint", "summary", "actor", "verdict", "head"}
+var mrArgKeys = []string{"repo", "branch", "task", "title_hint", "summary", "actor", "verdict", "head", "facts"}
 
 // decodeMRArgs is strict: one JSON object, only known keys with exactly
 // their spelling (encoding/json matches names case-insensitively), no
@@ -113,21 +116,34 @@ func cleanLine(s string, max int) string {
 
 // W3d-1 (user decision): no request text leaves the server in a merge or pull
 // request. The title and the description carry only the task number, the
-// branch, the head and the verdict; the request's title hint and summary and
-// the requester are NOT sent (orchd still sends them to the broker, which
-// scans them for secrets and drops them). Both paths (legacy GitLab and the
-// registry provider) use these two functions.
+// branch, the head, the verdict and (docs/37) the typed facts; the request's
+// title hint and summary and the requester are NOT sent (orchd still sends
+// them to the broker, which scans them for secrets and drops them). Both
+// paths (legacy GitLab and the registry provider) use these two functions.
 func buildMRTitle(task int64) string {
 	return "Draft: orch task " + strconv.FormatInt(task, 10)
 }
 
-func buildMRDescription(a mrArgs, verdict string) string {
+// buildMRDescription is the fixed Korean body (docs/37 K-D3). The task number
+// is written as "작업 N번", not "#N": a "#N" would link (and notify) issue N of
+// the target repository. facts may be nil (absent or dropped).
+func buildMRDescription(a mrArgs, verdict string, facts *mrFacts) string {
+	if verdict == "ok" {
+		verdict = "통과(ok)"
+	}
 	var b strings.Builder
-	b.WriteString("Draft merge request created by orch for task " + strconv.FormatInt(a.Task, 10) + ".\n\n")
-	b.WriteString("- Branch: `" + a.Branch + "`\n")
-	b.WriteString("- Head: `" + a.Head + "`\n")
-	b.WriteString("- Verdict: " + verdict + "\n\n")
-	b.WriteString("Review it yourself. orch never merges this merge request.\n")
+	b.WriteString("orch가 작업 " + strconv.FormatInt(a.Task, 10) + "번에 대해 만든 Draft PR입니다.\n\n")
+	b.WriteString("- 브랜치: `" + a.Branch + "`\n")
+	b.WriteString("- 커밋: `" + a.Head + "`\n")
+	b.WriteString("- 게이트 판정: " + verdict + "\n")
+	if facts != nil {
+		writeFactLines(&b, *facts)
+	}
+	b.WriteString("\n확인할 점\n")
+	if facts != nil && facts.Approved {
+		b.WriteString("- 시험과 설정 파일이 약해지지 않았는지 변경 내용에서 확인하세요.\n")
+	}
+	b.WriteString("- 병합은 사람이 합니다. orch는 이 PR을 병합하지 않습니다.\n")
 	return b.String()
 }
 
@@ -175,6 +191,11 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 	if LooksLikeSecret(hint) || LooksLikeSecret(summary) {
 		return fail("looks_like_secret")
 	}
+	// Facts are decoration: anything wrong with them drops them, never the PR.
+	var facts *mrFacts
+	if f, ok := decodeFacts(a.Facts); ok {
+		facts = &f
+	}
 	if !s.State.CreateMR.Allow() {
 		return fail("rate_limited")
 	}
@@ -190,7 +211,7 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 		return s.createProviderMR(ctx, linked, MRCreate{
 			SourceBranch: a.Branch,
 			Title:        buildMRTitle(a.Task),
-			Description:  buildMRDescription(a, verdict),
+			Description:  buildMRDescription(a, verdict, facts),
 			Draft:        true,
 		})
 	}
@@ -206,7 +227,7 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 		SourceBranch: a.Branch,
 		TargetBranch: s.Config.GitLab.TargetBranch,
 		Title:        buildMRTitle(a.Task),
-		Description:  buildMRDescription(a, verdict),
+		Description:  buildMRDescription(a, verdict, facts),
 		Draft:        true,
 	})
 	if errors.Is(err, errConflict) {
