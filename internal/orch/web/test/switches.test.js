@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { findAll } from './dom-stub.js';
+import { openMenu } from './menu-helpers.js';
 import { fakeCtx, apiError } from './fake-ctx.js';
 
 const fx = (n) => JSON.parse(readFileSync(new URL('./fixtures/' + n, import.meta.url), 'utf8'));
@@ -65,7 +66,7 @@ function registry(sw) {
   };
 }
 
-async function mount(over, reg) {
+async function mount(over, reg, opts = {}) {
   const state = { reg: reg || registry() };
   const routes = {
     '/api/v1/projects/registry': () => structuredClone(state.reg),
@@ -85,6 +86,8 @@ async function mount(over, reg) {
   P.projectsView(ctx);
   await until(() => byLabel(ctx.root, '프로젝트 추가').length > 0, 'list');
   await ctx.settle();
+  // docs/44: the switches are items of the row's ⋯ menu, drawn only while it is open
+  if (opts.open !== false) openMenu(ctx.root, 'webapp');
   return ctx;
 }
 
@@ -223,20 +226,4 @@ test('TestPolicyLimits', () => {
     { pr: false, review_openai: false, review_claude: false, review_codex: false }, 'no draft_pr: no PR, so no review');
   assert.deepEqual(P.policyLimits({ hash: 'h', allowlist: ['draft_pr'], ai_review_reviewers: ['claude'] }),
     { pr: true, review_openai: false, review_claude: false, review_codex: false });
-});
-
-// Seen on the real console: the switches were a table column, and their wrapper reused a CSS class
-// that draws a 34x20px toggle graphic (.sw), so they overlapped and pushed the last column out.
-// They live on a row of their own under the project's row and never use a class the stylesheet draws as a graphic.
-test('TestSwitchesLiveOnTheirOwnRowAndReuseNoGraphicClass', async () => {
-  const ctx = await mount();
-  const rows = findAll(ctx.root, (e) => e.tagName === 'TR' && (e.getAttribute('class') || '').split(/\s+/).includes('swrow'));
-  assert.equal(rows.length, 1, 'one switches row, under the one provider-linked project');
-  assert.equal(switchDivs(rows[0]).length, 4);
-  assert.ok(findAll(ctx.root, (e) => e.tagName === 'TH').every((th) => !/PR·AI/.test(text(th))), 'not a table column');
-  for (const d of switchDivs(ctx.root)) {
-    assert.ok(!(d.getAttribute('class') || '').split(/\s+/).includes('sw'), 'the toggle-graphic class .sw is not for these');
-  }
-  const css = readFileSync(new URL('../static/style.css', import.meta.url), 'utf8');
-  assert.match(css, /\.pswitch\s*\{[^}]*display:\s*inline-flex/, 'the wrapper class has its own layout rule');
 });

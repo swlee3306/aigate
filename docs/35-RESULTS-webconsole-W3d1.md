@@ -502,3 +502,26 @@ docs/43 계획대로 만들었다(2026-11-17). push·서버 반영은 하지 않
 
 ### 프로젝트 스위치 화면 정렬 수정 반영 (2026-11-17)
 사용자 보고("화면 유닛 정렬이 다 깨져")로 재현: 스위치 칸의 감싸는 요소가 이미 있던 `.sw`(34×20px 토글 그림) 클래스를 재사용해 겹치고, 스위치가 표의 열이라 표가 넓어져 "변경" 열이 잘렸다. 고침(`44d8889`): 클래스 이름 `pswitch`, 스위치를 연결된 프로젝트 행 아래 `tr.swrow` 한 줄로, 정책 불허 안내는 낭독용+행당 한 줄. 데스크톱(약 1265px)과 390px에서 가짜 데이터 화면으로 확인, 웹 351 통과(`TestSwitchesLiveOnTheirOwnRowAndReuseNoGraphicClass`, `.sw`로 되돌리면 실패). 사용자 요청("반영해줘")으로 orchd만 교체: 백업 `/root/backup-ui16/orchd.before`(sha `960c4dc2…`), 진행 중 작업 없음, 두 서비스 `active`, 등록부 sha·정책 불변, 콘솔이 새 CSS·JS를 서비스함. 못 본 것: 실서버 실데이터 화면, 다른 화면의 정렬. 롤백: 백업 파일을 되돌리고 orchd 재시작.
+
+### 프로젝트 행 관리 드롭다운 구현 (로컬 브랜치 impl/menu, 서버 반영 전)
+docs/44 구현. 사용자 결정으로 트리거는 글자 단추 `관리 ▾` 대신 `⋯`(가로 점 세 개) 아이콘 단추(접근 이름 `관리 (<id>)`, 툴팁 `관리`, 32×32px·터치 44×44px).
+바뀐 것(`views/projects.js`, `style.css`만)
+- 표: ID·경로·종류·AI 전송 허용·원격 연결·복제(칩만)·자동 병합·**PR·AI 리뷰 요약**(연결 행만 `PR 켜짐 · AI 리뷰 OpenAI, Codex`, 켜진 리뷰어 없으면 `없음`, 나머지 `-`)·`⋯`. `tr.swrow`와 `.pswitch*` 규칙 삭제.
+- 메뉴(`role=menu`): `스위치`(연결 행만, `menuitemcheckbox`+`aria-checked`, 정책 불허는 비활성+보이는 `정책에서 허용되지 않음`, 켜짐을 누르면 끄기 확인 줄이 메뉴 안에 열리고 메뉴 유지) → `AI 전송` → `원격`(`원격 연결`·`다시 복제`, 조건은 전과 같음) → 구분선 → `삭제…`(붉은 글자). 항목 없는 구역은 소제목째 숨김. 문구·`data-focus-key`·핸들러는 그대로.
+- 동작: 열린 행은 `st.menu`에 둬서 다시 그려도 유지(목록 새로고침·끄기 확인 뒤). 같은 단추·바깥 클릭·Escape(단추로 포커스)·Tab(닫고 브라우저 Tab이 단추 다음으로)으로 닫힘, 다른 행을 열면 이전 것 닫힘. 서명·삭제·원격 연결·다시 복제를 시작하면 닫힘. ↑↓(순환)·Home·End, 열면 첫 항목에 포커스, 닫힌 단추에서 ↓/↑로 열기. 바깥 클릭 판정은 메뉴 쪽 click 리스너가 이벤트를 표시하는 방식(단추 핸들러가 다시 그려 대상이 떨어져 나가도 오판 없음).
+- 위치: 데스크톱은 `position: fixed`로 단추 아래·오른쪽 정렬(스크롤·창 크기 변경 때 다시 계산), 아래 공간이 모자라고 위가 더 넓으면 위로, 둘 다 모자라면 `max-height`+스크롤. 760px 이하는 카드 안 정적 블록: 카드 첫 줄 ID 옆 오른쪽 위에 `⋯`, 그 아래 전체 너비 메뉴, 그다음 나머지 사실.
+- 아이콘: `el()`이 SVG를 못 만들고 `projects.js`는 `setAttribute` 금지(보안 시험) → 빈 `span.rowmenu-icon`에 CSS `mask`로 data: SVG(원 3개)를 `currentColor`로 칠함(CSP `img-src 'self' data:` 안).
+
+시험(웹 357, 실패 0)
+- 새 `rowmenu.test.js`: `TestRowHasOnlyTheMenuButtonAndASummary`, `TestMenuSectionsOrderAndHiding`, `TestMenuOpensAndClosesEveryWay`, `TestMenuKeyboard`, `TestMenuSurvivesRepaintAndKeepsTheOffLine`, `TestMenuClosesWhenAFlowStarts`, `TestRowMenuCSS`(그림 클래스 `.sw`·`.btn` 등 미사용, 모든 클래스에 규칙 존재, 데스크톱 fixed+`z-index`, 760px 이하 `position: static`, 터치 44px, 포커스 테두리).
+- 갱신(단추가 이제 메뉴 안에만 그려지므로 메뉴를 연 뒤 찾음, 공용 `test/menu-helpers.js`): `projects.test.js`(AI 전송 토글 7곳, `TestProjectsListRendersAsText`는 메뉴 2개+토글 2개, `TestSlowListAfterApplyIsNotPainted`는 단추 개수 대신 "AI 전송 허용" 칩으로 판정), `delete.test.js`(`openDelete`, `TestDeleteMenuDisabledForBusy`, `TestNoEmptyNotesAndUniqueDescribedByIds`는 행마다 메뉴를 열고 id·describedby 확인), `providers.test.js`(목록 행의 `다시 복제` 2곳; 결과 화면의 다시 복제는 그대로), `w3e.test.js`(`openAttachForm`, `TestAttachRemoteFlow`), `switches.test.js`(mount가 `webapp` 메뉴를 엶; `TestSwitchesLiveOnTheirOwnRowAndReuseNoGraphicClass`는 줄이 없어져 `TestRowMenuCSS`로 대체).
+- 변이 3개 모두 잡힘: Escape로 안 닫힘(`TestMenuOpensAndClosesEveryWay`), 삭제가 구분선 위(`TestMenuSectionsOrderAndHiding`), 목록 다시 읽으면 열림 상태 잃음(`TestMenuSurvivesRepaintAndKeepsTheOffLine`, `TestSwitchOffIsImmediateAfterOneLine`).
+
+화면 확인(가짜 데이터 개발 서버 18809, ego-browser)
+- 1265px 첫 행(`docs`) 메뉴: `⋯` 바로 아래 오른쪽 정렬, 다른 행 위에 겹침, 잘림 없음. 처음엔 표가 카드보다 넓어(1039 > 946px) 클릭 때 표가 가로로 밀려 ID 열이 가려졌다 → 요약을 끊을 수 있는 조각(`PR 켜짐 ·`/`AI 리뷰`/리뷰어 이름별)으로 나누고 `⋯` 칸 여백을 줄여 946 = 946px, 가로 스크롤 없음.
+- 마지막 행(`unknown-counts`): 아래 공간이 모자라 단추 위로 열림, 잘림 없음. 키보드 ↓·End·Home·Escape(단추로 포커스)·Enter·Tab(다음 행 단추로), 다른 행 열기·바깥 클릭 닫힘을 실제 브라우저에서 확인. 포커스 테두리 보임.
+- 정책 불허 행(`billing`, 개발 정책은 네 스위치 모두 불허): 회색 이름+`켜짐` 오른쪽, 아래 작은 글씨 `정책에서 허용되지 않음`, 그다음 AI 전송·원격(다시 복제)·구분선·붉은 `삭제…`.
+- 390px: 처음엔 메뉴가 ID 줄보다 위에 나와 어느 프로젝트인지 안 보였다 → ID 줄을 맨 앞에(`order`), `⋯`는 그 줄 오른쪽 위, 메뉴는 그 아래 전체 너비 블록. 문서 가로 넓이 390 = 390px.
+- 남은 모양: 1265px에서 PR·AI 리뷰 칸이 좁아 연결 행은 4~5줄로 접힌다(가로 스크롤 대신 택함).
+
+확인하지 못한 것: 실서버 실데이터 화면, 메뉴를 거친 실제 패스키 서명·삭제·원격 연결 흐름, 끄기 확인 줄의 화면 모양(개발 정책이 모든 스위치를 불허해 띄울 수 없었음; 동작은 시험으로만), 실제 터치 기기(44px 규칙은 CSS 시험으로만).

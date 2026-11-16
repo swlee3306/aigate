@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, webcrypto } from 'node:crypto';
 import { findAll } from './dom-stub.js';
+import { menuItem } from './menu-helpers.js';
 import { fakeCtx, apiError } from './fake-ctx.js';
 
 // W3e (Task E5): the GitHub provider kind, the owner select, the visibility choice,
@@ -285,8 +286,7 @@ async function toLinkConfirm(ctx, vals) {
   await until(() => byData(ctx.root, 'warn', 'mismatch').length > 0 || !!signBtn(ctx) || byData(ctx.root, 'problem', 'form').some((e) => text(e) !== ''), 'link confirm');
 }
 async function openAttachForm(ctx, id) {
-  const row = rowOf(ctx, id);
-  click(byLabel(row, '원격 연결')[0]);
+  click(menuItem(ctx.root, id, '원격 연결')); // docs/44: in the row's menu
   await until(() => byId(ctx.root, 'lk-remote'), 'attach form');
 }
 async function toAttachConfirm(ctx, id, vals) {
@@ -745,9 +745,11 @@ test('TestLinkProjectFlow', async () => {
 test('TestAttachRemoteFlow', async () => {
   const ctx = await mountProjects();
   // the button exists only for a project without a remote
-  assert.equal(byLabel(rowOf(ctx, 'plain-app'), '원격 연결').length, 1);
-  assert.equal(byLabel(rowOf(ctx, 'hello-world'), '원격 연결').length, 0, 'github-linked: no button');
-  assert.equal(byLabel(rowOf(ctx, 'app-one'), '원격 연결').length, 0, 'gitlab-linked: no button');
+  // docs/44: an item of the row's ⋯ menu, never a button in the row itself
+  assert.equal(byLabel(rowOf(ctx, 'plain-app'), '원격 연결').length, 0);
+  assert.ok(menuItem(ctx.root, 'plain-app', '원격 연결'));
+  assert.equal(menuItem(ctx.root, 'hello-world', '원격 연결'), undefined, 'github-linked: no item');
+  assert.equal(menuItem(ctx.root, 'app-one', '원격 연결'), undefined, 'gitlab-linked: no item');
   await openAttachForm(ctx, 'plain-app');
   assert.ok(text(byData(ctx.root, 'field', 'subject')[0]).includes('plain-app'), 'the project is fixed, not typed');
   assert.ok(!byId(ctx.root, 'lk-ai'), 'attach does not touch the AI setting: no such control');

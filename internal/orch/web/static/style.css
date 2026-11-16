@@ -400,12 +400,48 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .cfacts [data-field$="fingerprint"] .mono { font-family: var(--mono); }
 .confirm .hint { font-weight: 400; color: var(--muted); margin: 0; }
 
-/* project switches: one line under the project's row, never a table column and never the toggle-graphic .sw */
-.ptable tr.has-sw > td { border-bottom: 0; }
-.ptable tr.swrow > td { padding-top: 0; padding-bottom: 12px; }
-.pswitches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.swlabel { color: var(--muted); font-size: 12.5px; margin-right: 4px; }
-.pswitch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; }
-.pswitch .btn { white-space: nowrap; }
-.pswitch .note { flex-basis: 100%; margin: 0; }
-.pswitches > .hint { flex-basis: 100%; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+/* ---- docs/44: the row menu (⋯) of the projects list ---- */
+/* own class names only (grep -n rowmenu): never .btn (its padding and touch rules) and never a graphic class such as .sw */
+.ptable td.rowmenu-cell { width: 1%; white-space: nowrap; text-align: right; padding: 6px 8px 6px 4px; }
+.rowmenu-wrap { position: relative; display: inline-block; }
+.ptable td[data-summary] { font-size: 12.5px; color: var(--muted); }
+.rowsum-part { white-space: nowrap; }
+.rowmenu-trigger { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; margin: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; transition: background .15s, color .15s; }
+.rowmenu-trigger:hover, .rowmenu-trigger[aria-expanded="true"] { background: var(--raised-2); color: var(--text); }
+.rowmenu-trigger:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
+/* three circles in the text color: an SVG mask (img-src allows data:), no emoji, no "..." text */
+.rowmenu-icon { display: block; width: 16px; height: 16px; background-color: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='3' cy='8' r='1.6'/%3E%3Ccircle cx='8' cy='8' r='1.6'/%3E%3Ccircle cx='13' cy='8' r='1.6'/%3E%3C/svg%3E") center / 16px 16px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='3' cy='8' r='1.6'/%3E%3Ccircle cx='8' cy='8' r='1.6'/%3E%3Ccircle cx='13' cy='8' r='1.6'/%3E%3C/svg%3E") center / 16px 16px no-repeat; }
+/* desktop: fixed under its button (projects.js placeMenu), so the table's scroll box and the card never clip it */
+.rowmenu { position: fixed; z-index: 30; min-width: 280px; max-width: min(360px, calc(100vw - 16px)); overflow-y: auto; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 6px; box-shadow: 0 12px 32px rgba(0, 0, 0, .55); text-align: left; white-space: normal; }
+.rowmenu-sec { display: grid; gap: 2px; }
+.rowmenu-sec + .rowmenu-sec { margin-top: 6px; }
+.rowmenu-h { color: var(--faint); font-size: 11.5px; font-weight: 600; padding: 4px 10px 2px; }
+.rowmenu-swi { display: grid; }
+.rowmenu-item { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; width: 100%; min-height: 34px; margin: 0; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.rowmenu-item:hover:not([disabled]) { background: var(--raised-2); }
+.rowmenu-item:focus-visible { background: var(--raised-2); outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 8px; }
+.rowmenu-item[disabled] { color: var(--faint); cursor: not-allowed; }
+.rowmenu-name { flex: 1 1 auto; }
+.rowmenu-state { font-size: 12px; font-weight: 600; color: var(--muted); }
+.rowmenu-state.on { color: var(--accent); }
+.rowmenu-item[disabled] .rowmenu-state { color: var(--faint); }
+.rowmenu-why { flex-basis: 100%; font-size: 11.5px; color: var(--faint); }
+.rowmenu-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 10px 6px; }
+.rowmenu-ask .rowmenu-item { width: auto; min-height: 30px; padding: 4px 12px; background: var(--raised-2); }
+.rowmenu-ask .rowmenu-yes { background: var(--accent); color: #04120a; font-weight: 600; }
+.rowmenu-sep { height: 1px; background: var(--line); margin: 6px 4px; }
+.rowmenu-danger { color: var(--red); }
+.rowmenu-danger:hover:not([disabled]) { background: var(--red-bg); }
+@media (pointer: coarse) { .rowmenu-trigger { width: 44px; height: 44px; } .rowmenu-item { min-height: 44px; } .rowmenu-ask .rowmenu-item { min-height: 44px; } }
+/* phones: each row is a card; the ⋯ button sits at its top-right and the menu is a full-width block under it */
+@media (max-width: 760px) {
+  .ptable tr { position: relative; display: flex; flex-direction: column; }
+  .ptable td.rowmenu-cell { order: -1; width: auto; padding: 0; text-align: left; white-space: normal; }
+  /* the card starts with its ID (next to the button), then the open menu, then the other facts */
+  .ptable td:first-child { order: -2; padding-right: 48px; min-height: 34px; }
+  .rowmenu-wrap { position: static; display: block; }
+  .rowmenu-trigger { position: absolute; top: 8px; right: 8px; }
+  .rowmenu { position: static; min-width: 0; max-width: none; width: auto; max-height: none; margin: 4px 0 8px; box-shadow: none; }
+}
+@media (max-width: 760px) and (pointer: coarse) { .ptable td:first-child { min-height: 46px; } .rowmenu-trigger { top: 6px; } }
+/* ---- end row menu ---- */

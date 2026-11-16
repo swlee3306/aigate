@@ -361,6 +361,7 @@ export function projectsView(ctx) {
     policy: null, // docs/42: policyLimits() of GET /policy, null while unknown
     offAsk: null, // {id, flag}: the switch whose "turn off" line is open
     offBusy: false,
+    menu: null, // docs/44: the id of the row whose ⋯ menu is open
   };
   // W3c: a new group or project (providers.js holds the signed-change flow). W3e: `lk` is the
   // link ("기존 저장소 연결") or attach ("원격 연결") form.
@@ -388,9 +389,26 @@ export function projectsView(ctx) {
   let listSeq = 0; // list loads: a newer load or an apply makes older answers stale
   let propSeq = 0; // proposals: a cancel or a newer proposal makes older answers stale
   const gone = () => !!(ctx.signal && ctx.signal.aborted);
+  let triggers = new Map(); // docs/44: row id -> its ⋯ button as last painted
+  let menuRefs = null; // {id, trigger, menu, wrap, items} of the open menu as last painted
+  let menuEvt = null; // the last click that went through the open menu (not an outside click)
+  {
+    const d = globalThis.document, w = globalThis.window;
+    const opt = ctx.signal ? { signal: ctx.signal } : undefined;
+    if (d && typeof d.addEventListener === 'function') {
+      d.addEventListener('click', onDocClick, opt);
+      d.addEventListener('keydown', onDocKey, opt);
+    }
+    if (w && typeof w.addEventListener === 'function') {
+      w.addEventListener('scroll', () => placeMenu(), { capture: true, passive: true, ...(opt || {}) });
+      w.addEventListener('resize', () => placeMenu(), opt);
+    }
+  }
 
   function paint() {
     replaceContent(ctx.root, render());
+    if (st.step !== 'list') menuRefs = null;
+    placeMenu();
   }
 
   // ---- list ----
@@ -442,10 +460,10 @@ export function projectsView(ctx) {
   // ---- docs/42: project switches ----
   // Turning a switch ON is a signed set_flag (the confirmation screen); OFF is one line here and
   // POST /projects/disable (no signature: it only takes capability away).
-  function onSwitch(p, flag, on) {
+  function onSwitch(p, flag, on, key) {
     if (st.busy || st.offBusy) return;
     if (on) {
-      st.offAsk = { id: p.id, flag };
+      st.offAsk = { id: p.id, flag, key };
       st.note = null;
       paint();
       return;
@@ -456,8 +474,16 @@ export function projectsView(ctx) {
 
   function cancelOff() {
     if (st.offBusy) return;
+    const key = st.offAsk && st.offAsk.key;
     st.offAsk = null;
     paint();
+    focusItem(key);
+  }
+
+  // focusItem: back to a switch of the open menu after its "turn off" line closes.
+  function focusItem(key) {
+    const b = key && menuRefs ? menuRefs.items.find((x) => x.getAttribute('data-focus-key') === key) : null;
+    if (b && !b.hasAttribute('disabled')) b.focus();
   }
 
   async function confirmOff() {
@@ -479,6 +505,7 @@ export function projectsView(ctx) {
     st.offBusy = false;
     st.offAsk = null;
     paint();
+    focusItem(ask.key);
     await loadList();
   }
 
@@ -1049,15 +1076,11 @@ export function projectsView(ctx) {
     if (outcome.ok || outcome.unknown || outcome.code === 'already_cloned') await loadList();
   }
 
-  function cloneCell(p, idOk) {
+  // docs/44: the clone cell is a status chip; "다시 복제" is in the row's menu.
+  function cloneCell(p) {
     if (typeof p.provider !== 'string') return '-';
     if (p.cloned === true) return el('span', { class: ['chip', 'c-done'] }, '복제됨');
-    return el('span', {}, [
-      el('span', { class: ['chip', 'c-idle'] }, '복제 안 됨'),
-      idOk ? [' ', el('button', {
-        type: 'button', class: 'btn', 'data-focus-key': 'clone-' + p.id, disabled: cp.cloneBusy, on: { click: () => retryClone(p.id, 'list') },
-      }, ['다시 복제', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')])] : null,
-    ]);
+    return el('span', { class: ['chip', 'c-idle'] }, '복제 안 됨');
   }
 
   function orphansBlock() {
@@ -1548,14 +1571,16 @@ export function projectsView(ctx) {
 
   function renderList() {
     if (st.list === null) return errorPane(st.listFailed, '#/overview', '← 개요');
-    const rows = st.list.flatMap((p, i) => projectRow(p, i));
+    triggers = new Map();
+    menuRefs = null;
+    const rows = st.list.map((p, i) => projectRow(p, i));
     const table = el('div', { class: 'tscroll' }, [
       el('table', { class: 'ptable' }, [
         el('caption', { class: 'sr' }, '등록된 프로젝트'),
         el('thead', {}, [el('tr', {}, [
           el('th', { scope: 'col' }, 'ID'), el('th', { scope: 'col' }, '경로'), el('th', { scope: 'col' }, '종류'),
           el('th', { scope: 'col' }, 'AI 전송 허용'), el('th', { scope: 'col' }, '원격 연결'), el('th', { scope: 'col' }, '복제'),
-          el('th', { scope: 'col' }, '자동 병합'), el('th', { scope: 'col' }, '변경'),
+          el('th', { scope: 'col' }, '자동 병합'), el('th', { scope: 'col' }, 'PR·AI 리뷰'), el('th', { scope: 'col' }, el('span', { class: 'sr' }, '관리')),
         ])]),
         el('tbody', {}, rows),
       ]),
@@ -1587,88 +1612,246 @@ export function projectsView(ctx) {
     await loadList();
   }
 
+  // docs/44: a row holds facts only; every action of the row is in its ⋯ menu.
   function projectRow(p, i) {
     const idOk = typeof p.id === 'string' && SUBJECT_RE.test(p.id);
     const ai = p.ai_context === true;
-    const toggle = idOk
-      ? el('button', {
-        type: 'button', class: 'btn', 'data-focus-key': 'toggle-' + i,
-        on: {
-          click: () => {
-            if (!st.busy) propose({ action: ACTION_SET_FLAG, subject: p.id, fields: { flag: FLAG_AI_CONTEXT, value: !ai } }, { path: typeof p.path === 'string' ? p.path : '', old: ai });
-          },
-        },
-      }, [ai ? 'AI 전송 끄기' : 'AI 전송 켜기', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')])
-      : el('span', { class: 'note' }, '-');
     const gl = isObj(p.gitlab) && typeof p.gitlab.project === 'string' ? inline(p.gitlab.project, 120) : '연결 없음';
-    // a project with no remote of its own can get one (a static --git-remote-for entry is invisible here: the server refuses it)
-    const canAttach = idOk && !isObj(p.gitlab) && (p.provider === null || p.provider === undefined);
-    const swRow = switchesRow(p, i, idOk);
-    const row = el('tr', { class: swRow ? 'has-sw' : null }, [
+    return el('tr', {}, [
       el('td', { class: 'mono', 'data-label': 'ID' }, inline(p.id, 64)),
       el('td', { class: 'mono', 'data-label': '경로' }, inline(p.path, 200)),
       el('td', { class: 'mono', 'data-label': '종류' }, inline(p.kind, 64)),
       el('td', { 'data-label': 'AI 전송 허용' }, el('span', { class: ['chip', ai ? 'c-wait' : 'c-idle'] }, ai ? '예' : '아니오')),
       el('td', { 'data-label': '원격 연결' }, gl),
-      el('td', { 'data-label': '복제' }, cloneCell(p, idOk)),
+      el('td', { 'data-label': '복제' }, cloneCell(p)),
       el('td', { 'data-label': '자동 병합' }, isObj(p.auto_merge) && p.auto_merge.enabled === true ? '켜짐' : '꺼짐'),
-      el('td', {}, [toggle, canAttach ? [' ', el('button', {
-        type: 'button', class: 'btn', 'data-focus-key': 'attach-' + i, disabled: st.busy || flow.busy,
-        on: { click: () => startRemote('attach', { id: p.id }) },
-      }, ['원격 연결', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')])] : null, idOk ? deleteButton(p) : null]),
+      el('td', { 'data-label': 'PR·AI 리뷰', 'data-summary': 'switches' }, switchSummary(p, idOk)),
+      el('td', { class: 'rowmenu-cell' }, idOk ? rowMenu(p, i) : el('span', { class: 'note' }, '-')),
     ]);
-    return swRow ? [row, swRow] : [row];
   }
 
-  // switchesRow: the project's switches on a line of their own under its row (docs/42), so the
-  // table keeps its columns. A row without a provider and a remote has no PR or review to switch.
-  function switchesRow(p, i, idOk) {
-    if (!idOk || typeof p.provider !== 'string' || !isObj(p.gitlab)) return null;
-    const blocked = st.policy ? SWITCH_FLAGS.some((f) => st.policy[f] !== true) : false;
-    return el('tr', { class: 'swrow' }, [el('td', { colspan: '8' }, [
-      el('div', { class: 'pswitches', role: 'group', 'aria-label': 'PR·AI 리뷰 스위치 (' + inline(p.id, 64) + ')' }, [
-        el('span', { class: 'swlabel' }, 'PR·AI 리뷰'),
-        switchCell(p, i, idOk),
-        blocked ? el('span', { class: 'hint' }, '회색 항목은 정책에서 허용되지 않아 바꿀 수 없습니다') : null,
-      ]),
-    ])]);
+  // A provider-linked row: the switches in one line ("PR 켜짐 · AI 리뷰 OpenAI, Claude"); others '-'.
+  const linked = (p, idOk) => idOk && typeof p.provider === 'string' && isObj(p.gitlab);
+  function switchSummary(p, idOk) {
+    if (!linked(p, idOk)) return '-';
+    const sw = switchesOf(p);
+    const revs = SWITCH_FLAGS.filter((f) => f !== 'pr' && sw[f]).map((f) => SWITCH_LABELS[f].replace('AI 리뷰: ', ''));
+    // unbreakable parts, so a narrow column breaks only between them (never inside "PR 켜짐")
+    return [el('span', { class: 'rowsum-part' }, 'PR ' + (sw.pr ? '켜짐' : '꺼짐') + ' ·'), ' ',
+      el('span', { class: 'rowsum-part' }, 'AI 리뷰'), ' ',
+      revs.length ? revs.map((r, k) => [k ? ' ' : null, el('span', { class: 'rowsum-part' }, r + (k < revs.length - 1 ? ',' : ''))]) : el('span', { class: 'rowsum-part' }, '없음')];
   }
 
-  // switchCell: the four switches of a provider-linked row (docs/42). A row without a provider
-  // and a remote has no PR or review to switch.
-  function switchCell(p, i, idOk) {
-    if (!idOk || typeof p.provider !== 'string' || !isObj(p.gitlab)) return el('span', { class: 'note' }, '-');
+  // ---- docs/44: the row menu (⋯) ----
+  // st.menu is the id of the row whose menu is open, so the menu survives a repaint. menuRefs are the
+  // nodes of that menu as last painted (keyboard moves, outside clicks, placement).
+  function rowMenu(p, i) {
+    const open = st.menu === p.id;
+    const menuId = 'rowmenu-' + p.id;
+    const trigger = el('button', {
+      type: 'button', class: 'rowmenu-trigger', 'data-focus-key': 'menu-' + p.id, title: '관리',
+      'aria-label': '관리 (' + inline(p.id, 64) + ')', 'aria-haspopup': 'menu', 'aria-expanded': open ? 'true' : 'false',
+      'aria-controls': open ? menuId : null,
+      on: { click: (e) => { menuEvt = e; toggleMenu(p.id); }, keydown: (e) => onTriggerKey(e, p.id) },
+    }, dotsIcon());
+    triggers.set(p.id, trigger);
+    if (!open) return el('div', { class: 'rowmenu-wrap' }, [trigger]);
+    const items = [];
+    const menu = el('div', {
+      class: 'rowmenu', id: menuId, role: 'menu', 'aria-label': '관리 (' + inline(p.id, 64) + ')',
+      on: { keydown: onMenuKey },
+    }, menuSections(p, i, items));
+    const wrap = el('div', { class: ['rowmenu-wrap', 'open'], on: { click: (e) => { menuEvt = e; } } }, [trigger, menu]);
+    menuRefs = { id: p.id, trigger, menu, wrap, items };
+    return wrap;
+  }
+
+  // The ⋯ icon: style.css paints three circles (an SVG mask in the text color) on this empty span.
+  // No SVG nodes here: el() builds HTML only and this view never calls setAttribute itself.
+  const dotsIcon = () => el('span', { class: 'rowmenu-icon', 'aria-hidden': 'true' });
+
+  // menuSections: 스위치, AI 전송, 원격, then the danger section under a separator (M-D2). A section
+  // without items is not drawn. `items` collects the focusable entries in order (↑↓ Home End).
+  function menuSections(p, i, items) {
+    const item = (attrs, children) => {
+      const b = el('button', { type: 'button', role: 'menuitem', tabindex: '-1', ...attrs, class: ['rowmenu-item', attrs.class] }, children);
+      items.push(b);
+      return b;
+    };
+    const section = (name, body) => (body.length === 0 ? null : el('div', { class: 'rowmenu-sec', role: 'group', 'aria-label': name }, [
+      el('div', { class: 'rowmenu-h', 'aria-hidden': 'true' }, name), body,
+    ]));
+    const out = [];
+    if (linked(p, true)) out.push(section('스위치', switchItems(p, i, item)));
+    const ai = p.ai_context === true;
+    out.push(section('AI 전송', [item({
+      'data-focus-key': 'toggle-' + i,
+      on: { click: closeThen(() => { if (!st.busy) propose({ action: ACTION_SET_FLAG, subject: p.id, fields: { flag: FLAG_AI_CONTEXT, value: !ai } }, { path: typeof p.path === 'string' ? p.path : '', old: ai }); }) },
+    }, [ai ? 'AI 전송 끄기' : 'AI 전송 켜기', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')])]));
+    const remote = [];
+    // a project with no remote of its own can get one (a static --git-remote-for entry is invisible here: the server refuses it)
+    if (!isObj(p.gitlab) && (p.provider === null || p.provider === undefined)) {
+      remote.push(item({ 'data-focus-key': 'attach-' + i, disabled: st.busy || flow.busy, on: { click: closeThen(() => startRemote('attach', { id: p.id })) } },
+        ['원격 연결', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]));
+    }
+    if (typeof p.provider === 'string' && p.cloned !== true) {
+      remote.push(item({ 'data-focus-key': 'clone-' + p.id, disabled: cp.cloneBusy, on: { click: closeThen(() => retryClone(p.id, 'list')) } },
+        ['다시 복제', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]));
+    }
+    out.push(section('원격', remote));
+    out.push(el('div', { class: 'rowmenu-sep', role: 'separator' }));
+    out.push(el('div', { class: 'rowmenu-sec', role: 'group', 'aria-label': '삭제' }, deleteItem(p, item)));
+    return out;
+  }
+
+  // The four switches of a provider-linked row (docs/42): name and state on one line; a switch the
+  // policy does not allow is off-limits with the reason inside the item.
+  function switchItems(p, i, item) {
     const sw = switchesOf(p);
     return SWITCH_FLAGS.map((f) => {
       const on = sw[f];
       const allowed = st.policy ? st.policy[f] === true : null;
       const label = SWITCH_LABELS[f];
+      const key = 'sw-' + f + '-' + i;
       const asking = !!st.offAsk && st.offAsk.id === p.id && st.offAsk.flag === f;
-      return el('div', { class: 'pswitch', 'data-switch': f, 'data-state': on ? 'on' : 'off' }, [
-        el('button', {
-          type: 'button', class: 'btn', 'data-focus-key': 'sw-' + f + '-' + i, 'aria-pressed': on ? 'true' : 'false',
-          disabled: st.busy || st.offBusy || flow.busy || allowed === false,
-          on: { click: () => onSwitch(p, f, on) },
-        }, [label + ': ' + (on ? '켜짐' : '꺼짐'), el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
-        allowed === false ? [' ', el('span', { class: ['hint', 'sr'], 'data-policy': 'off' }, '정책에서 허용되지 않음')] : null,
-        asking ? el('p', { class: 'note', role: 'status', 'data-ask': 'off' }, [
+      const onClick = on ? () => onSwitch(p, f, on, key) : closeThen(() => onSwitch(p, f, on, key));
+      return el('div', { class: 'rowmenu-swi', 'data-switch': f, 'data-state': on ? 'on' : 'off' }, [
+        item({
+          role: 'menuitemcheckbox', 'aria-checked': on ? 'true' : 'false', 'data-focus-key': key,
+          disabled: st.busy || st.offBusy || flow.busy || allowed === false, on: { click: onClick },
+        }, [
+          el('span', { class: 'rowmenu-name' }, label), el('span', { class: 'sr' }, ': '),
+          el('span', { class: ['rowmenu-state', on ? 'on' : 'off'] }, on ? '켜짐' : '꺼짐'),
+          el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')'),
+          allowed === false ? [' ', el('span', { class: 'rowmenu-why', 'data-policy': 'off' }, '정책에서 허용되지 않음')] : null,
+        ]),
+        asking ? el('p', { class: ['note', 'rowmenu-ask'], role: 'status', 'data-ask': 'off' }, [
           '바로 꺼집니다. 다시 켜려면 패스키 승인이 필요합니다 ',
-          el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'sw-off-yes', disabled: st.offBusy, on: { click: confirmOff } }, st.offBusy ? '끄는 중…' : '끄기'),
+          item({ class: 'rowmenu-yes', 'data-focus-key': 'sw-off-yes', disabled: st.offBusy, on: { click: confirmOff } }, st.offBusy ? '끄는 중…' : '끄기'),
           ' ',
-          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'sw-off-no', disabled: st.offBusy, on: { click: cancelOff } }, '취소'),
+          item({ class: 'rowmenu-no', 'data-focus-key': 'sw-off-no', disabled: st.offBusy, on: { click: cancelOff } }, '취소'),
         ]) : null,
       ]);
     });
   }
 
   // W3f: "삭제…" opens the deletion screens (delete.js). It is off while anything else of this page runs.
-  function deleteButton(p) {
+  function deleteItem(p, item) {
     const off = st.busy || flow.busy || cp.cloneBusy || del.busy;
-    return [' ', el('button', {
-      type: 'button', class: 'btn', 'data-focus-key': 'delete-' + p.id, 'data-action': 'delete', disabled: off, 'aria-describedby': off ? 'del-busy-hint-' + p.id : null,
-      on: { click: () => { if (!(st.busy || flow.busy || cp.cloneBusy || del.busy)) del.start(p); } },
+    return [item({
+      class: 'rowmenu-danger', 'data-focus-key': 'delete-' + p.id, 'data-action': 'delete', disabled: off, 'aria-describedby': off ? 'del-busy-hint-' + p.id : null,
+      on: { click: closeThen(() => { if (!(st.busy || flow.busy || cp.cloneBusy || del.busy)) del.start(p); }) },
     }, [DEL_TEXT.menu, el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
     off ? el('span', { class: ['hint', 'sr'], id: 'del-busy-hint-' + p.id }, DEL_TEXT.menuBusy) : null];
+  }
+
+  // closeThen: an item that starts a flow (signature, deletion, attach, clone) closes the menu first;
+  // focus goes back to the row's ⋯ button, so a flow that stays on the list keeps it there.
+  function closeThen(fn) {
+    return () => {
+      const id = st.menu;
+      st.menu = null;
+      if (!st.offBusy) st.offAsk = null;
+      paint();
+      if (id !== null) focusTrigger(id);
+      fn();
+    };
+  }
+
+  function focusTrigger(id) {
+    const t = triggers.get(id);
+    if (t && typeof t.focus === 'function') t.focus();
+  }
+
+  function enabledItems() {
+    return menuRefs ? menuRefs.items.filter((b) => !b.hasAttribute('disabled')) : [];
+  }
+
+  function toggleMenu(id) {
+    if (st.menu === id) { closeMenu(false); return; }
+    st.menu = id;
+    if (!st.offBusy) st.offAsk = null;
+    paint();
+    const first = enabledItems()[0];
+    if (first) first.focus();
+  }
+
+  // closeMenu: the ⋯ button again, a click outside, Escape (focus back to the button) or Tab.
+  function closeMenu(focus) {
+    if (st.menu === null) return;
+    const id = st.menu;
+    st.menu = null;
+    if (!st.offBusy) st.offAsk = null;
+    paint();
+    if (focus) focusTrigger(id);
+  }
+
+  function onTriggerKey(e, id) {
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && st.menu !== id) {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      toggleMenu(id);
+      if (e.key === 'ArrowUp') { const all = enabledItems(); if (all.length) all[all.length - 1].focus(); }
+    }
+  }
+
+  function onMenuKey(e) {
+    const all = enabledItems();
+    if (all.length === 0) return;
+    const at = all.indexOf(globalThis.document.activeElement);
+    let next = null;
+    if (e.key === 'ArrowDown') next = all[(at + 1) % all.length];
+    else if (e.key === 'ArrowUp') next = all[at <= 0 ? all.length - 1 : at - 1];
+    else if (e.key === 'Home') next = all[0];
+    else if (e.key === 'End') next = all[all.length - 1];
+    else if (e.key === 'Tab') {
+      // the menu closes and the browser's Tab moves on from the ⋯ button (no preventDefault)
+      const id = st.menu;
+      st.menu = null;
+      if (!st.offBusy) st.offAsk = null;
+      paint();
+      focusTrigger(id);
+      return;
+    }
+    if (next) {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      next.focus();
+    }
+  }
+
+  // Outside clicks and Escape, for the life of this view. A click inside the open menu (or on its
+  // button) was marked by the menu's wrapper on the way up, even when its handler repainted.
+  function onDocClick(e) {
+    if (st.menu === null || e === menuEvt) return;
+    closeMenu(false);
+  }
+  function onDocKey(e) {
+    if (st.menu === null || e.key !== 'Escape') return;
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    closeMenu(true);
+  }
+
+  // placeMenu (desktop): the menu is position: fixed under its button, right-aligned to it, so the
+  // table's scroll box and the card never clip it; upward when there is more room above. Phones
+  // (≤760px) draw it in the card's flow and need nothing here.
+  function placeMenu() {
+    const r = menuRefs;
+    const w = globalThis.window;
+    if (!r || st.menu !== r.id || !w || typeof r.trigger.getBoundingClientRect !== 'function') return;
+    const m = r.menu;
+    m.style.top = ''; m.style.left = ''; m.style.maxHeight = '';
+    if (typeof w.matchMedia === 'function' && w.matchMedia('(max-width: 760px)').matches) return;
+    const b = r.trigger.getBoundingClientRect();
+    const gap = 4, edge = 8;
+    const vh = w.innerHeight;
+    const vw = (globalThis.document.documentElement && globalThis.document.documentElement.clientWidth) || w.innerWidth;
+    const mh = m.scrollHeight, mw = m.offsetWidth;
+    const below = vh - b.bottom - gap - edge, above = b.top - gap - edge;
+    const up = mh > below && above > below;
+    const room = Math.max(120, up ? above : below);
+    const h = Math.min(mh, room);
+    if (mh > room) m.style.maxHeight = room + 'px';
+    m.style.top = Math.round(up ? b.top - gap - h : b.bottom + gap) + 'px';
+    m.style.left = Math.round(Math.max(edge, Math.min(b.right - mw, vw - mw - edge))) + 'px';
   }
 
   function renderForm() {
