@@ -233,3 +233,6 @@
 
 ### 확인 화면 문구 정리 반영 (2026-11-16)
 사용자 요청("반영 해줘")으로 orchd 바이너리만 교체(`cf75538`, 웹 자산만 변경). 백업 `/root/backup-ui6/orchd.before`(sha `4b82e128…`), 새 sha `dc71e5d5…`. 진행 중 작업 없음에서 재시작, 두 서비스 `active`, `allowlist: push_branch`·정책 해시 `d4adff7b…`·등록부 sha `739ea946…` 그대로, 로그 오류 0, 콘솔이 새 문구(`패스키로 승인`)를 서비스함. 로그인한 화면의 확인은 사용자 몫. 롤백: 백업 파일을 `/usr/local/lib/aigate/orchd`로 되돌리고 재시작.
+
+### 삭제 미리보기·문구 정리 반영 (2026-11-16)
+사용자 요청("반영해줘")으로 orchd 바이너리만 교체(`7d8bb0d`, 웹 자산만 변경). 백업 `/root/backup-ui7/orchd.before`(sha `dc71e5d5…`), 새 sha `0c5a683a…`. 진행 중 작업 없음에서 재시작, 두 서비스 `active`, `allowlist: push_branch`·정책 해시 `d4adff7b…`·등록부 sha `739ea946…` 그대로, 로그 오류 0, 콘솔이 새 문구를 서비스함. 공개 저장소(`swlee3306/aigate`)에는 이 변경이 아직 없다(게시는 `616acd1`까지). 롤백: 백업 파일을 되돌리고 재시작.
