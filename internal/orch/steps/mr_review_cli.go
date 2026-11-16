@@ -103,7 +103,7 @@ func cliReviewPrompt(nonce string, sel reviewSelection) string {
 }
 
 // cliReview runs one CLI reviewer and posts its opinion through post_review.
-func (b *BrokerMR) cliReview(ctx context.Context, t store.Task, iid int64, reviewer string, sel reviewSelection, files []map[string]any) string {
+func (b *BrokerMR) cliReview(ctx context.Context, t store.Task, iid int64, reviewer string, sel reviewSelection, files []map[string]any, request int64) string {
 	if b.Agent == nil {
 		return "reviewer_unavailable"
 	}
@@ -143,6 +143,9 @@ func (b *BrokerMR) cliReview(ctx context.Context, t store.Task, iid int64, revie
 		"repo": t.Repo, "task": t.ID, "iid": iid, "head": t.HeadSHA, "reviewer": reviewer,
 		"diff":  sel.diff, // docs/40: the broker checks each evidence against it
 		"files": files, "omitted_files": sel.omitted, "truncated": sel.omitted > 0, "opinion": op,
+	}
+	if request > 0 {
+		args["request"] = request // docs/45
 	}
 	return b.callPosted(ctx, "post_review", args)
 }

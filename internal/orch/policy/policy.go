@@ -57,7 +57,9 @@ func ParseLevel(s string) (Level, error) {
 // KnownKinds are the only action kinds an allowlist may name. ai_review
 // (docs/38) lets orchd ask the broker for an AI review comment on the Draft PR
 // it just created; it is off unless listed and needs draft_pr too.
-var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review"}
+// pr_commands (docs/45) lets orchd act on PR comment commands (`/orch
+// review`); it is off unless listed and needs ai_review (and draft_pr) too.
+var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review", "pr_commands"}
 
 // KnownReviewers are the names ai_review_reviewers may list (docs/39).
 var KnownReviewers = []string{"openai", "claude", "codex"}

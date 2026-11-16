@@ -157,6 +157,10 @@ type Config struct {
 	// its base is not green (docs/43), only when the allowlist names
 	// ai_review. Best effort, in its own goroutine. Nil: never.
 	Diagnose BaseDiagnoser
+	// Commands, when set (with Review), lets RunCommandPoller read `/orch
+	// review` comments of the created Draft PRs (docs/45), only when the
+	// allowlist names pr_commands and ai_review (and draft_pr). Nil: never.
+	Commands CommandLister
 }
 
 // DefaultConfig returns a Config with the documented defaults.
@@ -184,6 +188,8 @@ type Provider struct {
 	diagnoseTimeout time.Duration
 	// diagnoses tracks the diagnosis goroutines (tests wait for them).
 	diagnoses sync.WaitGroup
+	// cmdInterval is the PR command poll period (cmdPollInterval; tests shorten it).
+	cmdInterval time.Duration
 }
 
 // NewProvider validates cfg and fills the defaults.
