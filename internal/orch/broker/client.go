@@ -37,10 +37,11 @@ const (
 // Default whole-call limits: the broker's own processing limit (D1) plus a
 // margin for connecting and writing.
 var defaultTimeouts = map[string]time.Duration{
-	"status":    8 * time.Second,
-	"refine":    65 * time.Second,
-	"create_mr": 25 * time.Second,
-	"review_mr": 88 * time.Second, // docs/38: the broker's 85 s plus a margin
+	"status":      8 * time.Second,
+	"refine":      65 * time.Second,
+	"create_mr":   25 * time.Second,
+	"review_mr":   88 * time.Second, // docs/38: the broker's 85 s plus a margin
+	"post_review": 33 * time.Second, // docs/39: the broker's 30 s plus a margin
 }
 
 // OpError is a failed call. Code is the broker's registered code (a short

@@ -226,8 +226,8 @@ const revOpinion = `{"summary":"헬스 체크 함수를 추가한 작은 변경�
 	`{"severity":"warn","path":"secret/other.go","note":"보내지 않은 파일입니다."}]}`
 
 func revWantBody(sent int, truncated string) string {
-	return "<!-- orch-ai-review task:12 head:" + revHead + " -->\n" +
-		"### AI 리뷰 의견 (참고용)\n" +
+	return "<!-- orch-ai-review task:12 head:" + revHead + " reviewer:openai -->\n" +
+		"### AI 리뷰 의견 — OpenAI (참고용)\n" +
 		"OpenAI 모델이 변경 내용만 보고 쓴 의견입니다. 틀릴 수 있고 게이트 판정과는 무관합니다.\n\n" +
 		"헬스 체크 함수를 추가한 작은 변경입니다.\n\n" +
 		"- 참고 `main.go`: 함수가 아직 어디서도 호출되지 않습니다.\n" +
@@ -295,7 +295,7 @@ func TestReviewMRNoFindingsLine(t *testing.T) {
 	if _, oe := e.review(e.args("webapp-local", 41)); oe != nil {
 		t.Fatal(oe.Code)
 	}
-	want := "<!-- orch-ai-review task:12 head:" + revHead + " -->\n### AI 리뷰 의견 (참고용)\n" +
+	want := "<!-- orch-ai-review task:12 head:" + revHead + " reviewer:openai -->\n### AI 리뷰 의견 — OpenAI (참고용)\n" +
 		"OpenAI 모델이 변경 내용만 보고 쓴 의견입니다. 틀릴 수 있고 게이트 판정과는 무관합니다.\n\n" +
 		"작은 변경입니다.\n\n- 특별히 지적할 점을 찾지 못했습니다.\n"
 	if e.sGH.posted[0] != want {
@@ -329,9 +329,15 @@ func TestReviewMRPRMismatchStopsBeforeModel(t *testing.T) {
 }
 
 func TestReviewMRMarkerExactLineOnly(t *testing.T) {
-	marker := "<!-- orch-ai-review task:12 head:" + revHead + " -->"
+	marker := "<!-- orch-ai-review task:12 head:" + revHead + " reviewer:openai -->"
+	legacy := "<!-- orch-ai-review task:12 head:" + revHead + " -->" // docs/38, counts as openai
 	// look-alikes do not count: the review is posted
 	for _, c := range []string{
+		"<!-- orch-ai-review task:12 head:" + revHead + " reviewer:claude -->", // another reviewer's
+		"<!-- orch-ai-review task:12 head:" + revHead + " reviewer:codex -->",
+		"<!-- orch-ai-review task:12 head:" + revHead + " reviewer:OpenAI -->",
+		"<!-- orch-ai-review task:12 head:" + revHead + " reviewer: -->",
+		" " + legacy, legacy + " x",
 		"hi\n" + marker, // not the first line
 		" " + marker,    // leading space
 		strings.Replace(marker, "12", "120", 1),
@@ -346,7 +352,7 @@ func TestReviewMRMarkerExactLineOnly(t *testing.T) {
 		}
 	}
 	// the exact line (also with CRLF) counts, whoever wrote it
-	for _, c := range []string{marker, marker + "\nanything", marker + "\r\nanything"} {
+	for _, c := range []string{marker, marker + "\nanything", marker + "\r\nanything", legacy, legacy + "\r\nold body"} {
 		e := newRev(t, nil)
 		e.sGL.comments = []string{"other", c}
 		e.wantReview(e.args("glproj", 7), "already_posted")
@@ -498,7 +504,7 @@ func TestReviewMRPromptHasOnlyTheDiffInsideMarkers(t *testing.T) {
 // ---------- sanitizing and schema ----------
 
 func TestReviewOutputSanitized(t *testing.T) {
-	tgt := reviewTarget{task: 12, head: revHead, files: map[string]bool{"main.go": true, "a b.go": true, "x`y.go": true}, sent: 1}
+	tgt := reviewTarget{task: 12, head: revHead, files: map[string]bool{"main.go": true, "a b.go": true, "x`y.go": true}, sent: 1, reviewer: reviewerOpenAI}
 	hostile := []string{
 		"see https://evil.example/x and http://evil.example",
 		"visit www.evil.example now",
@@ -517,7 +523,7 @@ func TestReviewOutputSanitized(t *testing.T) {
 		}
 		rest := body[strings.Index(body, "\n")+1:] // everything after our own marker line
 		rest = strings.ReplaceAll(rest, "`main.go`", "")
-		rest = strings.Replace(rest, "### AI 리뷰 의견 (참고용)\n", "", 1)
+		rest = strings.Replace(rest, "### AI 리뷰 의견 — OpenAI (참고용)\n", "", 1)
 		for _, bad := range []string{"://", "www.", "@", "#", "<", ">", "`", "](", "‮", "​", "\x07"} {
 			if strings.Contains(rest, bad) {
 				t.Fatalf("%q survived in %q", bad, rest)
@@ -570,7 +576,7 @@ func TestReviewSchemaStrict(t *testing.T) {
 	}
 	// postReview re-checks the shape whatever the producer
 	e := newRev(t, nil)
-	tgt := reviewTarget{task: 12, head: revHead, files: map[string]bool{"main.go": true}}
+	tgt := reviewTarget{task: 12, head: revHead, files: map[string]bool{"main.go": true}, reviewer: reviewerOpenAI}
 	if _, oe := e.s.postReview(context.Background(), tgt, ReviewOpinion{Summary: long}); codeOf(oe) != "bad_review" {
 		t.Fatalf("postReview accepted a long summary: %v", codeOf(oe))
 	}
@@ -659,10 +665,12 @@ func TestGitLabReviewRowsExact(t *testing.T) {
 // comment that appeared, while the model was answering gets nothing.
 func TestReviewMRRechecksAfterTheModel(t *testing.T) {
 	for name, change := range map[string]func(e *revEnv){
-		"new head":       func(e *revEnv) { e.sGH.sha = strings.Repeat("c", 40) },
-		"undrafted":      func(e *revEnv) { e.sGH.draft = false },
-		"closed":         func(e *revEnv) { e.sGH.none = true },
-		"comment posted": func(e *revEnv) { e.sGH.comments = append(e.sGH.comments, reviewMarker(12, revHead)+"\nx") },
+		"new head":  func(e *revEnv) { e.sGH.sha = strings.Repeat("c", 40) },
+		"undrafted": func(e *revEnv) { e.sGH.draft = false },
+		"closed":    func(e *revEnv) { e.sGH.none = true },
+		"comment posted": func(e *revEnv) {
+			e.sGH.comments = append(e.sGH.comments, reviewMarker(12, revHead, reviewerOpenAI)+"\nx")
+		},
 	} {
 		e := newRev(t, nil)
 		e.setAI(revOpinion)

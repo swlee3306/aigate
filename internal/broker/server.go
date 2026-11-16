@@ -144,8 +144,11 @@ var defaultOpTimeouts = map[string]time.Duration{
 	"create_mr": 20 * time.Second,
 	// docs/38: live PR read, comment list, the model (60 s) and one POST.
 	"review_mr": 85 * time.Second,
-	"status":    5 * time.Second,
-	"tokens":    5 * time.Second,
+	// docs/39: post_review has no model call: live repo and PR reads, the
+	// comment list, then the same again and one POST.
+	"post_review": 30 * time.Second,
+	"status":      5 * time.Second,
+	"tokens":      5 * time.Second,
 
 	// A `timeout` reply to a write op means the outcome is unknown: the
 	// handler may still complete. Re-read `projects` before retrying.
@@ -337,11 +340,12 @@ func New(cfg Config, o Options) (*Server, error) {
 	}
 	bud.OnPersistError = func() { s.logf("예산 상태 저장 실패: 요청을 거부합니다") }
 	s.Handlers = map[string]HandlerFunc{
-		"status":    s.statusHandler,
-		"tokens":    s.tokensHandler,
-		"refine":    s.refineHandler,
-		"create_mr": s.createMRHandler,
-		"review_mr": s.reviewMRHandler,
+		"status":      s.statusHandler,
+		"tokens":      s.tokensHandler,
+		"refine":      s.refineHandler,
+		"create_mr":   s.createMRHandler,
+		"review_mr":   s.reviewMRHandler,
+		"post_review": s.postReviewHandler,
 
 		"projects":         s.projectsHandler,
 		"register_project": s.registerProjectHandler,

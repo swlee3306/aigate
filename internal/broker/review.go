@@ -133,6 +133,7 @@ type reviewTarget struct {
 	sent      int
 	truncated bool
 	omitted   int64
+	reviewer  string // docs/39: openai, claude or codex
 }
 
 func (s *Server) reviewMRHandler(ctx context.Context, raw json.RawMessage) (any, *OpError) {
@@ -241,7 +242,8 @@ func (s *Server) reviewTargetFor(ctx context.Context, row Project, a reviewArgs,
 		return reviewTarget{}, &OpError{Code: "bad_url"}
 	}
 	return reviewTarget{rp: rv, repo: repo, branch: "orch/" + strconv.FormatInt(a.Task, 10), base: info.DefaultBranch,
-		task: a.Task, iid: a.IID, head: a.Head, files: files, sent: len(a.Files), truncated: a.Truncated, omitted: a.OmittedFiles}, nil
+		task: a.Task, iid: a.IID, head: a.Head, files: files, sent: len(a.Files), truncated: a.Truncated, omitted: a.OmittedFiles,
+		reviewer: reviewerOpenAI}, nil
 }
 
 // check reads the open PR of orch/<task> live (number, head sha, draft) and
@@ -260,10 +262,19 @@ func (t reviewTarget) check(ctx context.Context) *OpError {
 		_, oe := providerMRFail(err)
 		return oe
 	}
-	marker := reviewMarker(t.task, t.head)
+	if _, ok := reviewerHeaders[t.reviewer]; !ok {
+		return &OpError{Code: "bad_request"}
+	}
+	marker := reviewMarker(t.task, t.head, t.reviewer)
+	legacy := ""
+	if t.reviewer == reviewerOpenAI {
+		// docs/39: a comment of the docs/38 marker (no reviewer) is OpenAI's.
+		legacy = legacyReviewMarker(t.task, t.head)
+	}
 	for _, b := range bodies {
 		first, _, _ := strings.Cut(b, "\n")
-		if strings.TrimSuffix(first, "\r") == marker {
+		first = strings.TrimSuffix(first, "\r")
+		if first == marker || (legacy != "" && first == legacy) {
 			return &OpError{Code: "already_posted"}
 		}
 	}
@@ -432,7 +443,10 @@ func opinionShapeOK(op ReviewOpinion) bool {
 
 // ---------- validate, sanitize, post ----------
 
-var errNoSummary = errors.New("empty summary")
+var (
+	errNoSummary   = errors.New("empty summary")
+	errBadReviewer = errors.New("unknown reviewer")
+)
 
 // postReview turns an opinion (from any producer) into the fixed comment and
 // posts it once: shape check, sanitizing, secret scan of what would be
@@ -458,7 +472,28 @@ func (s *Server) postReview(ctx context.Context, t reviewTarget, op ReviewOpinio
 	return map[string]any{"posted": true}, nil
 }
 
-func reviewMarker(task int64, head string) string {
+// Reviewers (docs/39 V-D1). openai is review_mr's own model call; claude and
+// codex are opinions orchd brings from the agent VM through post_review.
+const (
+	reviewerOpenAI = "openai"
+	reviewerClaude = "claude"
+	reviewerCodex  = "codex"
+)
+
+// reviewerHeaders are the fixed second and third lines of each reviewer's
+// comment (V-D2). A reviewer without an entry is never posted.
+var reviewerHeaders = map[string][2]string{
+	reviewerOpenAI: {"### AI 리뷰 의견 — OpenAI (참고용)", "OpenAI 모델이 변경 내용만 보고 쓴 의견입니다. 틀릴 수 있고 게이트 판정과는 무관합니다."},
+	reviewerClaude: {"### AI 리뷰 의견 — Claude (참고용)", "Claude가 변경 내용만 보고 쓴 의견입니다. 틀릴 수 있고 게이트 판정과는 무관합니다."},
+	reviewerCodex:  {"### AI 리뷰 의견 — Codex (참고용)", "Codex가 변경 내용만 보고 쓴 의견입니다. 틀릴 수 있고 게이트 판정과는 무관합니다."},
+}
+
+func reviewMarker(task int64, head, reviewer string) string {
+	return "<!-- orch-ai-review task:" + strconv.FormatInt(task, 10) + " head:" + head + " reviewer:" + reviewer + " -->"
+}
+
+// legacyReviewMarker is the docs/38 marker (before reviewers existed).
+func legacyReviewMarker(task int64, head string) string {
 	return "<!-- orch-ai-review task:" + strconv.FormatInt(task, 10) + " head:" + head + " -->"
 }
 
@@ -477,6 +512,10 @@ func cleanReviewText(s string, max int) string {
 // cannot be shown safely) or whose note is empty after cleaning are dropped;
 // findings are dropped from the end until the comment fits 4000 characters.
 func buildReviewComment(t reviewTarget, op ReviewOpinion) (string, error) {
+	hdr, ok := reviewerHeaders[t.reviewer]
+	if !ok {
+		return "", errBadReviewer
+	}
 	summary := cleanReviewText(op.Summary, maxReviewSummary)
 	if summary == "" {
 		return "", errNoSummary
@@ -498,9 +537,9 @@ func buildReviewComment(t reviewTarget, op ReviewOpinion) (string, error) {
 	}
 	for {
 		var b strings.Builder
-		b.WriteString(reviewMarker(t.task, t.head) + "\n")
-		b.WriteString("### AI 리뷰 의견 (참고용)\n")
-		b.WriteString("OpenAI 모델이 변경 내용만 보고 쓴 의견입니다. 틀릴 수 있고 게이트 판정과는 무관합니다.\n\n")
+		b.WriteString(reviewMarker(t.task, t.head, t.reviewer) + "\n")
+		b.WriteString(hdr[0] + "\n")
+		b.WriteString(hdr[1] + "\n\n")
 		b.WriteString(summary + "\n\n")
 		if len(lines) == 0 {
 			b.WriteString("- 특별히 지적할 점을 찾지 못했습니다.\n")
