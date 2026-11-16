@@ -528,3 +528,19 @@ docs/44 구현. 사용자 결정으로 트리거는 글자 단추 `관리 ▾` �
 
 ### 프로젝트 행 `⋯` 메뉴 서버 반영 (2026-11-17)
 사용자 요청("반영해줘")으로 orchd만 교체(`7400ced`: impl/menu 병합, docs/44). 컨트롤러가 병합 결과를 직접 확인: gofmt 없음, go vet(darwin·linux), 웹 357(건너뜀 0), `go test ./internal/orch/... ./internal/broker`, 개발 서버 화면(닫힌 목록과 열린 메뉴). 백업 `/root/backup-ui17/orchd.before`(sha `92b60679…`), 진행 중 작업 없음에서 재시작, 두 서비스 `active`, 등록부·정책·broker 불변, 콘솔이 새 CSS·JS를 서비스함. 못 본 것: 실서버 실데이터 화면, 메뉴를 거친 실제 패스키 서명·삭제·원격 연결, 실제 터치 기기. 롤백: 백업 파일을 되돌리고 orchd 재시작.
+
+### AI 리뷰 문장 정화·모순 수정 (로컬 브랜치 impl/review-text, 서버 반영 전)
+실서버 근거(작업 58 게시 댓글): diff의 `assert apply_discount(100, 0.5) == 50`이 `근거: assert apply_discount100, 0.5 == 50`으로, 본문의 "예외 상황(0, 1, 음수 …)"이 "예외 상황0, 1, 음수 …"로 괄호가 빠졌고, 요약 첫 문장이 "문제를 찾지 못했습니다."인데 바로 아래 지적이 있었다.
+바뀐 것
+- 리뷰 본문(요약·노트, `cleanReviewText`): 괄호 `(` `)`를 남긴다. 링크에는 `[` `]`가 필요하고 그건 계속 지우므로 괄호만으로는 링크가 안 된다. 나머지(백틱·`[` `]`·`<` `>`·`@`·`#`·`GH-n`·`://`·`www.`·제어·서식 문자 등)는 전처럼 지우고 단어 안 밑줄 유지도 그대로. `cleanLine`(MR 제목·본문)은 안 바꿨고, 진단(`diagnose.go`)은 같은 함수를 쓰고 있어서 예전 동작 그대로인 `cleanDiagnoseText`로 분리했다(괄호 계속 제거).
+- 근거 줄: ``  - 근거: `<근거>` ``처럼 인라인 코드 안에 넣는다. 코드 안에서는 마크다운·멘션·참조·HTML이 동작하지 않으므로 새 `cleanReviewEvidence`는 백틱 전부, 제어·서식·줄/문단 구분 문자만 지우고 공백을 한 칸으로 줄인다(`://`·`www.`는 방어적으로 계속 끊음, 120자 제한). 원문이 보낸 diff에 있어야 한다는 검사(정화 전 원문)와 최종 본문의 비밀 검사는 그대로, 정화 뒤 비면 그 지적은 버린다.
+- 모순 규칙(`summaryFor`): 남은 지적이 1개 이상이면 요약 앞의 "문제를 찾지 못했습니다"(뒤의 `.`·`,`·공백 포함)를 지우고, 남는 게 없으면 `지적 사항이 있습니다. 아래를 확인하세요.`로 바꾼다. 지적이 없으면 요약은 예전과 똑같다. 길이 맞추기로 지적이 모두 빠지는 경우도 그 순간의 개수로 판단한다.
+- 공용 지시(`reviewprompt.Critique`)에 한 줄 추가: "Use 문제를 찾지 못했습니다 only when findings is empty; if you list any finding, the summary must say what the most important point is." 다른 규칙·방어 문구는 그대로.
+
+시험
+- 새 `review_text_test.go`: `TestReviewProseKeepsParentheses`(본문 괄호 유지, `[a](b)`·멘션·`#12`·`<b>`·`http://` 제거, 입력의 대리 문자는 괄호가 안 됨, `cleanLine`·`cleanDiagnoseText`는 괄호 제거 유지), `TestReviewEvidenceCleanedForACodeSpan`(`assert apply_discount(100, 0.5) == 50` 그대로, 백틱 제거, 마크업 유지, `://`·`www.` 끊김, 제어·서식 문자, 120자), `TestReviewEvidenceInertInsideTheCodeSpan`(백틱·링크·멘션·`#12`·`<b>`·`http://`가 섞인 근거의 정확한 줄), `TestReviewSummaryNeverContradictsFindings`(앞 문구 변형들, 지적 있음/없음, 지적이 diff에 없어 버려지면 예전 "찾지 못함" 형태 그대로), `TestReviewMRPostsTheDiscountFindingExactly`(작업 58과 같은 지적을 review_mr 전체 흐름으로 보내 댓글 전체를 정확히 비교).
+- 갱신: `revWantBody`·`cliWantBody`(정확한 본문: 근거가 이제 코드 안에 원문 그대로 `+func healthz() {}`), `TestReviewEvidenceDropsInventedFindings`(같은 이유), `TestReviewEvidenceSanitizedAndFormatted`(코드 안에서는 백틱만 지움; 마크업만 있던 근거 대신 백틱만 있는 근거로 "비면 버림" 확인), `TestSanitizeKeepsIntraWordUnderscores`(`max_of(a, b)` 괄호 유지), `TestReviewOutputSanitized`(유출 시험: 근거 코드 영역 하나를 따로 검사 — 백틱 없음·`://`·`www.`·제어·서식 문자 없음 — 하고 나머지 본문은 예전 금지 목록 그대로), `TestPostReviewSanitizesTheOpinion`(근거 코드 영역을 빼고 같은 금지 목록), 프롬프트 문구 시험 3개(`TestReviewPromptIsACritiqueNotASummary`, `TestReviewPromptAsksForAnalysisAndNoVerifiedClaims`, orch `TestCLIPromptIsACritiqueNotASummary`)에 새 규칙 문장 추가.
+- 변이 3개 모두 잡힘: 본문 괄호 다시 제거(`TestReviewProseKeepsParentheses` 등 4개), 모순 규칙 제거(`TestReviewSummaryNeverContradictsFindings`, `TestReviewMRPostsTheDiscountFindingExactly`), 근거에 백틱 통과(`TestReviewEvidenceCleanedForACodeSpan`, `TestReviewOutputSanitized` 등 4개).
+
+확인하지 못한 것: 실제 모델 출력(새 지시 문장을 따르는지, 실서버 댓글 모양), GitHub·GitLab에서 코드 영역이 실제로 그렇게 보이는지.
+반영 메모: 댓글 정화·모순 규칙은 broker만 바꾸면 된다. 다만 지시 문장은 `reviewprompt`를 orchd도 컴파일해 CLI 리뷰어(Claude·Codex) 프롬프트에 넣으므로, 그 리뷰어들에게 새 규칙이 가려면 orchd도 다시 빌드·교체해야 한다(OpenAI 리뷰는 broker 교체만으로 적용).
