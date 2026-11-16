@@ -1,7 +1,8 @@
 // task.js: task detail (#/tasks/ID): header, progress line, cancel/retry
 // buttons (with an in-page confirmation step), timeline bars from
 // GET /api/v1/tasks/{id}/events, verify timing, links to the diff and the
-// approval screen, and the saved report as TEXT (loaded on demand).
+// approval screen, the saved report as TEXT (loaded on demand) and, for a
+// failed task, the base failure diagnosis (GET /api/v1/tasks/{id}/diagnosis).
 
 import {
   el, inline, stateChip, idOf, formatTime, formatSeconds, errorPane, errorText, textBlock, chunked,
@@ -205,6 +206,36 @@ function mrBlock(t, extras) {
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
+// --- base failure diagnosis (reference only; made by the server after a failed verification) ----
+
+const DIAG_CONFIDENCE = { low: '낮음', medium: '보통', high: '높음' };
+export const DIAG_TITLE = '실패 원인 진단 (참고용, 틀릴 수 있음)';
+export const DIAG_NO_EVIDENCE = '근거를 확인하지 못함';
+export const DIAG_FOOT = '복구는 아직 자동으로 하지 않습니다. 위 방법으로 직접 고친 뒤 작업을 다시 제출하세요';
+
+// diagnosisBlock: shown only for a failed task with a usable diagnosis. Every
+// value is sanitized text; the confidence only picks one of three fixed words
+// (anything else, or a missing evidence, reads 낮음). No action button.
+export function diagnosisBlock(t, dg) {
+  if (!t || t.state !== 'failed' || !isObj(dg) || typeof dg.cause !== 'string' || typeof dg.proposal !== 'string') return null;
+  const cause = inline(dg.cause, 300);
+  const proposal = inline(dg.proposal, 400);
+  if (cause.trim() === '' || proposal.trim() === '') return null;
+  const ev = inline(typeof dg.evidence === 'string' ? dg.evidence : '', 120).trim();
+  const known = Object.prototype.hasOwnProperty.call(DIAG_CONFIDENCE, dg.confidence);
+  const conf = ev && known ? DIAG_CONFIDENCE[dg.confidence] : DIAG_CONFIDENCE.low;
+  return el('div', { class: 'sec', 'data-section': 'diagnosis' }, [
+    el('h2', {}, DIAG_TITLE),
+    el('dl', {}, [
+      el('dt', {}, '원인'), el('dd', {}, cause),
+      el('dt', {}, '근거'), el('dd', {}, ev ? el('code', { class: 'mono' }, ev) : DIAG_NO_EVIDENCE),
+      el('dt', {}, '복구 방법'), el('dd', {}, proposal),
+      el('dt', {}, '신뢰도'), el('dd', {}, conf),
+    ]),
+    el('p', { class: 'note' }, DIAG_FOOT),
+  ]);
+}
+
 // currentProgress: what the task is doing now, from the task state and the
 // latest event (the last step's start time): {kind:'running', state, elapsed}
 // (elapsed in seconds, null when the start time is unknown), {kind:'waiting',
@@ -360,6 +391,7 @@ export function renderTask(data, extras) {
     el('p', { class: 'lead' }, [inline(t.repo, 80), ' · ', inline(t.base, 60)]),
     approval,
     renderProgress(currentProgress(data, extras.now)),
+    diagnosisBlock(t, extras.diagnosis),
     actions,
     ...actionNodes.filter((n) => n.tagName !== 'BUTTON'),
     act.msg ? el('p', { class: ['note', act.msg.kind === 'ok' ? 'ok' : 'err'], role: act.msg.kind === 'ok' ? 'status' : 'alert', 'data-focus-key': 'act-msg' }, act.msg.text) : null,
@@ -396,11 +428,11 @@ export function taskView(ctx) {
     ctx.root.append(errorPane({ status: 404 }, '#/tasks', '← 작업 목록'));
     return;
   }
-  const st = { data: null, approval: null, report: { status: 'idle' }, act: { open: null, busy: false, msg: null }, mr: { busy: false, msg: null } };
+  const st = { data: null, approval: null, diagnosis: null, report: { status: 'idle' }, act: { open: null, busy: false, msg: null }, mr: { busy: false, msg: null } };
   const paint = () => replaceContent(ctx.root, renderTask(st.data, {
     report: st.report, approval: st.approval, now: new Date(), onLoadReport: loadReport,
     act: st.act, onOpen: openConfirm, onClose: closeConfirm, onRun: runAction,
-    mr: st.mr, onRetryMR: retryMR,
+    mr: st.mr, onRetryMR: retryMR, diagnosis: st.diagnosis,
   }));
   async function loadReport() {
     st.report = { status: 'loading' };
@@ -426,12 +458,19 @@ export function taskView(ctx) {
         approval = (Array.isArray(list) ? list : []).find((a) => a && String(a.task_id) === id) || null;
       } catch { /* the banner works without the reason */ }
     }
-    return { data, approval };
+    // a failed task may have a diagnosis; none (404) or any error shows nothing
+    let diagnosis = null;
+    if (data && data.task && data.task.state === 'failed') {
+      try {
+        diagnosis = await ctx.get('/api/v1/tasks/' + id + '/diagnosis', { polling: true });
+      } catch { diagnosis = null; }
+    }
+    return { data, approval, diagnosis };
   }
   let last = '';
-  const keyOf = ({ data, approval }) => {
+  const keyOf = ({ data, approval, diagnosis }) => {
     const live = data && Array.isArray(data.steps) && data.steps.length && RUNNING.has(data.steps[data.steps.length - 1].state);
-    return JSON.stringify([data, approval, live ? Math.floor(Date.now() / POLL_MS) : 0]);
+    return JSON.stringify([data, approval, diagnosis, live ? Math.floor(Date.now() / POLL_MS) : 0]);
   };
 
   // cancel / retry: ask first (nothing is sent), then ONE request; the busy
@@ -468,6 +507,7 @@ export function taskView(ctx) {
         if (ctx.signal && ctx.signal.aborted) return;
         st.data = r.data;
         st.approval = r.approval;
+        st.diagnosis = r.diagnosis;
         last = keyOf(r);
       } catch { /* the next poll shows the failure */ }
     }
@@ -498,6 +538,7 @@ export function taskView(ctx) {
         if (ctx.signal && ctx.signal.aborted) return;
         st.data = r.data;
         st.approval = r.approval;
+        st.diagnosis = r.diagnosis;
         last = keyOf(r);
       } catch { /* the next poll shows the failure */ }
     }
@@ -514,6 +555,7 @@ export function taskView(ctx) {
       last = key;
       st.data = r.data;
       st.approval = r.approval;
+      st.diagnosis = r.diagnosis;
       // The flag went away while the confirmation was open (the task moved
       // on): the confirmation disappears, so forget it too; otherwise it would
       // pop up again if the flag came back later.
