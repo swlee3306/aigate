@@ -317,7 +317,7 @@ test('TestDeleteConfirmationListsEveryTarget', async () => {
   click(fkey(ctx, 'choice-local'));
   await until(() => !!proposeBtn(ctx), 'preview');
   let t = text(byData(ctx.root, 'targets', 'list')[0]);
-  assert.ok(t.includes('프로젝트 등록(mine)') && t.includes('/home/orch/repos/mine') && t.includes('배포 키 폴더'), t);
+  assert.ok(t.includes('프로젝트 목록 항목(mine)') && t.includes('/home/orch/repos/mine') && t.includes('배포 키 폴더'), t);
   assert.ok(text(byData(ctx.root, 'kept', 'list')[0]).includes('octo/Hello-World'), 'the remote is listed as staying');
   assert.ok(text(ctx.root).includes('[중요] 되돌릴 수 없습니다'), 'the bold irreversible warning');
   assert.equal(byTag(ctx.root, 'strong').filter((e) => text(e).includes('되돌릴 수 없습니다')).length, 1, 'in bold');
@@ -508,7 +508,7 @@ test('TestFollowUpRemoveRegistryIsSecondSignedChange', async () => {
   regAfter = REG({ projects: ROWS.map((r) => (r.id === 'mine' ? { ...r, gitlab: null, remote_deleted_at: '2026-11-13T01:02:03Z' } : r)) });
   await sign(ctx);
   await until(() => byData(ctx.root, 'followup', 'remove').length === 1, 'result');
-  assert.equal(text(fkey(ctx, 'follow-up')), '복제본과 등록 지우기…');
+  assert.equal(text(fkey(ctx, 'follow-up')), '작업 폴더와 목록 항목 지우기…');
   click(fkey(ctx, 'follow-up'));
   await until(() => !!proposeBtn(ctx), 'follow-up preview');
   assert.equal(byData(ctx.root, 'note', 'follow-up').length, 1);
@@ -543,7 +543,7 @@ test('TestLegacyDeleteNeedsSecondConfirmationAndLegacyAck', async () => {
   click(byLabel(ctx.root, '다음: 두 번째 확인')[0]);
   await until(() => byData(ctx.root, 'screen', 'legacy-confirm').length === 1, 'second screen');
   const t = text(ctx.root);
-  assert.ok(t.includes('처음부터 있던 프로젝트입니다') && t.includes('복제본과 등록을 지우면') && t.includes('더 작업을 낼 수 없습니다') && t.includes('원격 저장소와 작업 기록은 남습니다'), t);
+  assert.ok(t.includes('처음부터 있던 프로젝트입니다') && t.includes('작업 폴더와 목록 항목을 지우면') && t.includes('더 작업을 낼 수 없습니다') && t.includes('원격 저장소와 작업 기록은 남습니다'), t);
   assert.ok(text(byData(ctx.root, 'counts', 'legacy')[0]).includes('2개') && text(byData(ctx.root, 'counts', 'legacy')[0]).includes('5개'));
   // the project name must be typed again, exactly
   assert.equal(proposeBtn(ctx).hasAttribute('disabled'), true);
@@ -733,7 +733,7 @@ test('TestOutcomeUnknownNoAutoRetry', async () => {
   await until(() => byData(ctx.root, 'note', 'partial-remote').length === 1, 'partial remote');
   const t = text(ctx.root);
   // P2 copy: state line (unknown, no automatic retry, clone untouched), then the two next steps
-  assert.ok(t.includes('지워졌는지 알 수 없습니다') && t.includes('자동으로 다시 시도하지 않았') && t.includes('복제본은 지우지 않았습니다') && t.includes('GitHub·GitLab에서 확인') && t.includes('복제본과 등록 지우기'), t);
+  assert.ok(t.includes('지워졌는지 알 수 없습니다') && t.includes('자동으로 다시 시도하지 않았') && t.includes('복제본은 지우지 않았습니다') && t.includes('GitHub·GitLab에서 확인') && t.includes('작업 폴더와 목록 항목 지우기'), t);
   await sleep(40);
   assert.equal(posts(ctx, '/api/v1/projects/delete-remote/apply').length, 1);
   assert.equal(auth.gets.length, 1);
@@ -1008,7 +1008,7 @@ test('TestUnverifiableFolderIsNeverAlreadyGone', async () => {
 });
 
 test('TestDeletePartialGuidanceTwoPathsAndSessionMemory', async () => {
-  assert.ok(/아직 있으면/.test(P.ERROR_TEXT.delete_partial) && /원격 저장소 지우기/.test(P.ERROR_TEXT.delete_partial) && /이미 없으면/.test(P.ERROR_TEXT.delete_partial) && /복제본과 등록 지우기/.test(P.ERROR_TEXT.delete_partial));
+  assert.ok(/아직 있으면/.test(P.ERROR_TEXT.delete_partial) && /원격 저장소 지우기/.test(P.ERROR_TEXT.delete_partial) && /이미 없으면/.test(P.ERROR_TEXT.delete_partial) && /작업 폴더와 목록 항목 지우기/.test(P.ERROR_TEXT.delete_partial));
   const ctx = await mountProjects({ 'POST /api/v1/projects/delete-remote/apply': () => { throw apiError(504, 'delete_partial', SECRET); } });
   await toConfirm(ctx, 'mine', 'remote', async () => { typeInto(typed(ctx), 'Hello-World'); await until(() => !proposeBtn(ctx).hasAttribute('disabled'), 'en'); });
   await sign(ctx);
@@ -1017,7 +1017,7 @@ test('TestDeletePartialGuidanceTwoPathsAndSessionMemory', async () => {
   assert.ok(guide.includes('아직 있으면') && guide.includes('새 서명') && guide.includes('이미 없으면'), guide);
   assert.ok(fkey(ctx, 'again-remote') && fkey(ctx, 'again-local'));
   assert.equal(text(fkey(ctx, 'again-remote')), '원격 저장소 다시 지우기…');
-  assert.equal(text(fkey(ctx, 'again-local')), '복제본과 등록 지우기…');
+  assert.equal(text(fkey(ctx, 'again-local')), '작업 폴더와 목록 항목 지우기…');
   await sleep(40);
   assert.equal(posts(ctx, '/api/v1/projects/delete-remote/apply').length, 1, 'nothing was retried by itself');
   assert.equal(auth.gets.length, 1);
@@ -1508,7 +1508,7 @@ test('TestAlsoLocalResultHasNoFollowUpSignature', async () => {
   await pick(ctx, 'remote');
   typeInto(typed(ctx), 'Hello-World');
   await alsoAndAck(ctx);
-  assert.ok(text(byData(ctx.root, 'targets', 'list')[0]).includes('프로젝트 등록(mine)'), 'the registration is a target');
+  assert.ok(text(byData(ctx.root, 'targets', 'list')[0]).includes('프로젝트 목록 항목(mine)'), 'the registration is a target');
   const kept = text(byData(ctx.root, 'kept', 'list')[0]);
   assert.ok(!kept.includes('원격 없음') && !kept.includes('별도 서명'), kept);
   click(proposeBtn(ctx));

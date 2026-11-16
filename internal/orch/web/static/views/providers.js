@@ -493,7 +493,7 @@ export const ERROR_TEXT = {
   not_created_by_tool: '연결만 한 저장소라 원격 저장소를 지울 수 없습니다. 변경은 적용되지 않았습니다\n배포 키만 뗄 수 있습니다',
   remote_changed: '원격 저장소 정보가 등록과 다릅니다. 변경은 적용되지 않았습니다\n목록을 다시 읽어 확인하세요',
   confirm_mismatch: '입력한 저장소 이름이 대소문자까지 같지 않습니다. 변경은 적용되지 않았습니다',
-  delete_partial: '원격 저장소가 지워졌는지 알 수 없습니다. 복제본은 지우지 않았습니다\nGitHub·GitLab에서 확인해 아직 있으면 "원격 저장소 지우기", 이미 없으면 "복제본과 등록 지우기"',
+  delete_partial: '원격 저장소가 지워졌는지 알 수 없습니다. 복제본은 지우지 않았습니다\nGitHub·GitLab에서 확인해 아직 있으면 "원격 저장소 지우기", 이미 없으면 "작업 폴더와 목록 항목 지우기"',
   key_not_found: '원격 저장소에서 이 서버의 배포 키를 찾지 못했습니다(이미 지워졌을 수 있음). 변경은 적용되지 않았습니다',
   remove_refused: '제공자가 삭제를 거부해 아무것도 지우지 않았습니다\n토큰 권한과 제공자 화면을 확인하세요',
   link_partial: '이미 있던 저장소에 이 서버의 배포 키가 붙었을 수 있습니다. 저장소는 지우지 마세요\n배포 키(제목 orchd…)만 직접 지운 뒤 다시 시도하세요',
@@ -924,7 +924,7 @@ export function makeFlow(ctx, cfg) {
           f.signerNote = s.error;
         } else {
           f.signer = s;
-          f.signerNote = '서명에 쓸 패스키: ' + inline(s.id, 64);
+          f.signerNote = '승인에 쓸 패스키: ' + inline(s.id, 64);
         }
       } catch {
         signerP = null;
@@ -1055,7 +1055,7 @@ export function confirmPanel(flow, opts) {
       flow.signer && supported()
         ? el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'sign', disabled: flow.busy, on: { click: opts.onSign } }, '패스키로 승인')
         : null,
-      flow.signer && supported() ? el('p', { class: 'hint' }, '5분 안에 한 번만 서명할 수 있습니다') : null,
+      flow.signer && supported() ? el('p', { class: 'hint' }, '5분 안에 한 번만 승인할 수 있습니다') : null,
     ]);
   }
   const msgText = flow.problems.length === 0 ? flow.resp.message : '';

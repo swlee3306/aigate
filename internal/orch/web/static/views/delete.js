@@ -69,7 +69,7 @@ export const DEL_TEXT = {
   alsoWarn: '[중요] 같은 서명으로 원격 저장소와 복제본이 모두 지워집니다. 복제본이 유일한 사본일 수 있습니다',
   remoteMaybeGone: '[중요] 방금 원격 저장소 삭제의 결과를 알 수 없었습니다. 이미 지워졌을 수 있습니다\n복제본이 유일한 사본일 수 있으니 필요한 것은 먼저 옮겨 두세요',
   createdLocalOnly: '등록을 지우면 이 도구는 더 이상 그 원격 저장소를 지울 수 없게 됩니다\n원격 저장소도 지우려면 먼저 "원격 저장소 지우기"를 하세요',
-  keyHint: '복제본과 등록을 지워도 배포 키는 원격 저장소에 남을 수 있습니다',
+  keyHint: '작업 폴더와 목록 항목을 지워도 배포 키는 원격 저장소에 남을 수 있습니다',
   ackLabel: '원격에 올리지 않은 커밋·변경이 함께 사라지는 것을 압니다',
   ackNeeded: '체크해야 다음으로 갈 수 있습니다',
   typedLabel: '저장소 이름 입력(대소문자 구분)',
@@ -81,7 +81,7 @@ export const DEL_TEXT = {
   detachShared: 'GitLab 공용 키라 지문으로 확인합니다',
   detachMaybeGone: '원격 저장소가 이미 지워졌을 수 있어 "배포 키도 함께 삭제"를 꺼 두었습니다\n저장소가 아직 있으면 체크하세요',
   keyRemains: '[중요] 키가 원격에 남습니다. 직접 지우세요',
-  legacyBody: '처음부터 있던 프로젝트입니다. 복제본과 등록을 지우면 이 저장소로는 더 작업을 낼 수 없습니다\n원격 저장소와 작업 기록은 남습니다',
+  legacyBody: '처음부터 있던 프로젝트입니다. 작업 폴더와 목록 항목을 지우면 이 저장소로는 더 작업을 낼 수 없습니다\n원격 저장소와 작업 기록은 남습니다',
   legacyTyped: '프로젝트 이름을 한 번 더 입력하세요',
   legacyStatic: '이 프로젝트에는 서버 설정(--git-remote-for)에 정해진 원격이 있습니다. 그 설정은 바뀌지 않으니 관리자가 따로 정리해야 합니다.',
   staticRemote: '서버 설정(--git-remote-for)에 정해진 원격은 바뀌지 않습니다. 지운 뒤 관리자가 정리하세요',
@@ -93,7 +93,7 @@ export const DEL_TEXT = {
     [ACTION_CLEAR_ORPHAN]: '고아 기록이 지워졌는지 알 수 없습니다. 자동으로 다시 시도하지 않았습니다\n다시 읽은 목록(알림 포함)을 확인하세요',
   },
   partialRemote: '원격 저장소가 지워졌는지 알 수 없습니다. 자동으로 다시 시도하지 않았고 복제본은 지우지 않았습니다',
-  partialRemoteDo: 'GitHub·GitLab에서 확인하세요. 저장소가 아직 있으면 "원격 저장소 다시 지우기"(새 서명)\n이미 없으면 "배포 키도 함께 삭제"를 끄고 "복제본과 등록 지우기"',
+  partialRemoteDo: 'GitHub·GitLab에서 확인하세요. 저장소가 아직 있으면 "원격 저장소 다시 지우기"(새 서명)\n이미 없으면 "배포 키도 함께 삭제"를 끄고 "작업 폴더와 목록 항목 지우기"',
   noResult: '서버의 답이 요청과 맞지 않아 결과를 확인하지 못했습니다. 자동으로 다시 시도하지 않았습니다\n다시 읽은 목록을 확인하세요',
   orphanCreated: '이 도구가 만든 저장소가 남아 있을 수 있습니다. GitHub·GitLab에서 직접 지운 뒤 이 기록을 지우세요\n저장소를 두고 기록만 지우면 같은 이름으로 다시 만들 수 없습니다',
   orphanLinked: '원래 있던 저장소입니다. 저장소는 절대 지우지 마세요\n필요하면 Deploy keys에서 orchd로 시작하는 키만 직접 지우세요',
@@ -133,7 +133,7 @@ export const DEL_REMOVE_TEXT = {
   brokerUnavailable: '서버가 처리하지 않았습니다. 아무것도 지우지 않았습니다\n목록을 다시 읽은 뒤 다시 시도하세요',
   unknownDetach: '배포 키 떼기와 등록 지우기의 결과를 알 수 없습니다. 키는 이미 떼어졌을 수 있습니다\n자동으로 다시 시도하지 않았습니다. Deploy keys와 목록을 확인하세요',
   detachRefused: '배포 키를 떼지 못해 아무것도 지우지 않았습니다. 등록과 복제본은 그대로입니다\n키를 남기고 지우려면 "배포 키도 함께 삭제"를 끄고 새 변경에 서명하세요',
-  partialDetach: '배포 키는 이미 떼어졌을 수 있습니다. 등록과 복제본은 지우지 않았고 자동으로 다시 시도하지 않았습니다\nDeploy keys를 확인한 뒤 "복제본과 등록 지우기"를 새로 서명하세요',
+  partialDetach: '배포 키는 이미 떼어졌을 수 있습니다. 등록과 복제본은 지우지 않았고 자동으로 다시 시도하지 않았습니다\nDeploy keys를 확인한 뒤 "작업 폴더와 목록 항목 지우기"를 새로 서명하세요',
 };
 // The causes behind the codes above (one tap away; never the only statement of a fact the person must read).
 export const DEL_FAIL_WHY = {
@@ -675,7 +675,7 @@ export function makeDelete(ctx, host) {
       el('h1', { id: 'h-projects' }, '프로젝트 삭제'),
       el('p', { class: 'lead' }, [el('span', { class: 'mono', 'data-field': 'id' }, inline(id, 64)),
         ' · ', o.origin === 'legacy' ? '처음부터 있던 프로젝트' : o.origin === 'created' ? '이 도구가 만든 저장소' : o.origin === 'linked' ? '연결한 기존 저장소' : '출처 불명']),
-      choice('local', '복제본과 등록만 지우기', '원격은 건드리지 않습니다. 되돌릴 수 없음', '복제본과 등록 지우기…', () => pickChoice(ACTION_REMOVE_PROJECT, false)),
+      choice('local', '작업 폴더와 목록 항목만 지우기', '원격은 건드리지 않습니다. 되돌릴 수 없음', '작업 폴더와 목록 항목 지우기…', () => pickChoice(ACTION_REMOVE_PROJECT, false)),
       o.remoteOffered
         ? choice('remote', '원격 저장소까지 지우기', [el('span', { class: 'mono' }, rl.addr), ' (' + rl.host + '). 되돌릴 수 없음'], '원격 저장소 지우기…', () => pickChoice(ACTION_DELETE_REMOTE_REPO, false))
         : el('section', { class: 'sec', 'data-choice': 'remote-not-offered' }, [el('h2', {}, '원격 저장소는 지울 수 없음'), el('p', { class: 'note' }, DEL_TEXT.noRemoteDelete[o.remoteWhy])]),
@@ -692,7 +692,7 @@ export function makeDelete(ctx, host) {
     return el('ul', { class: 'pfacts', 'aria-label': '지우면 사라질 수 있는 것(개수만)', 'data-counts': 'list' }, [
       factItem('원격에 올라가지 않은 커밋', pv.unpushed_known ? pv.unpushed_commits + '개' : '알 수 없음 — 있을 수 있습니다', { 'data-field': 'unpushed' }),
       factItem('수정한 파일', pv.changed_known ? pv.changed_files + '개' : '알 수 없음 — 변경이 있을 수 있습니다', { 'data-field': 'changed' }),
-      factItem('복제본 폴더 크기', pv.size_known ? sizeText(pv.size_bytes) : pv.folder_exists ? '알 수 없음' : '(폴더 없음)', { 'data-field': 'size' }),
+      factItem('작업 폴더 크기', pv.size_known ? sizeText(pv.size_bytes) : pv.folder_exists ? '알 수 없음' : '(폴더 없음)', { 'data-field': 'size' }),
     ]);
   }
 
@@ -703,8 +703,8 @@ export function makeDelete(ctx, host) {
     const items = [];
     if (detachKey()) items.push(['원격 키', keyTarget()]);
     if (d.choice === ACTION_REMOVE_PROJECT || alsoLocal()) {
-      items.push(['등록', '프로젝트 등록(' + inline(row.id, 64) + ')' + (alsoLocal() ? ', 원격 삭제 뒤 같은 서명으로' : '')]);
-      items.push(['복제본', '복제본 폴더 ' + inline(row.path, 200) + (pv.folder_exists ? '' : pv.local_removable ? ' (이미 없음)' : ' (확인하지 못함)')]);
+      items.push(['등록', '프로젝트 목록 항목(' + inline(row.id, 64) + ')' + (alsoLocal() ? ', 원격 삭제 뒤 같은 서명으로' : '')]);
+      items.push(['복제본', '서버의 작업 폴더 ' + inline(row.path, 200) + (pv.folder_exists ? '' : pv.local_removable ? ' (이미 없음)' : ' (확인하지 못함)')]);
       items.push(['키 폴더', '서버의 배포 키 폴더' + (pv.key_dir_exists ? '' : ' (없음)')]);
     }
     if (d.choice === ACTION_DELETE_REMOTE_REPO && r) {
@@ -714,7 +714,7 @@ export function makeDelete(ctx, host) {
     if (d.choice === ACTION_REMOVE_DEPLOY_KEY && r) {
       items.push(['키', '원격 저장소 ' + r.path + '의 이 서버 배포 키(제목 orchd ' + row.id + ')']);
     }
-    return el('ul', { class: 'pfacts', 'aria-label': '지울 대상 전체', 'data-targets': 'list' }, items.map(([k, t]) => el('li', { 'data-target': k }, [el('b', {}, '지움'), ': ', t])));
+    return el('ul', { class: 'pfacts', 'aria-label': '지울 대상 전체', 'data-targets': 'list' }, items.map(([k, t]) => el('li', { 'data-target': k }, t)));
   }
 
   function keptList() {
@@ -726,12 +726,12 @@ export function makeDelete(ctx, host) {
       if (r && !d.opts.gone && !detachKey()) items.push('원격 저장소에 붙은 이 서버의 배포 키');
       items.push('이 서버의 작업 기록');
     } else if (d.choice === ACTION_DELETE_REMOTE_REPO) {
-      if (!alsoLocal()) items.push('복제본, 배포 키 폴더, 등록("원격 없음" 상태가 됨)');
+      if (!alsoLocal()) items.push('작업 폴더, 배포 키 폴더, 목록 항목("원격 없음" 상태가 됨)');
       items.push('이 서버의 작업 기록');
     } else {
-      items.push('원격 저장소와 다른 키, 프로젝트 등록(' + inline(row.id, 64) + '), 복제본');
+      items.push('원격 저장소와 다른 키, 프로젝트 목록 항목(' + inline(row.id, 64) + '), 작업 폴더');
     }
-    return el('ul', { 'aria-label': '지워지지 않는 것', 'data-kept': 'list' }, items.map((t) => el('li', {}, t)));
+    return el('ul', { class: 'pfacts', 'aria-label': '지워지지 않는 것', 'data-kept': 'list' }, items.map((t) => el('li', {}, t)));
   }
 
   function renderPreview() {
@@ -742,7 +742,7 @@ export function makeDelete(ctx, host) {
     const isRemote = d.choice === ACTION_DELETE_REMOTE_REPO;
     const isKey = d.choice === ACTION_REMOVE_DEPLOY_KEY;
     const legacy = o.origin === 'legacy' && d.choice === ACTION_REMOVE_PROJECT;
-    const title = isRemote ? '원격 저장소 지우기' : isKey ? '배포 키만 떼기' : d.followUp ? '등록 지우기(두 번째 서명)' : '복제본과 등록 지우기';
+    const title = isRemote ? '원격 저장소 지우기' : isKey ? '배포 키만 떼기' : d.followUp ? '등록 지우기(두 번째 서명)' : '작업 폴더와 목록 항목 지우기';
     const blockText = g.why === 'busy' ? DEL_TEXT.busy : g.why === 'busy_unknown' ? DEL_TEXT.busyUnknown : g.why === 'local_unsafe' ? DEL_TEXT.localUnsafe : null;
     const needAck = g.needAck === true;
     const proposeLabel = '변경 내용 확인';
@@ -753,7 +753,7 @@ export function makeDelete(ctx, host) {
     return panel([
       el('h1', { id: 'h-projects' }, title),
       el('p', { class: 'lead' }, [el('span', { class: 'mono' }, inline(row.id, 64)), ' · 아직 아무것도 지우지 않았습니다']),
-      d.followUp ? el('p', { class: 'note', 'data-note': 'follow-up' }, (o.gone ? '원격 저장소 삭제는 이미 끝났습니다' : '원격 저장소가 지워졌는지 알 수 없습니다') + '\n복제본과 등록은 따로 서명해 지웁니다') : null,
+      d.followUp ? el('p', { class: 'note', 'data-note': 'follow-up' }, (o.gone ? '원격 저장소 삭제는 이미 끝났습니다' : '원격 저장소가 지워졌는지 알 수 없습니다') + '\n작업 폴더와 목록 항목은 따로 서명해 지웁니다') : null,
       blockText ? el('p', { class: ['note', 'err'], role: 'alert', 'data-block': g.why }, blockText) : null,
       g.why === 'local_unsafe' ? whyBox(DEL_WHY.localUnsafe) : null,
       el('section', { class: 'sec' }, [el('h2', {}, '지울 대상'), targetList()]),
@@ -913,7 +913,7 @@ export function makeDelete(ctx, host) {
         whyBox(DEL_WHY.partialRemoteDo, null, DEL_TEXT.partialRemote),
         el('div', { class: 'row' }, [
           el('button', { type: 'button', class: 'btn', 'data-focus-key': 'again-remote', on: { click: () => resume(ACTION_DELETE_REMOTE_REPO, false) } }, '원격 저장소 다시 지우기…'), ' ',
-          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'again-local', on: { click: () => resume(ACTION_REMOVE_PROJECT, true) } }, '복제본과 등록 지우기…'),
+          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'again-local', on: { click: () => resume(ACTION_REMOVE_PROJECT, true) } }, '작업 폴더와 목록 항목 지우기…'),
         ]), back]);
     }
     if (unknown) {
@@ -980,8 +980,8 @@ export function makeDelete(ctx, host) {
         rows.push(['registry', '프로젝트 등록', 'kept', '남음("원격 없음" 상태)']);
         kids.push(stepList(rows));
         kids.push(el('div', { class: 'trunc', role: 'note', 'data-followup': 'remove' }, [
-          el('p', {}, '복제본과 등록은 남아 있습니다. 지우려면 따로 서명하세요(자동으로 하지 않음)'),
-          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'follow-up', on: { click: startFollowUp } }, '복제본과 등록 지우기…')]));
+          el('p', {}, '작업 폴더와 목록 항목은 남아 있습니다. 지우려면 따로 서명하세요(자동으로 하지 않음)'),
+          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'follow-up', on: { click: startFollowUp } }, '작업 폴더와 목록 항목 지우기…')]));
       }
     } else if (s.action === ACTION_REMOVE_DEPLOY_KEY) {
       kids.push(el('p', { class: ['note', 'ok'], role: 'status', 'data-result': 'ok' }, '원격 저장소에서 배포 키를 뗐습니다. 저장소와 프로젝트는 그대로입니다'),
@@ -1012,10 +1012,10 @@ export function makeDelete(ctx, host) {
       kids.push(el('p', { class: 'note', 'data-note': 'reason' }, PARTIAL_REASON_TEXT[det.reason]));
       const todo = det.registryRemoved
         ? '할 일: 등록은 이미 지워져 폴더가 등록 없이 남았을 수 있습니다\n서버 관리자가 남은 폴더를 직접 지우세요'
-        : '할 일: 등록은 남아 있습니다\n목록을 확인한 뒤 "복제본과 등록 지우기"를 새로 서명하세요';
+        : '할 일: 등록은 남아 있습니다\n목록을 확인한 뒤 "작업 폴더와 목록 항목 지우기"를 새로 서명하세요';
       kids.push(el('p', { class: 'note', 'data-note': 'todo' }, todo));
       if (det.registryRemoved) {
-        kids.push(whyBox('또는 같은 경로를 다시 등록한 뒤 "배포 키도 함께 삭제"를 끄고 "복제본과 등록 지우기"를 새로 서명해 정리하세요. ' +
+        kids.push(whyBox('또는 같은 경로를 다시 등록한 뒤 "배포 키도 함께 삭제"를 끄고 "작업 폴더와 목록 항목 지우기"를 새로 서명해 정리하세요. ' +
           (det.keyState !== null ? '배포 키는 이미 처리되었습니다. ' : det.remoteDeleted ? '원격 저장소는 이미 지워졌습니다. ' : '') + '처음부터 있던 프로젝트는 두 번째 확인이 다시 필요합니다.', { 'data-why': 'todo' }));
       }
       if (det.clone === 'moved_aside' || det.key === 'moved_aside') kids.push(el('p', { class: 'note' }, '.deleting- 폴더는 서버를 다시 시작하면 정리됩니다(관리자가 직접 지워도 됨)'));

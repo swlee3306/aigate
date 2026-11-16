@@ -411,7 +411,7 @@ export function approvalView(ctx) {
             st.signerNote = s.error;
           } else {
             st.signer = s;
-            st.signerNote = '서명에 쓸 패스키: ' + inline(s.id, 64);
+            st.signerNote = '승인에 쓸 패스키: ' + inline(s.id, 64);
           }
         } catch (err) {
           signerP = null;
