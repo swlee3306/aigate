@@ -304,3 +304,34 @@ orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-br
 ### PR 본문 한국어 요약 서버 반영 (2026-11-16)
 사용자 사전 요청("한국어 본문 구현 끝나면 반영해줘")으로 broker·orchd를 교체(`b3ed2e6`). 컨트롤러가 전체 게이트를 직접 확인: gofmt 없음, go vet(darwin·linux) 통과, `go test ./internal/... ./cmd/... -race` 전체 통과, 웹 338 통과. 백업 `/root/backup-kor12/`(`orch-broker.before` `d0d25c94…`, `orchd.before` `2cfaf36c…`, `registry.json.before`). 진행 중 작업 없음에서 orchd 정지 → 교체 → broker 재시작 → orchd 시작. 새 sha broker `d9b176e7…`, orchd `a896754f…`. 두 서비스 `active`, 등록부 sha `398d5899…` 전후 같음, 정책 `draft_pr,push_branch`·해시 `cae7af52…` 그대로, 로그 오류 0. orch 사용자가 `/home/orch/orchd/reports`(0700 orch)와 `/usr/bin/git`을 쓸 수 있음을 확인.
 아직 못 본 것: 실제 작업의 PR 본문(새 작업을 제출해야 보인다), 보고서 읽기와 `git diff --numstat`이 서버에서 실제로 사실 줄을 채우는지. `draft_pr`은 켜져 있다.
+
+### AI 리뷰 의견 구현 (로컬, 서버 반영 전)
+계획 `docs/38-PLAN-ai-review.md`(R-D1..R-D9)대로 구현했다. 커밋: `d8e8d9d`(broker), `8d51492`(orchd), `3bbffe3`(시험 보강).
+- broker(`internal/broker/review.go`, `review_provider.go`): 새 연산 `review_mr`. 인자 8개(`repo, task, iid, head, diff, truncated, omitted_files, files[{path}]`)를 대소문자까지 정확히, 모든 키 필수, 모르는 키(요청 글·행위자·요약 포함) 거부. 순서: 등록부(제공자+원격 행만, 아니면 `repo_not_mapped`) → 형식·크기(diff 24 KiB, 파일 200) → 비밀 검사(diff·경로) → 키 확인 → 리뷰 잠금(한 번에 하나) → 저장소 라이브 확인(id·기본 브랜치·웹 주소, PR 만들 때와 같음) → 열린 PR 라이브 확인(번호·head sha·Draft·`orch/<task>`, 아니면 `pr_mismatch`) → 마커 중복 확인(`already_posted`) → **모델 호출 전까지 여기서 멈춤** → 입력 상한·시간당 제한(`limits.review_mr_per_hour`, 기본 20)·예산 예약 → OpenAI(60초, 구분자 nonce) → 엄격 해석(`bad_review`) → 정화 → 코멘트 비밀 검사 → PR·마커를 **한 번 더** 라이브로 확인 → POST 하나. 응답은 `{"posted":true}`뿐. 새 고정 코드 `pr_mismatch`·`already_posted`·`bad_review`.
+- 두 단계 경계(다음 단계용 이음매): `produceOpenAIReview`(모델 호출 → 해석된 `ReviewOpinion{Summary, Findings}`)와 `postReview(ctx, reviewTarget, ReviewOpinion)`(모양 재검사·정화·비밀 검사·PR 재확인·마커 확인·POST)가 분리돼 있다. `postReview`는 출처를 가정하지 않는다. 단, R-D8의 고정 문구 "OpenAI 모델이 …"는 코드 상수라 다른 생산자를 붙일 때 문구 결정이 필요하다.
+- 허용 API(R-D5): GitHub `githubReviewRows` = `GET`·`POST /repos/{o}/{r}/issues/{n}/comments`(GET은 `per_page`·`page` 두 숫자만, POST는 쿼리 없음), GitLab `gitlabReviewRows` = `GET`·`POST /projects/{id|path}/merge_requests/{iid}/notes`(같은 쿼리 규칙). 별도 표로 두었고 `.`·`..` 조각 거부. PR/MR 목록 응답에서 head sha(`head.sha`, GitLab `sha`)를 읽도록 구조체에 필드만 더했다.
+- 정화(R-D6): 요약·지적 글은 기존 `cleanLine`(제어·서식 문자, `[]()<>`*_~|\!@#%&$^{}` 제거, `://`·`www.` 깨기, 한 줄로)에 GitHub `GH-숫자` 깨기를 더했다. 경로는 보낸 `files`에 있고 `^[A-Za-z0-9._/+-]{1,160}$`일 때만(아니면 그 지적만 버림). 정화 후 요약이 비면 `bad_review`.
+- orchd(`internal/orch/steps/mr_review.go`): 정책 허용 목록 새 이름 `ai_review`(`policy.KnownKinds`, `publish.KindAIReview`). `attemptMR`가 `mr_state=created`를 기록한 직후 `draft_pr`와 `ai_review`가 둘 다 허용일 때만 고루틴 하나(90초)를 띄운다. 작업·MR 상태는 건드리지 않고, 결과는 원장 `ai_review {task, code}` 한 줄과 로그 `orchd: ai review <code> task <n>` 한 줄. diff는 numstat과 같은 강화된 실행으로 `git diff --no-ext-diff --no-textconv --no-color -U3 --no-renames <base> <head> --`(출력 1 MiB 상한, 넘으면 `diff_too_large`), 파일 단위로 앞에서부터 24 KiB까지 담고 나머지는 세어 `truncated`·`omitted_files`로 보낸다. 바이너리·삭제 파일은 빼고 세지 않는다. 비밀 모양 diff·경로면 보내지 않는다(`looks_like_secret`). 배선 `cmd/orchd/vm.go`: 같은 `BrokerMR`를 `cfg.MR`·`cfg.Review`에.
+
+계획과 다르게 정한 것(작은 안전 쪽 선택)
+- 비밀 검사·키 확인을 제공자 읽기보다 **앞**에 두었다(계획은 (4)에 묶음). 걸리면 네트워크에 아무것도 나가지 않는다.
+- 모델 스키마에는 `enum`만 넣고 길이·개수 상한(`maxLength`·`maxItems`)은 넣지 않았다(엄격 모드가 받지 않는 키워드면 실제 호출이 400이 될 수 있어서). 상한은 해석에서 강제한다.
+- PR 확인·마커 확인을 POST 직전에 한 번 더 한다(모델이 답하는 60초 사이 PR이 바뀌거나 코멘트가 생긴 경우).
+- 이상한 이름(공백, git이 따옴표로 감싸는 탭·개행·한글, 규칙 밖 경로)의 파일은 보내지 않고 `omitted_files`에 센다(그래서 `truncated=true`가 된다). 비밀 모양 경로는 그 파일만 빼지 않고 전체를 보내지 않는다.
+- git 출력이 1 MiB를 넘으면 앞부분만 쓰지 않고 리뷰를 건너뛴다(`diff_too_large`).
+- 사용자가 마커와 똑같은 첫 줄을 쓴 코멘트도 "이미 올라감"으로 센다(계획대로 정확히 일치하는 줄만 인정; 흉내는 리뷰를 막을 수만 있고 다른 일은 못 한다).
+
+추가·갱신한 시험
+- broker `review_test.go`: `TestReviewMRPostsExactCommentGitHub`·`TestReviewMRPostsExactCommentGitLab`(본문 전체 글자 그대로, 요청 순서, 허용 표 안), `TestReviewMRNoFindingsLine`, `TestReviewMRPRMismatchStopsBeforeModel`(번호·head·sha 형식·Draft 아님·PR 없음 × GitHub·GitLab: 모델 0회, 코멘트 0), `TestReviewMRMarkerExactLineOnly`, `TestReviewMRFailuresPostNothing`(비밀 diff·경로, 크기, 모델 500, 스키마 위반, 비밀 모양 출력, POST 거부), `TestReviewMRRateLimitBudgetAndKey`, `TestReviewMRArgsStrict`(prompt·summary·actor 키 거부 등), `TestReviewMRPromptHasOnlyTheDiffInsideMarkers`, `TestReviewOutputSanitized`(링크·멘션·`#12`·`GH-3`·HTML·백틱·마크다운 링크·bidi·제어문자, 위조·위험 경로), `TestReviewSchemaStrict`, `TestReviewMRRechecksAfterTheModel`, `TestGitHubReviewRowsExact`, `TestGitLabReviewRowsExact`.
+- 의도적으로 갱신한 기존 고정 시험: `TestGitHubPRAllowlistExactAndNoMerge`·`TestGitLabMRAllowlistExactAndNoMerge`(효과 집합이 코멘트/노트 두 행만큼 넓어졌다는 주석과, 코멘트 수정·삭제·PR 리뷰·discussion 등이 여전히 거부됨을 탐침에 추가; 기존 MR 행 고정은 그대로), `TestOnlyDeleteRowsAddedToAllowlist`(DELETE가 없는 표 목록에 MR·리뷰 표를 넣고, 코멘트·노트 DELETE가 거부됨을 추가; 기존 표 고정은 그대로), `TestOpAllowlist`·`TestOpAllowlistIncludesOnlyNewOps`(`review_mr` 하나 추가).
+- orchd: `TestAIReviewOnlyWhenAllowedAndCreated`, `TestAIReviewNeverChangesTheTaskOrWaits`(대기 중에도 작업 처리 끝, 상태·이벤트 불변, 시간 초과는 `timeout`), `TestBrokerReviewSendsOnlyTheDiff`(실제 임시 git 저장소), `TestBrokerReviewGitIsHardened`, `TestSelectReviewDiff`, `TestBrokerReviewRefusesWithoutCalling`; policy `TestAIReviewKind`; `cmd/orchd` `TestBrokerMRGetsReportDirAndGit`는 `bmr` 배선(`cfg.MR`·`cfg.Review`)을 고정하도록 갱신.
+
+변이(되돌림 확인): 정화를 건너뛰어 멘션·링크 통과, POST 직전 PR 재확인 제거, 비밀 모양 출력 통과, orchd가 요청 글을 인자에 넣음 — 4개 모두 잡혔다.
+
+게이트(로컬): gofmt 없음, go vet(darwin·`GOOS=linux`) 통과, 바뀐 패키지 `-race` 통과, 웹 338 통과. 전체 트리 `-race`는 컨트롤러가 확인한다.
+
+못 본 것(서버 반영 전)
+- 실제 OpenAI 호출(스키마가 엄격 모드에서 받아들여지는지, 한국어 품질, 실제 토큰·비용).
+- 실제 GitHub에 코멘트가 올라가는지·그려지는 모양(마커 주석 숨김, 목록, 백틱 경로), 실제 코멘트 목록 응답에서 마커 인식.
+- GitLab은 실서버 시험 자체가 없다(가짜 환경 시험만, R-D9).
+- 정책에 `ai_review`를 넣는 일, broker 설정 `review_mr_per_hour`(생략 시 20).
