@@ -414,3 +414,27 @@ orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-br
 ### AI 리뷰 품질 개선·리뷰어 선택 서버 반영, 옵션 A (2026-11-16)
 사용자 요청("A로 반영해줘")으로 broker·orchd만 교체(`7a0b1b4`). 컨트롤러가 전체 게이트를 직접 확인: gofmt 없음, go vet(darwin·linux), `go test ./internal/... ./cmd/... -race` 전체, 웹 338, `infra/test/run.sh` 통과(리뷰어 선택 커밋 때). 백업 `/root/backup-q14/`(두 바이너리 `3af32055…`·`a474e348…`, `registry.json.before`, `policy.yml.before`, `broker.json.before`). 진행 중 작업 없음에서 orchd 정지 → 교체 → broker 재시작 → orchd 시작. 새 sha broker `8f968fce…`, orchd `196a3dee…`. 두 서비스 `active`, 등록부 sha `398d5899…`·`broker.json`·`policy.yml` 전후 같음(바이트 비교), 정책 `ai_review,draft_pr,push_branch`·해시 `704f46a1…` 그대로(기본 `[openai]`는 정규형에서 빠져 해시가 안 바뀐다), 로그 오류 0.
 이번에 하지 않은 것: 에이전트 VM `agent-runner` 재설치, 정책에 `ai_review_reviewers` 추가(그래서 리뷰어는 OpenAI 하나), `openai.review_model` 설정. 새 검토형 지시문·근거 검증·`-U15`/40 KiB·밑줄 보존은 OpenAI 경로에 적용된다. 아직 못 본 것: 실제 모델이 새 지시를 따르는지, 근거 인용이 diff에서 그대로 오는 비율, 40 KiB 입력의 비용. 롤백: 백업 두 바이너리를 되돌리고 같은 순서로 재시작(설정·정책·등록부는 안 바뀌어 복원 불필요).
+
+### 프로젝트별 기능 스위치 구현 (로컬 브랜치 impl/switches, 서버 반영 전)
+계획 `42-PLAN-project-switches.md`(P-D1~P-D7)대로 만들었다. 서버·실제 GitHub/GitLab은 건드리지 않았다.
+
+만든 것
+- registrymsg: `set_flag`의 `flag`가 `ai_context`와 스위치 네 개(`pr`, `review_openai`, `review_claude`, `review_codex`)만 받는다(`SetFlagNames`, `SwitchFlags`). 서명 메시지 모양·`REGISTRY_MESSAGE_RE`·변경 해시 계산은 그대로(기존 `ai_context` 벡터 불변).
+- broker: 등록부 v5 → v6(원자적, `registry.json.v5.bak` 한 번만, 옛 broker는 v6 거부). 행의 스위치 필드는 없으면 켜짐, `null`·대소문자 다른 키·같은 키 두 번은 등록부 고장. `set_flag`가 네 이름을 그 행 필드에 쓴다(이름 검사는 서명 전, ID 소모 규칙 동일). 새 op `disable_flag`(엄격 `{id, flag}`, 항상 false, 요청 ID 안 씀, 10초). `create_mr`(제공자 경로만, 시간당 한도·잠금 전), `review_mr`, `post_review`가 꺼진 스위치에서 `switched_off`(새 고정 코드)로 모델·제공자 호출 없이 거부. 레거시 행은 그대로.
+- orchd: `projects` 읽기 각 행에 `switches`(없던 행은 모두 true), `POST /api/v1/projects/disable`(쓰기 등급·CSRF·apply 한도, 원장 `project_change`에 action·actor·subject·flag·value·ok·code), propose/apply가 네 이름을 받고 스위치 전용 확인 문장, `GET /policy`에 `ai_review_reviewers`(읽기 전용). `switched_off` → `mr_state=skipped, mr_code=switch`(새 열 없음), 리뷰는 원장·로그 한 줄. CLI 리뷰어(claude·codex)는 등록부에서 스위치가 꺼져 있으면 에이전트 VM 실행 전에 건너뛴다(읽기 실패면 건너뛰지 않고 broker가 거부).
+- 웹: 제공자 연결 행마다 "PR 만들기", "AI 리뷰: OpenAI / Claude / Codex". 켜짐을 누르면 한 줄 확인 뒤 바로 끄기, 꺼짐을 누르면 서명 흐름(사실 줄 "프로젝트 / 바뀌는 항목 / 이전 → 이후"). 정책 밖 항목은 비활성 + "정책에서 허용되지 않음"(정책을 못 읽으면 표시만 안 함). 작업 화면은 `mr_code=switch`를 따로 설명.
+- 런북: `10-OPERATIONS-orchestrator.md` 20장(v6 → v5 편집 스크립트, `TestRunbookRollbackV6ToV5`가 같은 스크립트를 실행).
+
+시험
+- registrymsg: `TestSetFlagAcceptsOnlyKnownNames`, `TestSetFlagHashVectorUnchanged`; 갱신 `TestChangeHashDistinct`의 flag 비교(`ai_contexx` → `pr`/`review_openai`).
+- broker(`switches_test.go`, `switches_rollback_test.go`): `TestRegistryV5MigratesToV6Atomically`, `TestOldBrokerRefusesV6`, `TestRegistryV6SwitchRules`, `TestSwitchOnReadsAbsentAsOn`, `TestSetFlagSwitchesNeedASignature`, `TestDisableFlagOnlyTurnsOff`, `TestDisableFlagRegistryBroken`, `TestSwitchedOffHasItsOwnFixedSentence`, `TestCreateMRSwitchedOffCallsNoProvider`, `TestReviewSwitchedOffCallsNoModelOrProvider`, `TestRunbookRollbackV6ToV5`. 갱신: 버전 상수·마이그레이션 기대값(v2~v5 시험, `curOf`/`curWant`), `TestOpAllowlist`·`TestOpAllowlistIncludesOnlyNewOps`(`disable_flag` 하나), `TestSetFlagAIContextOnlyAndSigned`(거부 이름은 서명을 바꿔 끼워 보냄), W3h 롤백 시험의 입력을 v5로.
+- orchd: `TestProjectsReadCarriesSwitches`, `TestDisableSwitchForwardsOneCallAndRecords`, `TestDisableSwitchRefusesBadBodiesBeforeTheBroker`, `TestDisableSwitchNeedsWriteTierAndCSRF`, `TestDisableSwitchSharesTheApplyLimit`, `TestDisableSwitchUnknownOutcomes`, `TestSwitchSetFlagProposeAndApply`, `TestPolicyViewCarriesReviewers`, `TestConstantsAgreeWithWeb/switches`, `TestMRSwitchedOffIsSkippedWithCodeSwitch`, `TestPolicyOffIgnoresTheSwitch`, `TestReviewSwitchedOffIsOneLedgerLine`, `TestCLIReviewSwitchedOffSkipsTheAgent`, `TestSkippedMRCarriesTheSwitchCode`. 새 픽스처 `policy-switches.json`, `projects-propose-switch.json`(Go가 만든 제안).
+- 웹(`switches.test.js`, `mr_link.test.js`): `TestSwitchesShownWithPolicyLimits`, `TestSwitchOffIsImmediateAfterOneLine`, `TestSwitchOffFailureIsAFixedLine`, `TestSwitchOnGoesThroughSignature`, `TestSwitchPreviewMustSayTheSwitch`, `TestCanonicalChangeKnowsOnlySetFlagNames`, `TestPolicyLimits`, `TestMRSkippedBySwitch`.
+- 변이 4개 모두 잡힘: `disable_flag`가 true를 씀, `create_mr` 집행 제거, 없는 필드를 꺼짐으로 읽음, `set_flag`가 아무 이름이나 통과.
+
+정한 것(계획과 코드가 어긋난 곳의 작은 선택)
+- 웹의 정책 한도 판정: `draft_pr`가 없으면 PR과 모든 리뷰가 불허(orchd가 PR 없이는 리뷰를 안 함), 리뷰어 목록이 없으면 기본 `openai`. 정책 파일이 없거나 읽기가 실패하면 "모름"으로 두고 아무것도 막지 않는다(효과는 어차피 정책 ∩ 스위치).
+- 정책이 허용하지 않은 항목은 끄기·켜기 둘 다 화면에서 비활성(계획의 "비활성 표시"). API로는 여전히 바꿀 수 있다.
+- `ProjectView.switches`는 orchd가 항상 채우지만 JSON에서는 `omitempty`(손으로 만든 픽스처가 그대로; 웹은 없으면 모두 켜짐으로 읽는다).
+
+확인하지 못한 것: 실제 패스키로 새 이름(`pr`, `review_*`)에 서명하는 것, 실제 GitHub/GitLab에서 꺼진 스위치가 PR·코멘트를 막는 것, 실서버 등록부의 v5 → v6 마이그레이션과 `registry.json.v5.bak`, 20장 롤백 스크립트를 실서버에서 돌리는 것.
