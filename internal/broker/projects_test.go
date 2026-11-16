@@ -814,9 +814,10 @@ func TestOpAllowlistIncludesOnlyNewOps(t *testing.T) {
 	// delete_remote_repo, remove_deploy_key, clear_orphan); docs/38 adds
 	// review_mr (the AI review comment); docs/39 adds post_review (a CLI
 	// reviewer's opinion); docs/43 adds diagnose_base; docs/42 adds disable_flag (a project
-	// switch off, unsigned) and nothing else.
+	// switch off, unsigned); docs/45 adds list_commands (PR comment commands,
+	// read only) and nothing else.
 	want := []string{"attach_remote", "clear_orphan", "create_group", "create_mr", "create_project", "delete_provider", "delete_remote_repo", "delete_token", "diagnose_base", "disable_flag", "link_project",
-		"list_groups", "post_review", "projects", "providers", "refine", "register_project", "remove_deploy_key", "remove_project", "review_mr", "set_flag", "set_provider", "set_token", "status", "tokens"}
+		"list_commands", "list_groups", "post_review", "projects", "providers", "refine", "register_project", "remove_deploy_key", "remove_project", "review_mr", "set_flag", "set_provider", "set_token", "status", "tokens"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("ops = %v, want %v", got, want)
 	}

@@ -31,6 +31,7 @@ type postReviewArgs struct {
 	OmittedFiles int64           `json:"omitted_files"`
 	Truncated    bool            `json:"truncated"`
 	Opinion      json.RawMessage `json:"opinion"`
+	Request      int64           `json:"request"` // docs/45 C-D3: optional, the command's comment id
 }
 
 var postReviewArgKeys = []string{"repo", "task", "iid", "head", "reviewer", "diff", "files", "omitted_files", "truncated", "opinion"}
@@ -41,7 +42,7 @@ var postReviewArgKeys = []string{"repo", "task", "iid", "head", "reviewer", "dif
 func decodePostReviewArgs(raw json.RawMessage) (postReviewArgs, bool) {
 	var a postReviewArgs
 	var top map[string]json.RawMessage
-	if json.Unmarshal(raw, &top) != nil || top == nil || !onlyKeys(top, postReviewArgKeys...) || len(top) != len(postReviewArgKeys) {
+	if json.Unmarshal(raw, &top) != nil || top == nil || !onlyKeys(top, append(postReviewArgKeys, "request")...) || len(top) != len(postReviewArgKeys)+requestKeyCount(top) {
 		return a, false
 	}
 	var files []map[string]json.RawMessage
@@ -59,7 +60,7 @@ func decodePostReviewArgs(raw json.RawMessage) (postReviewArgs, bool) {
 		return a, false
 	}
 	_, err := dec.Token()
-	return a, err == io.EOF
+	return a, err == io.EOF && requestOK(top, a.Request)
 }
 
 func (s *Server) postReviewHandler(ctx context.Context, raw json.RawMessage) (any, *OpError) {
@@ -118,7 +119,7 @@ func (s *Server) postReviewHandler(ctx context.Context, raw json.RawMessage) (an
 	case <-ctx.Done():
 		return fail("upstream_error")
 	}
-	ra := reviewArgs{Repo: a.Repo, Task: a.Task, IID: a.IID, Head: a.Head, Diff: a.Diff, Truncated: a.Truncated, OmittedFiles: a.OmittedFiles, Files: a.Files}
+	ra := reviewArgs{Repo: a.Repo, Task: a.Task, IID: a.IID, Head: a.Head, Diff: a.Diff, Truncated: a.Truncated, OmittedFiles: a.OmittedFiles, Files: a.Files, Request: a.Request}
 	tgt, oe := s.reviewTargetFor(ctx, row, ra, files)
 	if oe != nil {
 		return nil, oe
