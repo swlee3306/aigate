@@ -53,6 +53,7 @@ type Pricing struct {
 type LimitsConfig struct {
 	RefinePerHour   int     `json:"refine_per_hour"`
 	CreateMRPerHour int     `json:"create_mr_per_hour"`
+	ReviewMRPerHour int     `json:"review_mr_per_hour"` // docs/38
 	WeeklyBudgetUSD float64 `json:"weekly_budget_usd"`
 }
 
@@ -88,6 +89,7 @@ const (
 	defaultMaxInputBytes   = 262144
 	defaultRefinePerHour   = 20
 	defaultCreateMRPerHour = 30
+	defaultReviewMRPerHour = 20
 	defaultWeeklyBudgetUSD = 25
 )
 
@@ -109,7 +111,7 @@ func LoadConfigOpts(path string, o LoadOptions) (Config, error) {
 	dec.DisallowUnknownFields()
 	// Absent sections take their defaults (present ones go through the
 	// presence-aware UnmarshalJSON methods).
-	c := Config{Limits: LimitsConfig{RefinePerHour: defaultRefinePerHour, CreateMRPerHour: defaultCreateMRPerHour, WeeklyBudgetUSD: defaultWeeklyBudgetUSD}}
+	c := Config{Limits: LimitsConfig{RefinePerHour: defaultRefinePerHour, CreateMRPerHour: defaultCreateMRPerHour, ReviewMRPerHour: defaultReviewMRPerHour, WeeklyBudgetUSD: defaultWeeklyBudgetUSD}}
 	if err := dec.Decode(&c); err != nil {
 		if errors.Is(err, errBadLimit) {
 			return Config{}, errBadLimit
@@ -178,7 +180,7 @@ func (c *Config) validate(lookup func(string) (uint32, error)) error {
 		return errBadLimit
 	}
 	l := &c.Limits
-	if l.RefinePerHour <= 0 || l.CreateMRPerHour <= 0 || !goodPositive(l.WeeklyBudgetUSD) {
+	if l.RefinePerHour <= 0 || l.CreateMRPerHour <= 0 || l.ReviewMRPerHour <= 0 || !goodPositive(l.WeeklyBudgetUSD) {
 		return errBadLimit
 	}
 	for _, r := range c.ContextRepos {
@@ -288,12 +290,13 @@ func (l *LimitsConfig) UnmarshalJSON(b []byte) error {
 	var a struct {
 		Refine   *int     `json:"refine_per_hour"`
 		CreateMR *int     `json:"create_mr_per_hour"`
+		ReviewMR *int     `json:"review_mr_per_hour"`
 		Budget   *float64 `json:"weekly_budget_usd"`
 	}
 	if err := strictDecode(b, &a); err != nil {
 		return errConfigFormat
 	}
-	*l = LimitsConfig{RefinePerHour: defaultRefinePerHour, CreateMRPerHour: defaultCreateMRPerHour, WeeklyBudgetUSD: defaultWeeklyBudgetUSD}
+	*l = LimitsConfig{RefinePerHour: defaultRefinePerHour, CreateMRPerHour: defaultCreateMRPerHour, ReviewMRPerHour: defaultReviewMRPerHour, WeeklyBudgetUSD: defaultWeeklyBudgetUSD}
 	if a.Refine != nil {
 		if *a.Refine <= 0 {
 			return errBadLimit
@@ -305,6 +308,12 @@ func (l *LimitsConfig) UnmarshalJSON(b []byte) error {
 			return errBadLimit
 		}
 		l.CreateMRPerHour = *a.CreateMR
+	}
+	if a.ReviewMR != nil {
+		if *a.ReviewMR <= 0 {
+			return errBadLimit
+		}
+		l.ReviewMRPerHour = *a.ReviewMR
 	}
 	if a.Budget != nil {
 		if !goodPositive(*a.Budget) {

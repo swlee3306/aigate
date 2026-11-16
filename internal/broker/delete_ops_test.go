@@ -392,8 +392,9 @@ func TestOnlyDeleteRowsAddedToAllowlist(t *testing.T) {
 	if got := rowStrings(gitlabDeleteRows); !reflect.DeepEqual(got, wantGL) {
 		t.Fatalf("GitLab delete rows:\n%v\nwant\n%v", got, wantGL)
 	}
-	// the DELETE rows are the only DELETE anywhere
-	for _, rows := range [][]allowEntry{githubAllowlist, allowlist} {
+	// the DELETE rows are the only DELETE anywhere (docs/38: the review comment
+	// rows, the newest table, carry none either)
+	for _, rows := range [][]allowEntry{githubAllowlist, allowlist, githubMRRows, gitlabMRRows, githubReviewRows, gitlabReviewRows} {
 		for _, r := range rows {
 			if r.method == "DELETE" {
 				t.Fatalf("DELETE in a pre-F2 table: %v", r)
@@ -408,6 +409,7 @@ func TestOnlyDeleteRowsAddedToAllowlist(t *testing.T) {
 		{"DELETE", "/repos/alice/demo", true}, {"DELETE", "/repos/alice/demo/keys/5", true}, {"GET", "/repos/alice/demo/keys", true},
 		{"DELETE", "/repos/alice/demo/keys", false}, {"DELETE", "/repos/alice/demo/branches/main/protection", false},
 		{"DELETE", "/repos/alice/demo/contents/a.md", false},
+		{"DELETE", "/repos/alice/demo/issues/comments/5", false}, {"DELETE", "/repos/alice/demo/issues/4/comments", false},
 	} {
 		if githubAllowed(tc.m, tc.p, nil) != tc.want {
 			t.Errorf("githubAllowed(%s %s) != %v", tc.m, tc.p, tc.want)
@@ -420,6 +422,7 @@ func TestOnlyDeleteRowsAddedToAllowlist(t *testing.T) {
 		{"DELETE", "/api/v4/projects/21", true}, {"DELETE", "/api/v4/projects/21/deploy_keys/9", true}, {"GET", "/api/v4/projects/21/deploy_keys", true},
 		{"DELETE", "/api/v4/deploy_keys/9", false}, {"DELETE", "/api/v4/projects/21/deploy_keys", false},
 		{"DELETE", "/api/v4/projects/team%2Fdemo", false}, {"DELETE", "/api/v4/groups/team", false},
+		{"DELETE", "/api/v4/projects/21/merge_requests/4/notes/5", false}, {"DELETE", "/api/v4/projects/21/merge_requests/4/notes", false},
 	} {
 		if allowed(tc.m, tc.p, nil) != tc.want {
 			t.Errorf("allowed(%s %s) != %v", tc.m, tc.p, tc.want)

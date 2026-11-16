@@ -63,6 +63,11 @@ var fixedMessages = map[string]string{
 	"upstream_error":    "외부 서비스 호출에 실패했습니다.",
 	"bad_plan":          "AI 응답이 계획서 형식을 지키지 않았습니다.",
 
+	// docs/38: review_mr (the AI review comment).
+	"pr_mismatch":    "열린 Draft PR이 요청과 다릅니다(번호, 커밋, 브랜치 또는 Draft 상태). 의견을 올리지 않았습니다.",
+	"already_posted": "이 작업과 커밋의 AI 리뷰 의견이 이미 PR에 있습니다.",
+	"bad_review":     "AI 응답이 리뷰 의견 형식을 지키지 않았습니다.",
+
 	"repo_not_mapped": "이 저장소는 GitLab 프로젝트에 연결되어 있지 않습니다.",
 	"bad_branch":      "브랜치 이름이 올바르지 않습니다.",
 	"bad_url":         "제공자 주소가 허용되지 않습니다. 설정한 제공자 주소나 제공자가 돌려준 주소가 허용 범위 밖입니다.",
@@ -137,6 +142,8 @@ var fixedMessages = map[string]string{
 var defaultOpTimeouts = map[string]time.Duration{
 	"refine":    60 * time.Second,
 	"create_mr": 20 * time.Second,
+	// docs/38: live PR read, comment list, the model (60 s) and one POST.
+	"review_mr": 85 * time.Second,
 	"status":    5 * time.Second,
 	"tokens":    5 * time.Second,
 
@@ -182,6 +189,8 @@ type State struct {
 	Refine   *HourlyLimiter
 	CreateMR *HourlyLimiter
 	Budget   *Budget
+	// ReviewMR caps review_mr's model calls (docs/38, default 20 per hour).
+	ReviewMR *HourlyLimiter
 
 	// Broker-wide caps of the W3c writes (D9; per-actor limits live in orchd).
 	CreateProject *HourlyLimiter
@@ -236,6 +245,7 @@ type Server struct {
 	logger      *log.Logger
 	sem         chan struct{}
 	mrLock      chan struct{} // serialises create_mr find+create
+	reviewLock  chan struct{} // serialises review_mr check+post (docs/38)
 
 	delLimitMu sync.Mutex // check-then-consume of the two remote-delete caps
 
@@ -293,6 +303,7 @@ func New(cfg Config, o Options) (*Server, error) {
 		Config:     cfg,
 		Secrets:    sec,
 		mrLock:     make(chan struct{}, 1),
+		reviewLock: make(chan struct{}, 1),
 		Tokens:     toks,
 		keyOwnerOK: o.KeyOwnerOK,
 		Registry:   reg,
@@ -303,6 +314,7 @@ func New(cfg Config, o Options) (*Server, error) {
 			Refine:   NewHourlyLimiter(cfg.Limits.RefinePerHour, o.Clock),
 			CreateMR: NewHourlyLimiter(cfg.Limits.CreateMRPerHour, o.Clock),
 			Budget:   bud,
+			ReviewMR: NewHourlyLimiter(cfg.Limits.ReviewMRPerHour, o.Clock),
 
 			CreateProject: NewHourlyLimiter(maxCreateProjectPerHour, o.Clock),
 			CreateGroup:   NewHourlyLimiter(maxCreateGroupPerHour, o.Clock),
@@ -329,6 +341,7 @@ func New(cfg Config, o Options) (*Server, error) {
 		"tokens":    s.tokensHandler,
 		"refine":    s.refineHandler,
 		"create_mr": s.createMRHandler,
+		"review_mr": s.reviewMRHandler,
 
 		"projects":         s.projectsHandler,
 		"register_project": s.registerProjectHandler,

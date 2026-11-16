@@ -450,7 +450,8 @@ func TestOpAllowlist(t *testing.T) {
 	want := map[string]bool{"status": true, "tokens": true, "refine": true, "create_mr": true, "projects": true, "register_project": true,
 		"set_flag": true, "set_token": true, "delete_token": true, "providers": true, "list_groups": true, "set_provider": true,
 		"delete_provider": true, "create_group": true, "create_project": true, "link_project": true, "attach_remote": true,
-		"remove_project": true, "delete_remote_repo": true, "remove_deploy_key": true, "clear_orphan": true}
+		"remove_project": true, "delete_remote_repo": true, "remove_deploy_key": true, "clear_orphan": true,
+		"review_mr": true} // docs/38
 	for op := range c.s.Handlers {
 		if !want[op] {
 			t.Fatalf("unexpected op registered: %s", op)

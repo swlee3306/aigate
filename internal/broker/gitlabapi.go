@@ -401,7 +401,31 @@ func glMRQueryOK(q url.Values) bool {
 	return q.Get("state") == "opened" && mrBranchRE.MatchString(q.Get("source_branch")) && validBaseBranch(q.Get("target_branch"))
 }
 
+// gitlabReviewRows are the docs/38 rows (review_mr: the AI review note), kept
+// apart like gitlabMRRows; allowed consults them too. TestGitLabReviewRowsExact
+// pins the exact set.
+//
+//	GET  /projects/{id|path}/merge_requests/{iid}/notes  ?per_page&page (both, numbers)
+//	POST /projects/{id|path}/merge_requests/{iid}/notes  body {"body": the fixed-format comment}
+//
+// The path ends at /notes: no /notes/{id} (edit, delete) and no other sub path
+// of a merge request can pass.
+var gitlabReviewRows = []allowEntry{
+	al("GET", `projects/`+reProjRef+`/merge_requests/`+rePRNum+`/notes`, "per_page", "page"),
+	al("POST", `projects/`+reProjRef+`/merge_requests/`+rePRNum+`/notes`),
+}
+
 func allowed(method, path string, q url.Values) bool {
+	for _, e := range gitlabReviewRows {
+		if e.method == method && e.path.MatchString(path) {
+			for _, seg := range strings.Split(strings.ReplaceAll(path, "%2F", "/"), "/") {
+				if seg == "." || seg == ".." {
+					return false
+				}
+			}
+			return (method == http.MethodGet && pageQueryOK(q)) || (method == http.MethodPost && len(q) == 0)
+		}
+	}
 	rows := append(append([]allowEntry(nil), allowlist...), gitlabDeleteRows...)
 	for _, e := range append(rows, gitlabMRRows...) {
 		if e.method != method || !e.path.MatchString(path) {
@@ -1071,6 +1095,7 @@ type glMRJSON struct {
 	SourceBranch *string `json:"source_branch"`
 	TargetBranch *string `json:"target_branch"`
 	Draft        *bool   `json:"draft"`
+	SHA          *string `json:"sha"` // docs/38: the head commit (review_mr compares it)
 	// A project's MR list also holds MRs FROM A FORK into it (same branch name
 	// possible, web_url under this project): only source == target == this
 	// project is ours. Both ids are required.

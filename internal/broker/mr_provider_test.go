@@ -568,6 +568,12 @@ func TestGitHubPRAllowlistExactAndNoMerge(t *testing.T) {
 		{"GET", "/repos/alice/webapp/pulls", "head=alice:orch/12&base=a..b&state=open"},
 		{"GET", "/repos/alice/webapp/pulls", "head=alice:orch/12&head=alice:orch/13&base=main&state=open"},
 		{"GET", "/repos/alice/../pulls", ""}, {"GET", "/repos/alice/webapp/pulls/", ""},
+		// docs/38 widened the effective GitHub set by exactly the two comment rows
+		// (githubReviewRows, pinned by TestGitHubReviewRowsExact): editing,
+		// deleting or reading a single comment, and any pull request comment or
+		// review shape, stay refused.
+		{"PATCH", "/repos/alice/webapp/issues/comments/1", ""}, {"DELETE", "/repos/alice/webapp/issues/comments/1", ""},
+		{"POST", "/repos/alice/webapp/pulls/1/comments", ""}, {"PATCH", "/repos/alice/webapp/issues/1", ""},
 	} {
 		q, _ := url.ParseQuery(c.q)
 		if _, err := a.do(context.Background(), c.m, c.p, q, nil, 200); ErrCode(err) != CodeNotAllowlisted {
@@ -632,6 +638,11 @@ func TestGitLabMRAllowlistExactAndNoMerge(t *testing.T) {
 		{"GET", "/api/v4/projects/21/merge_requests", "state=opened&source_branch=orch/12&target_branch=main&author_id=1"},
 		{"GET", "/api/v4/projects/team/merge_requests", ""}, {"GET", "/api/v4/merge_requests", ""},
 		{"GET", "/api/v4/projects/21/merge_requests/", ""},
+		// docs/38 widened the effective GitLab set by exactly the two note rows
+		// (gitlabReviewRows, pinned by TestGitLabReviewRowsExact): editing or
+		// deleting a note and every other merge request sub path stay refused.
+		{"PUT", "/api/v4/projects/21/merge_requests/1/notes/2", ""}, {"DELETE", "/api/v4/projects/21/merge_requests/1/notes/2", ""},
+		{"POST", "/api/v4/projects/21/merge_requests/1/discussions", ""},
 	} {
 		q, _ := url.ParseQuery(x.q)
 		if _, err := a.do(context.Background(), x.m, x.p, q, nil, 200); ErrCode(err) != CodeNotAllowlisted {

@@ -150,7 +150,43 @@ func ghPullsQueryOK(owner string, q url.Values) bool {
 	return ok && o == owner && mrBranchRE.MatchString(br) && validBaseBranch(q.Get("base")) && q.Get("state") == "open"
 }
 
+// githubReviewRows are the docs/38 rows (review_mr: the AI review comment),
+// kept apart like githubMRRows; githubAllowed consults them too.
+// TestGitHubReviewRowsExact pins the exact set.
+//
+//	GET  /repos/{owner}/{repo}/issues/{n}/comments  ?per_page&page (both, numbers)
+//	POST /repos/{owner}/{repo}/issues/{n}/comments  body {"body": the fixed-format comment}
+//
+// The path ends at /comments: no /issues/comments/{id} (edit, delete), no
+// /issues/{n} (edit, close, lock) and no other sub path can pass.
+var githubReviewRows = []allowEntry{
+	gal("GET", `repos/`+ghOwner+`/`+ghRepo+`/issues/`+rePRNum+`/comments`, "per_page", "page"),
+	gal("POST", `repos/`+ghOwner+`/`+ghRepo+`/issues/`+rePRNum+`/comments`),
+}
+
+// rePRNum is a pull request / merge request number (1 to 999999999).
+const rePRNum = `[1-9][0-9]{0,8}`
+
+var pageNumRE = regexp.MustCompile(`^[1-9][0-9]{0,2}$`)
+
+// pageQueryOK: a comment list query is exactly per_page and page, one small
+// number each.
+func pageQueryOK(q url.Values) bool {
+	return len(q) == 2 && len(q["per_page"]) == 1 && len(q["page"]) == 1 &&
+		pageNumRE.MatchString(q.Get("per_page")) && pageNumRE.MatchString(q.Get("page"))
+}
+
 func githubAllowed(method, path string, q url.Values) bool {
+	for _, e := range githubReviewRows {
+		if e.method == method && e.path.MatchString(path) {
+			for _, seg := range strings.Split(path, "/") {
+				if seg == "." || seg == ".." {
+					return false
+				}
+			}
+			return (method == http.MethodGet && pageQueryOK(q)) || (method == http.MethodPost && len(q) == 0)
+		}
+	}
 	rows := append(append([]allowEntry(nil), githubAllowlist...), githubDeleteRows...)
 	for _, e := range append(rows, githubMRRows...) {
 		if e.method != method || !e.path.MatchString(path) {
@@ -759,6 +795,7 @@ func (a *GitHubAPI) AddDeployKey(ctx context.Context, repo RepoInfo, title, key 
 
 type ghRefJSON struct {
 	Ref  *string `json:"ref"`
+	SHA  *string `json:"sha"` // docs/38: the head commit (review_mr compares it)
 	Repo *struct {
 		FullName *string `json:"full_name"`
 	} `json:"repo"`
