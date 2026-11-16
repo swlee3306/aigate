@@ -65,7 +65,8 @@ const cliReviewInstructions = `당신은 코드 변경(unified diff)을 검토�
 ` + reviewprompt.Critique + `
 
 답은 아래 모양의 JSON 객체 하나만 출력하고 그 밖의 말은 하지 마세요:
-{"summary": "...", "findings": [{"severity": "warn", "path": "...", "note": "...", "evidence": "..."}]}
+{"analysis": "...", "summary": "...", "findings": [{"severity": "warn", "path": "...", "note": "...", "evidence": "..."}]}
+- analysis: 위 지시의 분석(입력 종류와 경계, diff의 시험이 실제로 단언하는 경우와 그 줄, 단언하지 않는 경계)을 먼저 씁니다. 비어 있으면 안 됨. 게시되지 않습니다
 - summary: 판단(문제 유무와 가장 중요한 점), 한국어, 300자 이하, 비어 있으면 안 됨
 - findings: 지적 0~5개. 지적할 것이 없으면 빈 목록 []
 - severity: "warn"(실제 버그나 위험) 또는 "info"(하지 않아도 되는 개선)
@@ -147,7 +148,9 @@ func (b *BrokerMR) cliReview(ctx context.Context, t store.Task, iid int64, revie
 }
 
 // cliOpinion is the only shape that leaves orchd (re-marshaled: nothing but
-// these keys travels).
+// these keys travels). docs/41 A-D1: the reviewer's "analysis" is checked
+// while parsing and dropped; it has no field here, so it never reaches
+// post_review, a log line or the ledger.
 type cliOpinion struct {
 	Summary  string       `json:"summary"`
 	Findings []cliFinding `json:"findings"`
@@ -164,7 +167,9 @@ type cliFinding struct {
 // code fences around it are allowed) and checks its shape strictly: keys
 // summary and findings only, each finding severity|path|note|evidence only,
 // the limits of docs/38 R-D6 and docs/40 (evidence not blank, at most 120
-// characters trimmed; the broker checks it is in the diff). Zero or two or more objects, or a wrong shape, fail.
+// characters trimmed; the broker checks it is in the diff) and (docs/41) a
+// non-empty string "analysis", which is dropped. Zero or two or more objects,
+// or a wrong shape, fail.
 func extractOpinion(text string) (cliOpinion, bool) {
 	if !utf8.ValidString(text) {
 		return cliOpinion{}, false
@@ -190,7 +195,12 @@ func extractOpinion(text string) (cliOpinion, bool) {
 
 func parseCLIOpinion(raw json.RawMessage) (cliOpinion, bool) {
 	var top map[string]json.RawMessage
-	if json.Unmarshal(raw, &top) != nil || len(top) != 2 || top["summary"] == nil || top["findings"] == nil {
+	if json.Unmarshal(raw, &top) != nil || len(top) != 3 || top["summary"] == nil || top["findings"] == nil || !cliAnalysisOK(top["analysis"]) {
+		return cliOpinion{}, false
+	}
+	delete(top, "analysis")
+	raw, err := json.Marshal(top) // the rest is decoded strictly below; the analysis goes no further
+	if err != nil {
 		return cliOpinion{}, false
 	}
 	var fs []map[string]json.RawMessage
@@ -225,4 +235,13 @@ func parseCLIOpinion(raw json.RawMessage) (cliOpinion, bool) {
 		}
 	}
 	return op, true
+}
+
+// cliAnalysisOK: present, a JSON string and not blank (docs/41 A-D1).
+func cliAnalysisOK(raw json.RawMessage) bool {
+	var a *string
+	if raw == nil || json.Unmarshal(raw, &a) != nil || a == nil {
+		return false
+	}
+	return strings.TrimSpace(*a) != ""
 }
