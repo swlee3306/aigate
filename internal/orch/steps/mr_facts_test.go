@@ -326,3 +326,39 @@ func TestBrokerMRFactsFileCap(t *testing.T) {
 		t.Fatal("total over cap accepted")
 	}
 }
+
+// Only a valid approval (a human approved this diff) sets approved; the gate
+// records an invalid one for a protected-file change nobody approved.
+func TestBrokerMRFactsInvalidApprovalIsNotApproved(t *testing.T) {
+	sock, got := brokerFake(t, okReply)
+	dir := t.TempDir()
+	r := sampleReport(strings.Repeat("b", 40), fakeHead, false)
+	r.Category = rules.CategoryWeakened
+	r.Approvals = []report.ApprovalState{{Hash: strings.Repeat("c", 64), Valid: false}}
+	writeTaskReport(t, dir, 9, r)
+	c := &BrokerMR{Client: &broker.Client{Socket: sock}, ReportDir: dir}
+	if _, err := c.CreateMR(context.Background(), store.Task{ID: 9, Repo: t.TempDir(), Base: "main", Prompt: "p", HeadSHA: fakeHead, Verdict: "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	if f := got()[0]["facts"].(map[string]any); f["approved"] != false {
+		t.Fatalf("facts %v", f)
+	}
+}
+
+// numstat runs git only with two 40-hex commits and an absolute repo.
+func TestNumstatRefusesNonSHAArguments(t *testing.T) {
+	g, argsFile, _ := fakeGit(t, `printf '1\t1\ta.go\000'`)
+	b := &BrokerMR{Git: g}
+	sha := strings.Repeat("b", 40)
+	for _, c := range [][3]string{{t.TempDir(), "main", fakeHead}, {t.TempDir(), "--output=/tmp/x", fakeHead}, {t.TempDir(), sha, "HEAD"}, {"relative", sha, fakeHead}} {
+		if _, ok := b.numstat(context.Background(), c[0], c[1], c[2]); ok {
+			t.Fatalf("%v accepted", c)
+		}
+	}
+	if _, err := os.Stat(argsFile); !os.IsNotExist(err) {
+		t.Fatal("git ran")
+	}
+	if l, ok := b.numstat(context.Background(), t.TempDir(), sha, fakeHead); !ok || len(l) != 1 {
+		t.Fatalf("control: %v %v", l, ok)
+	}
+}
