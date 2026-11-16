@@ -276,7 +276,9 @@ func TestResolverNotWiredFromRequestData(t *testing.T) {
 					}
 				}
 			case *ast.CallExpr:
-				if se, ok := x.Fun.(*ast.SelectorExpr); ok && se.Sel.Name == "RemoteResolver" {
+				// remoteResolver in the api package is the handler's copy (POST /repos/sync):
+				// same rule (cmd/orchd's vmFlags.remoteResolver() is the builder, not a call).
+				if se, ok := x.Fun.(*ast.SelectorExpr); ok && (se.Sel.Name == "RemoteResolver" || (se.Sel.Name == "remoteResolver" && strings.HasPrefix(rel, "internal/orch/api/"))) {
 					if len(x.Args) != 1 {
 						t.Errorf("%s: resolver called with %d args", rel, len(x.Args))
 					} else if id, ok := x.Args[0].(*ast.Ident); !ok || id.Name != "repo" {
@@ -292,7 +294,10 @@ func TestResolverNotWiredFromRequestData(t *testing.T) {
 		t.Fatal(err)
 	}
 	for file, n := range found {
-		if file != "internal/orch/publish/publish.go" && file != "cmd/orchd/vm.go" {
+		// api/daemon.go carries the resolver to POST /repos/sync (Config field and
+		// one copy into the handler); main.go sets it from res.Resolve (checked above).
+		if file != "internal/orch/publish/publish.go" && file != "cmd/orchd/vm.go" &&
+			file != "internal/orch/api/daemon.go" && file != "cmd/orchd/main.go" {
 			t.Errorf("RemoteResolver referenced in %s (%d times)", file, n)
 		}
 	}
