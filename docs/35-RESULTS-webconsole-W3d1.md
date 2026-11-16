@@ -236,3 +236,6 @@
 
 ### 삭제 미리보기·문구 정리 반영 (2026-11-16)
 사용자 요청("반영해줘")으로 orchd 바이너리만 교체(`7d8bb0d`, 웹 자산만 변경). 백업 `/root/backup-ui7/orchd.before`(sha `dc71e5d5…`), 새 sha `0c5a683a…`. 진행 중 작업 없음에서 재시작, 두 서비스 `active`, `allowlist: push_branch`·정책 해시 `d4adff7b…`·등록부 sha `739ea946…` 그대로, 로그 오류 0, 콘솔이 새 문구를 서비스함. 공개 저장소(`swlee3306/aigate`)에는 이 변경이 아직 없다(게시는 `616acd1`까지). 롤백: 백업 파일을 되돌리고 재시작.
+
+### 기본 템플릿 검사 추가 반영 (2026-11-16)
+사용자 요청("반영해줘")으로 orch-broker 바이너리를 교체(`7a7d4db`, 템플릿 상수만 변경). 백업 `/root/backup-tpl8/`(`orch-broker.before` sha `049281fa…`, `registry.json.before`). 진행 중 작업 없음에서 orchd 정지 → broker 교체·재시작 → orchd 시작. 새 broker sha `2f955846…`, 두 서비스 `active`, 등록부 sha `739ea946…`·`"version":5` 그대로(마이그레이션 없음), `allowlist: push_branch`·정책 해시 `d4adff7b…` 그대로, 로그 오류 0. 새 템플릿으로 실제 프로젝트를 만들어 보는 것은 사용자 몫(아직 못 봄). 롤백: 백업 broker를 되돌리고 같은 순서로 재시작(등록부는 바뀌지 않았으므로 복원 불필요).
