@@ -103,8 +103,8 @@ func (s *Server) postReviewHandler(ctx context.Context, raw json.RawMessage) (an
 		}
 	}
 	// The opinion: the same strict parse as a model answer (exact keys, no
-	// trailing data, limits).
-	op, ok := parseReviewOpinion(string(a.Opinion))
+	// trailing data, limits), without "analysis" (docs/41: orchd drops it).
+	op, ok := parsePostedOpinion(string(a.Opinion))
 	if !ok {
 		return fail("bad_review")
 	}

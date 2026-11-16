@@ -62,7 +62,7 @@ func newRev(t *testing.T, cfg func(*testEnv, *testing.T)) *revEnv {
 	e := &revEnv{mrpEnv: m, aiStatus: 200,
 		sGH: &revSide{num: 41, sha: revHead, draft: true},
 		sGL: &revSide{num: 7, sha: revHead, draft: true}}
-	e.aiText = `{"summary":"작은 변경입니다.","findings":[]}`
+	e.aiText = modelAnswer(`{"summary":"작은 변경입니다.","findings":[]}`)
 	e.ai = newFakeHTTP(t, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		var req map[string]any
@@ -217,6 +217,19 @@ func (e *revEnv) posts() int {
 	return len(e.sGH.posted) + len(e.sGL.posted)
 }
 
+// testAnalysis is the analysis the model-path fixtures carry (docs/41 A-D1:
+// review_mr's answer must have one; post_review's opinion must not).
+const testAnalysis = "healthz: 입력 없음. 시험 없음."
+
+// modelAnswer is op (a {summary, findings} object) as the model answers it:
+// with "analysis" as the first key. Anything else is returned unchanged.
+func modelAnswer(op string) string {
+	if !strings.HasPrefix(op, "{") {
+		return op
+	}
+	return `{"analysis":"` + testAnalysis + `",` + op[1:]
+}
+
 func (e *revEnv) setAI(text string) {
 	e.mu.Lock()
 	e.aiText = text
@@ -243,7 +256,7 @@ func revWantBody(sent int, truncated string) string {
 
 func TestReviewMRPostsExactCommentGitHub(t *testing.T) {
 	e := newRev(t, nil)
-	e.setAI(revOpinion)
+	e.setAI(modelAnswer(revOpinion))
 	out, oe := e.review(e.args("webapp-local", 41))
 	if oe != nil {
 		t.Fatalf("review_mr: %s", oe.Code)
@@ -274,7 +287,7 @@ func TestReviewMRPostsExactCommentGitHub(t *testing.T) {
 
 func TestReviewMRPostsExactCommentGitLab(t *testing.T) {
 	e := newRev(t, nil)
-	e.setAI(revOpinion)
+	e.setAI(modelAnswer(revOpinion))
 	a := e.args("glproj", 7)
 	a["truncated"], a["omitted_files"] = true, 3
 	if out, oe := e.review(a); oe != nil || out["posted"] != true {
@@ -393,16 +406,16 @@ func TestReviewMRFailuresPostNothing(t *testing.T) {
 	e.mu.Lock()
 	e.aiStatus = 200
 	e.mu.Unlock()
-	e.setAI(`{"summary":"x","findings":[],"extra":1}`)
+	e.setAI(modelAnswer(`{"summary":"x","findings":[],"extra":1}`))
 	e.wantReview(e.args("webapp-local", 41), "bad_review")
 	// a secret-looking opinion is never posted
-	e.setAI(`{"summary":"키는 AKIAABCDEFGHIJKLMNOP 입니다.","findings":[]}`)
+	e.setAI(modelAnswer(`{"summary":"키는 AKIAABCDEFGHIJKLMNOP 입니다.","findings":[]}`))
 	e.wantReview(e.args("webapp-local", 41), "looks_like_secret")
 	if e.aiHits() != 3 || e.posts() != 0 {
 		t.Fatalf("ai %d posts %d", e.aiHits(), e.posts())
 	}
 	// a failed POST is upstream_error
-	e.setAI(revOpinion)
+	e.setAI(modelAnswer(revOpinion))
 	e.sGH.postFail = 403
 	e.wantReview(e.args("webapp-local", 41), "upstream_error")
 }
@@ -585,12 +598,20 @@ func TestReviewSchemaStrict(t *testing.T) {
 		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"n","evidence":"` + strings.Repeat("e", 121) + `"}]}`,
 		`{"summary":"s","findings":[{"severity":"info","path":"main.go","note":"n","Evidence":"e"}]}`,
 	} {
-		if _, ok := parseReviewOpinion(bad); ok {
-			t.Errorf("accepted %q", bad)
+		// the same defect is refused on both paths: the model's answer (with
+		// an analysis) and post_review's opinion (without one)
+		if _, ok := parseReviewOpinion(modelAnswer(bad)); ok {
+			t.Errorf("accepted %q", modelAnswer(bad))
+		}
+		if _, ok := parsePostedOpinion(bad); ok {
+			t.Errorf("post_review accepted %q", bad)
 		}
 	}
-	if op, ok := parseReviewOpinion(f(maxReviewFindings)); !ok || len(op.Findings) != 5 {
+	if op, ok := parseReviewOpinion(modelAnswer(f(maxReviewFindings))); !ok || len(op.Findings) != 5 {
 		t.Fatal("five findings refused")
+	}
+	if op, ok := parsePostedOpinion(f(maxReviewFindings)); !ok || len(op.Findings) != 5 {
+		t.Fatal("post_review: five findings refused")
 	}
 	// postReview re-checks the shape whatever the producer
 	e := newRev(t, nil)
@@ -691,7 +712,7 @@ func TestReviewMRRechecksAfterTheModel(t *testing.T) {
 		},
 	} {
 		e := newRev(t, nil)
-		e.setAI(revOpinion)
+		e.setAI(modelAnswer(revOpinion))
 		e.mu.Lock()
 		e.onAI = change
 		e.mu.Unlock()

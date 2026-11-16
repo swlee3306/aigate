@@ -113,7 +113,7 @@ func TestReviewEvidenceDropsInventedFindings(t *testing.T) {
 	wantSummary := "치명적 버그 2건: https evil.example alice 참고" // the model's summary, sanitized
 	// review_mr (OpenAI): every finding invented -> the "nothing found" form
 	e := newRev(t, nil)
-	e.setAI(inventedOpinion)
+	e.setAI(modelAnswer(inventedOpinion))
 	e.wantReview(e.args("webapp-local", 41), "")
 	if want := noFindingsBody("openai", "OpenAI", "OpenAI 모델이", wantSummary); len(e.sGH.posted) != 1 || e.sGH.posted[0] != want {
 		t.Fatalf("comment\n%q\nwant\n%q", e.sGH.posted, want)
@@ -134,9 +134,9 @@ func TestReviewEvidenceDropsInventedFindings(t *testing.T) {
 	}
 	// one real, one invented: only the real one is posted
 	m := newRev(t, nil)
-	m.setAI(`{"summary":"버그 1건","findings":[` +
+	m.setAI(modelAnswer(`{"summary":"버그 1건","findings":[` +
 		`{"severity":"warn","path":"main.go","note":"가짜","evidence":"func healthz() error"},` +
-		`{"severity":"warn","path":"main.go","note":"진짜","evidence":"func healthz() {}"}]}`)
+		`{"severity":"warn","path":"main.go","note":"진짜","evidence":"func healthz() {}"}]}`))
 	m.wantReview(m.args("webapp-local", 41), "")
 	body := m.sGH.posted[0]
 	if strings.Contains(body, "가짜") || !strings.HasSuffix(body, "\n\n버그 1건\n\n- 주의 `main.go`: 진짜\n  - 근거: func healthz\n") {
@@ -168,7 +168,7 @@ func TestReviewEvidenceSanitizedAndFormatted(t *testing.T) {
 	e := newRev(t, nil)
 	a := e.args("webapp-local", 41)
 	a["diff"] = revDiff
-	e.setAI(`{"summary":"s","findings":[{"severity":"warn","path":"main.go","note":"n","evidence":"package main AKIAABCDEFGHIJKLMNOP"}]}`)
+	e.setAI(modelAnswer(`{"summary":"s","findings":[{"severity":"warn","path":"main.go","note":"n","evidence":"package main AKIAABCDEFGHIJKLMNOP"}]}`))
 	e.wantReview(a, "") // not in the diff: dropped before the scan, nothing secret posted
 	if strings.Contains(e.sGH.posted[0], "AKIA") {
 		t.Fatalf("posted %q", e.sGH.posted[0])
