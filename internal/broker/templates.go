@@ -23,9 +23,9 @@ type tmplFile struct{ path, content string }
 // project (see GitLab.CommitFiles).
 var templateSets = map[string][]tmplFile{
 	"basic": {
-		{"README.md", "# " + nameMarker + "\n\nA project created by aigate.\n\nThis template has no checks: it is not a target for automatic merging.\nAdd checks to `.aigate.yml` before relying on the gate.\n"},
+		{"README.md", "# " + nameMarker + "\n\nA project created by aigate.\n\nThis template has one smoke check only (README.md is not empty), so the gate can run.\nIt proves nothing about your code: add real checks to `.aigate.yml` (or use the go template)\nbefore relying on the gate or on automatic merging.\n"},
 		{".gitignore", ".DS_Store\n*.log\n*.tmp\n"},
-		{".aigate.yml", "version: 1\nprotected:\n  - \".aigate.yml\"\nchecks: []\n"},
+		{".aigate.yml", "version: 1\nprotected:\n  - \".aigate.yml\"\nchecks:\n  - id: readme\n    adapter: exit-code\n    command: \"test -s README.md\"\n    required: true\n    timeout: 30s\n"},
 	},
 	"go": {
 		{"README.md", "# " + nameMarker + "\n\nA Go project created by aigate.\n\n    go vet ./...\n    go test ./...\n    go build ./...\n"},

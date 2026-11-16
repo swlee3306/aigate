@@ -128,3 +128,20 @@ func TestTemplateContentFixed(t *testing.T) {
 		}
 	}
 }
+
+// A project made from any template must give the gate at least one required
+// check, or its first task ends in verification_incomplete (seen on the real
+// server with W3d-1 task 49).
+func TestEveryTemplateHasARequiredCheck(t *testing.T) {
+	for _, tpl := range []string{"basic", "go"} {
+		var yml string
+		for _, f := range TemplateFiles(tpl, "demo-app") {
+			if f.Path == ".aigate.yml" {
+				yml = f.Content
+			}
+		}
+		if strings.Contains(yml, "checks: []") || !strings.Contains(yml, "required: true") {
+			t.Errorf("%s: .aigate.yml has no required check:\n%s", tpl, yml)
+		}
+	}
+}
