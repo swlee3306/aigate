@@ -120,7 +120,11 @@ func TestCommandGrammar(t *testing.T) {
 		{"/orch review claude", "claude", true},
 		{"/orch review codex", "codex", true},
 		{"  /orch review  ", "", true},
-		{"\t/orch review codex\t", "codex", true},
+		{"/orch review codex\t", "codex", true},
+		{"   /orch review", "", true},       // up to three spaces is still a paragraph line
+		{"    /orch review", "", false},     // four spaces: an indented code block
+		{"\t/orch review codex", "", false}, // a tab: an indented code block
+		{"text\n\n    /orch review\n\n/orch review claude", "claude", true},
 		{"/orch review\r\n", "", true},
 		{"고쳐 주세요\n/orch review\n감사합니다", "", true},
 		{"/orch review claude\n/orch review codex", "claude", true}, // first line only

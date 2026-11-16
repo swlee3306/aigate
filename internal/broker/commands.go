@@ -131,6 +131,13 @@ func parseCommandLine(line string) (string, bool) {
 	return r, true
 }
 
+// indentedCode: the line starts with a tab or four or more spaces, which markdown
+// renders as an indented code block (docs/45: code blocks are not commands). Up to
+// three leading spaces are an ordinary paragraph line and stay allowed.
+func indentedCode(line string) bool {
+	return strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "    ")
+}
+
 // fenceOf reports the fence a line opens or closes (``` or ~~~, three or
 // more, after at most three spaces).
 func fenceOf(line string) (byte, int) {
@@ -167,6 +174,9 @@ func findCommand(body string) (reviewer string, found bool) {
 		}
 		if fence != 0 {
 			continue // inside a code block (an unclosed fence runs to the end)
+		}
+		if indentedCode(line) {
+			continue // four spaces or a tab: an indented code block in markdown
 		}
 		if r, ok := parseCommandLine(line); ok {
 			return r, true
