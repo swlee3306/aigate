@@ -319,6 +319,9 @@ orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-br
 - PR 확인·마커 확인을 POST 직전에 한 번 더 한다(모델이 답하는 60초 사이 PR이 바뀌거나 코멘트가 생긴 경우).
 - 이상한 이름(공백, git이 따옴표로 감싸는 탭·개행·한글, 규칙 밖 경로)의 파일은 보내지 않고 `omitted_files`에 센다(그래서 `truncated=true`가 된다). 비밀 모양 경로는 그 파일만 빼지 않고 전체를 보내지 않는다.
 - git 출력이 1 MiB를 넘으면 앞부분만 쓰지 않고 리뷰를 건너뛴다(`diff_too_large`).
+- 리뷰 잠금(`reviewLock`)은 모델 호출(최대 60초) 동안에도 잡고 있다: 같은 PR의 두 요청이 둘 다 모델을 부르거나 두 번 올리지 않게. 대신 `review_mr`는 broker 전체에서 한 번에 하나만 돌고, 뒤 요청은 85초 연산 제한 안에서 기다리다 넘으면 `upstream_error`/`timeout`이 된다.
+- 리뷰는 `mr_state=created`가 기록될 때마다 시작한다: 처음 만들 때뿐 아니라 재시도 성공, broker가 이미 열린 PR을 찾아 준 경우(`created:false`)도 포함. 같은 작업·head면 마커 확인으로 `already_posted`에서 멈춘다.
+- `--publish-allow` 플래그는 이름을 검사하지 않으므로 정책 파일 없이도 `draft_pr,ai_review`로 켤 수 있다(플래그 도움말 문구는 바꾸지 않음). `cmd/orch/approve.go`·`internal/orch/api/grant.go`의 세 이름 목록은 사람 승인(grant) 대상 게시 동작이라 `ai_review`를 넣지 않았다.
 - 사용자가 마커와 똑같은 첫 줄을 쓴 코멘트도 "이미 올라감"으로 센다(계획대로 정확히 일치하는 줄만 인정; 흉내는 리뷰를 막을 수만 있고 다른 일은 못 한다).
 
 추가·갱신한 시험
