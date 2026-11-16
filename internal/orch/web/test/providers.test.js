@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, webcrypto } from 'node:crypto';
 import { findAll } from './dom-stub.js';
+import { menuItem } from './menu-helpers.js';
 import { fakeCtx, apiError } from './fake-ctx.js';
 
 const fx = (n) => JSON.parse(readFileSync(new URL('./fixtures/' + n, import.meta.url), 'utf8'));
@@ -778,10 +779,10 @@ test('TestCloneRetryButtonNoSignature', async () => {
   // the list row of a project that is not cloned has the same button (no signature)
   const regUncloned = { ...REG, projects: [{ ...REG.projects[0], cloned: false }] };
   const c3 = await mountProjects({ '/api/v1/projects/registry': regUncloned });
-  const row = rowOf(c3, 'app-one');
-  assert.equal(byLabel(row, '다시 복제').length, 1);
+  // docs/44: the row's button is an item of its ⋯ menu
+  assert.ok(menuItem(c3.root, 'app-one', '다시 복제'));
   const signedBefore = auth.gets.length;
-  click(byLabel(row, '다시 복제')[0]);
+  click(menuItem(c3.root, 'app-one', '다시 복제'));
   await until(() => posts(c3, '/api/v1/projects/app-one/clone').length === 1, 'row retry');
   assert.equal(auth.gets.length, signedBefore, 'no signature for the row button either');
 });
@@ -1049,9 +1050,11 @@ test('TestListsShowClonedAndOrphanBadge', async () => {
   const ctx = await mountProjects({ '/api/v1/projects/registry': reg });
   assert.match(text(rowOf(ctx, 'app-one')), /복제됨/);
   assert.match(text(rowOf(ctx, 'x-y')), /복제 안 됨/);
-  assert.equal(byLabel(rowOf(ctx, 'x-y'), '다시 복제').length, 1);
-  assert.equal(byLabel(rowOf(ctx, 'app-one'), '다시 복제').length, 0, 'cloned: no button');
-  assert.equal(byLabel(rowOf(ctx, 'plain'), '다시 복제').length, 0, 'a project without a provider is not clonable');
+  // docs/44: the clone cell is a status chip only; "다시 복제" is an item of the row's menu
+  assert.equal(byLabel(rowOf(ctx, 'x-y'), '다시 복제').length, 0, 'no button in the row itself');
+  assert.ok(menuItem(ctx.root, 'x-y', '다시 복제'));
+  assert.equal(menuItem(ctx.root, 'app-one', '다시 복제'), undefined, 'cloned: no item');
+  assert.equal(menuItem(ctx.root, 'plain', '다시 복제'), undefined, 'a project without a provider is not clonable');
   // orphans: only well-formed rows, as text, with the notice
   const badge = byData(ctx.root, 'orphans')[0];
   assert.ok(badge, 'badge shown');

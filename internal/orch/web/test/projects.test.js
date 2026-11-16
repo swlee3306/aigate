@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash, webcrypto } from 'node:crypto';
 import { findAll } from './dom-stub.js';
+import { menuItem } from './menu-helpers.js';
 import { fakeCtx, apiError } from './fake-ctx.js';
 
 const fxURL = (n) => new URL('./fixtures/' + n, import.meta.url);
@@ -176,7 +177,9 @@ test('TestProjectsListRendersAsText', async () => {
   // ai_context shown for every row
   assert.match(t, /AI 전송 허용/);
   // a hostile id can not be proposed: no toggle for that row
-  const toggles = buttons(ctx.root).filter((b) => /AI 전송 (켜기|끄기)/.test(text(b)));
+  // docs/44: the toggles are items of the row menus; the hostile row has no ⋯ menu at all
+  assert.equal(buttons(ctx.root).filter((b) => b.getAttribute('aria-haspopup') === 'menu').length, 2, 'a menu for the two well-formed rows only');
+  const toggles = ['docs', 'calc'].map((id) => menuItem(ctx.root, id, 'AI 전송')).filter(Boolean);
   assert.equal(toggles.length, 2);
   // read-only GitLab / auto merge placeholders
   assert.match(t, /team\/docs/);
@@ -268,7 +271,7 @@ test('TestConfirmShowsEveryFieldBeingChanged', async () => {
   assert.match(t2, /\[중요\]/);
   // a toggle shows the project, the flag and the new value
   const tg = await mount();
-  click(byLabel(tg.root, 'AI 전송 켜기')[0]);
+  click(menuItem(tg.root, 'docs', 'AI 전송 켜기'));
   await until(() => /AI 전송 허용: 예/.test(text(tg.root)), 'flag confirm');
   assert.match(text(tg.root), /프로젝트 ID: docs/);
   assert.match(text(tg.root), /바꿀 설정: AI 전송 허용/);
@@ -298,7 +301,7 @@ test('TestToggleAIContextGoesThroughSignature', async () => {
     prop.change = await P.computeChange('set_flag', row, prop.fields);
     prop.message = prop.message.replace(/subject: \S+/, 'subject: ' + row).replace(/change: [0-9a-f]{64}/, 'change: ' + prop.change);
     const ctx = await mount({ 'POST /api/v1/projects/propose': () => { auth.events.push('propose'); return prop; } });
-    const btns = byLabel(ctx.root, label);
+    const btns = [menuItem(ctx.root, row, label)].filter(Boolean); // docs/44: the toggle is in the row's menu
     assert.equal(btns.length, 1, label);
     click(btns[0]);
     await until(() => !!signBtn(ctx), 'sign');
@@ -605,7 +608,7 @@ const gate = () => { let release; const p = new Promise((r) => { release = r; })
 test('TestReloadDuringProposeDoesNotLockUp', async () => {
   const g = gate();
   const ctx = await mount({ 'POST /api/v1/projects/propose': async (body) => { await g.p; return proposalFor(body); } });
-  click(byLabel(ctx.root, 'AI 전송 켜기')[0]);
+  click(menuItem(ctx.root, 'docs', 'AI 전송 켜기'));
   await until(() => posts(ctx, '/api/v1/projects/propose').length === 1, 'propose started');
   const before = ctx.calls.filter((c) => c === '/api/v1/projects/registry').length;
   // the reload button is disabled while a change is being proposed, and a click does nothing
@@ -629,7 +632,7 @@ test('TestSlowListLoadDoesNotBlockPropose', async () => {
   const ctx = await mount({ '/api/v1/projects/registry': async () => { n++; if (n === 2) await g.p; return structuredClone(REGISTRY); } });
   click(byLabel(ctx.root, '목록 새로고침')[0]); // load #2 hangs
   await until(() => n === 2, 'slow load');
-  click(byLabel(ctx.root, 'AI 전송 켜기')[0]);
+  click(menuItem(ctx.root, 'docs', 'AI 전송 켜기'));
   await until(() => !!signBtn(ctx), 'confirmation while the list load is pending');
   assert.ok(!signBtn(ctx).hasAttribute('disabled'));
   g.release();
@@ -653,7 +656,7 @@ test('TestCancelDuringProposeDropsConfirmation', async () => {
   assert.equal(auth.gets.length, 0);
   // the page is not stuck busy: a new change can be proposed
   g.release();
-  click(byLabel(ctx.root, 'AI 전송 켜기')[0]);
+  click(menuItem(ctx.root, 'docs', 'AI 전송 켜기'));
   await until(() => !!signBtn(ctx), 'a fresh proposal works after the cancel');
 });
 
@@ -666,18 +669,20 @@ test('TestSlowListAfterApplyIsNotPainted', async () => {
     'POST /api/v1/projects/apply': () => { data.projects[0].ai_context = true; return APPLIED; },
   });
   const aiOf = () => [...findAll(ctx.root, (e) => e.tagName === 'TR')].map((r) => text(r)).join('|');
+  // docs/44: the toggles are in the row menus now; the 'AI 전송 허용' column says which rows are on
+  const aiYes = () => findAll(ctx.root, (e) => e.getAttribute('data-label') === 'AI 전송 허용' && text(e) === '예').length;
   click(byLabel(ctx.root, '목록 새로고침')[0]); // load #2 (old data) hangs
   await until(() => n === 2, 'slow load');
-  click(byLabel(ctx.root, 'AI 전송 켜기')[0]);
+  click(menuItem(ctx.root, 'docs', 'AI 전송 켜기'));
   await until(() => !!signBtn(ctx), 'confirm');
   click(signBtn(ctx));
   await until(() => /변경했습니다/.test(text(ctx.root)), 'result');
   click(byLabel(ctx.root, '목록으로')[0]);
-  await until(() => byLabel(ctx.root, 'AI 전송 끄기').length === 2, 'fresh list shows docs on');
+  await until(() => aiYes() === 2, 'fresh list shows docs on');
   g.release(); // the old load finishes last
   await ctx.settle();
   await sleep(20);
-  assert.equal(byLabel(ctx.root, 'AI 전송 끄기').length, 2, 'stale list did not repaint: ' + aiOf());
+  assert.equal(aiYes(), 2, 'stale list did not repaint: ' + aiOf());
 });
 
 test('TestLongPathOnConfirmation', async () => {
@@ -698,14 +703,14 @@ test('TestLongPathOnConfirmation', async () => {
 
 test('TestSetFlagConfirmationShowsPathAndOldToNew', async () => {
   const on = await mount();
-  click(byLabel(on.root, 'AI 전송 켜기')[0]); // docs: off -> on
+  click(menuItem(on.root, 'docs', 'AI 전송 켜기')); // docs: off -> on
   await until(() => !!signBtn(on), 'confirm');
   let t = text(on.root);
   assert.match(t, /프로젝트 ID: docs/);
   assert.match(t, /경로: \/home\/orch\/repos\/docs/);
   assert.match(t, /AI 전송 허용: 아니오 → 예/);
   const off = await mount();
-  click(byLabel(off.root, 'AI 전송 끄기')[0]); // calc: on -> off
+  click(menuItem(off.root, 'calc', 'AI 전송 끄기')); // calc: on -> off
   await until(() => !!signBtn(off), 'confirm');
   t = text(off.root);
   assert.match(t, /경로: \/home\/orch\/repos\/calc/);
@@ -735,7 +740,7 @@ test('TestPreviewMustAgreeWithAILine', async () => {
   }
   // a set_flag whose sentences contradict the new value
   const ctx = await mount({ 'POST /api/v1/projects/propose': async (body) => ({ ...(await proposalFor(body)), preview: PROP_FLAG_OFF.preview }) });
-  click(byLabel(ctx.root, 'AI 전송 켜기')[0]);
+  click(menuItem(ctx.root, 'docs', 'AI 전송 켜기'));
   await until(() => findAll(ctx.root, (e) => e.getAttribute('data-warn') === 'mismatch').length === 1, 'set_flag contradiction');
   assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0);
 });

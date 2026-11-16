@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { webcrypto, createHash } from 'node:crypto';
 import { findAll } from './dom-stub.js';
+import { menuItem } from './menu-helpers.js';
 import { fakeCtx, apiError } from './fake-ctx.js';
 
 // W3f (Task F4): the deletion screens. Golden facts come from Go (fixtures/w3f-vectors.json and
@@ -181,7 +182,7 @@ async function mountProjects(over) {
   return ctx;
 }
 async function openDelete(ctx, id) {
-  click(byLabel(rowOf(ctx, id), '삭제…')[0]);
+  click(menuItem(ctx.root, id, '삭제…')); // docs/44: in the row's menu
   await until(() => byData(ctx.root, 'choice').length > 0 || byData(ctx.root, 'choice', 'remote-not-offered').length > 0, 'choose screen');
 }
 async function pick(ctx, key) {
@@ -252,17 +253,17 @@ test('TestGitHubNameDiffersNoteIsCaseInsensitive', () => {
 
 test('TestDeleteMenuDisabledForBusy', async () => {
   const ctx = await mountProjects();
-  const btn = byLabel(rowOf(ctx, 'mine'), '삭제…')[0];
-  assert.ok(btn, 'a delete button on every row');
+  const btn = menuItem(ctx.root, 'mine', '삭제…');
+  assert.ok(btn, 'a delete item in every row menu');
   assert.equal(btn.hasAttribute('disabled'), false);
   assert.equal(byId(ctx.root, 'del-busy-hint'), undefined);
   // while the page is busy (a clone is running) the button is off, with the fixed reason in text
   let release;
   const gate = new Promise((r) => { release = r; });
   const ctx2 = await mountProjects({ '/api/v1/projects/registry': REG({ projects: ROWS.map((r) => (r.id === 'mine' ? { ...r, cloned: false } : r)) }), 'POST /api/v1/projects/mine/clone': async () => { await gate; return { cloned: true }; } });
-  click(byLabel(rowOf(ctx2, 'mine'), '다시 복제')[0]);
-  await until(() => byLabel(rowOf(ctx2, 'toy'), '삭제…')[0].hasAttribute('disabled'), 'disabled while cloning');
-  const b2 = byLabel(rowOf(ctx2, 'toy'), '삭제…')[0];
+  click(menuItem(ctx2.root, 'mine', '다시 복제'));
+  await until(() => menuItem(ctx2.root, 'toy', '삭제…').hasAttribute('disabled'), 'disabled while cloning');
+  const b2 = menuItem(ctx2.root, 'toy', '삭제…');
   assert.equal(b2.getAttribute('aria-describedby'), 'del-busy-hint-toy', 'one hint per row');
   assert.equal(text(byId(ctx2.root, 'del-busy-hint-toy')), D.DEL_TEXT.menuBusy);
   click(b2);
@@ -875,11 +876,13 @@ test('TestNoEmptyNotesAndUniqueDescribedByIds', async () => {
   let release;
   const gate = new Promise((r) => { release = r; });
   const c3 = await mountProjects({ '/api/v1/projects/registry': REG({ projects: ROWS.map((r) => (r.id === 'mine' ? { ...r, cloned: false } : r)) }), 'POST /api/v1/projects/mine/clone': async () => { await gate; return { cloned: true }; } });
-  click(byLabel(rowOf(c3, 'mine'), '다시 복제')[0]);
-  await until(() => byLabel(rowOf(c3, 'toy'), '삭제…')[0].hasAttribute('disabled'), 'disabled');
-  const all = findAll(c3.root, (e) => e.hasAttribute('id')).map((e) => e.getAttribute('id'));
-  assert.equal(new Set(all).size, all.length, 'one hint per row, unique ids even while busy');
-  for (const b of byLabel(c3.root, '삭제…')) {
+  click(menuItem(c3.root, 'mine', '다시 복제'));
+  await until(() => menuItem(c3.root, 'toy', '삭제…').hasAttribute('disabled'), 'disabled');
+  // docs/44: one row menu is open at a time, so each row's hint is checked with its own menu open
+  for (const id of ['mine', 'toy']) {
+    const b = menuItem(c3.root, id, '삭제…');
+    const all = findAll(c3.root, (e) => e.hasAttribute('id')).map((e) => e.getAttribute('id'));
+    assert.equal(new Set(all).size, all.length, 'one hint per row, unique ids even while busy');
     const d = b.getAttribute('aria-describedby');
     assert.ok(d && all.includes(d), 'describedby ' + d + ' exists');
   }
