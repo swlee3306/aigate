@@ -259,7 +259,7 @@ func TestBrokerReviewGitIsHardened(t *testing.T) {
 	}
 	args, _ := os.ReadFile(argsFile)
 	wantArgs := strings.Join([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C", repo,
-		"diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U3", "--no-renames", base, fakeHead, "--"}, "\n") + "\n"
+		"diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U15", "--no-renames", base, fakeHead, "--"}, "\n") + "\n"
 	if string(args) != wantArgs {
 		t.Fatalf("args:\n%s\nwant:\n%s", args, wantArgs)
 	}
@@ -288,9 +288,9 @@ func TestSelectReviewDiff(t *testing.T) {
 	bin := "diff --git a/img.png b/img.png\nnew file mode 100644\nindex 0000000..1111111\nBinary files /dev/null and b/img.png differ\n"
 	del := "diff --git a/old.go b/old.go\ndeleted file mode 100644\n--- a/old.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"
 	quoted := "diff --git \"a/t\\tb.go\" \"b/t\\tb.go\"\n--- a\n+++ b\n@@ -0,0 +1 @@\n+q\n"
-	a, b, c := fileChunk("a.go", 10_000), fileChunk("b.go", 10_000), fileChunk("c.go", 10_000)
+	a, b, c := fileChunk("a.go", 15_000), fileChunk("b.go", 15_000), fileChunk("c.go", 15_000)
 	s := selectReviewDiff([]byte(bin + a + del + b + quoted + c + fileChunk("d.go", 10)))
-	// a and b fit 24 KiB; c does not, and from then on every file is omitted (d
+	// a and b fit 40 KiB; c does not, and from then on every file is omitted (d
 	// too); the quoted name is omitted; binary and deleted files are not counted
 	if s.code != "" || strings.Join(s.files, ",") != "a.go,b.go" || s.diff != a+b || s.omitted != 3 {
 		t.Fatalf("selection files %v omitted %d code %q", s.files, s.omitted, s.code)
@@ -302,7 +302,7 @@ func TestSelectReviewDiff(t *testing.T) {
 		"empty":         {"", "no_diff"},
 		"not a diff":    {"hello\n", "no_diff"},
 		"only binary":   {bin + del, "no_diff"},
-		"one huge file": {fileChunk("big.go", 30_000), "diff_too_large"},
+		"one huge file": {fileChunk("big.go", 41_000), "diff_too_large"},
 		"secret text":   {fileChunk("k.go", 5) + "+key := \"AKIAABCDEFGHIJKLMNOP\"\n", "looks_like_secret"},
 		"secret path":   {fileChunk("ghp_abcdefghijklmnopqrstuvwxyz0123.go", 5), "looks_like_secret"},
 	} {

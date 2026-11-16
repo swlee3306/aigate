@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,6 +22,7 @@ import (
 	"aigate/internal/orch/publish"
 	"aigate/internal/orch/refine"
 	"aigate/internal/orch/store"
+	"aigate/internal/reviewprompt"
 )
 
 // AI review comment (docs/38). Right after orchd recorded a created Draft
@@ -39,8 +41,8 @@ const (
 	// cliReviewHookTimeout bounds one CLI reviewer (docs/39 V-D2): git (10 s),
 	// the agent VM call (cliReviewCallTimeout) and post_review (33 s).
 	cliReviewHookTimeout = 120 * time.Second
-	maxReviewDiffBytes   = 24 * 1024 // what the broker accepts
-	maxDiffReadBytes     = 1 << 20   // git output cap: more is diff_too_large
+	maxReviewDiffBytes   = reviewprompt.MaxDiffBytes // docs/40 Q-D3: the broker accepts the same constant
+	maxDiffReadBytes     = 1 << 20                   // git output cap: more is diff_too_large
 	reviewPosted         = "posted"
 )
 
@@ -214,7 +216,7 @@ func (b *BrokerMR) unifiedDiff(ctx context.Context, repo, base, head string) ([]
 	defer os.RemoveAll(home)
 	cmd := exec.CommandContext(cctx, b.Git,
 		"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-		"-C", repo, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U3", "--no-renames", base, head, "--")
+		"-C", repo, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U"+strconv.Itoa(reviewprompt.ContextLines), "--no-renames", base, head, "--")
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "LC_ALL=C",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0",
@@ -242,7 +244,7 @@ type reviewSelection struct {
 }
 
 // selectReviewDiff splits the diff into files and keeps whole files from the
-// front while they fit 24 KiB; the rest are omitted (counted). Binary files and
+// front while they fit 40 KiB (docs/40 Q-D3); the rest are omitted (counted). Binary files and
 // deleted files are left out entirely. A file whose path or text cannot be
 // sent safely is omitted. The selection is refused (looks_like_secret) when
 // the diff or a path has the shape of a credential.
