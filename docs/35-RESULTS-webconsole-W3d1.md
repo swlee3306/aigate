@@ -249,3 +249,20 @@
 
 ### Python·Node 템플릿 서버 반영 (2026-11-16)
 사용자 요청("반영해줘")으로 broker와 orchd를 함께 교체(`4c5906f`). 백업 `/root/backup-tpl9/`(`orch-broker.before` sha `2f955846…`, `orchd.before` sha `0c5a683a…`, `registry.json.before`). 진행 중 작업 없음에서 orchd 정지 → broker·orchd 바이너리 교체 → broker 재시작 → orchd 시작. 새 sha: broker `b2294659…`, orchd `cff13a8d…`. 두 서비스 `active`, 등록부 sha `739ea946…`·`"version":5` 그대로, `allowlist: push_branch`·정책 해시 `d4adff7b…` 그대로, 로그 오류 0, 콘솔 UI가 새 템플릿 목록을 서비스함. 새 템플릿으로 프로젝트를 만드는 것은 사용자 몫(아직 못 봄). 롤백: 백업 두 바이너리를 되돌리고 같은 순서로 재시작(등록부는 그대로라 복원 불필요).
+
+### 저장소 동기화 구현 (로컬, 서버 반영 전)
+계획 `docs/36-PLAN-repo-sync.md`(S-D1..S-D7)대로 구현했다. 커밋: `cf89a76`(reposync 패키지), `9c0cf8a`(API), `1d15487`(웹).
+- `internal/orch/reposync`: 현재 브랜치 하나만 `fetch --no-tags --no-recurse-submodules -- <remote> +refs/heads/<b>:refs/remotes/origin/<b>`(30초), HEAD가 뒤처졌을 때만 가져온 커밋으로 `merge --ff-only`. reset·강제 checkout·비 ff merge·rebase는 없다. 환경은 처음부터 새로(임시 HOME, 시스템·전역 설정 없음, 프롬프트 없음), `core.hooksPath=/dev/null`·fsmonitor 끔·자격 도우미 없음, 전송은 ssh만(`protocol.allow=never` + `protocol.ssh.allow=always`; 게시의 `GIT_ALLOW_PROTOCOL=file:https:ssh`는 file을 열어 두므로 쓰지 않음), ssh 명령은 clone과 같은 것(`clone.SSHCommand`로 공개). 저장소 자체 설정에 `filter`·`include`·`url.*`이 있으면 `failed`. 브랜치 이름은 `safeRefName`에 더해 git이 가질 수 있는 이름만(앞 `-`, 공백, `*?[~^:\`, `..`, `@{` 등 거부). git 출력은 버리고 상태 단어와 커밋 id만 돌려준다. 시험용 seam(원격 바꾸기, file 전송 열기)은 운영 코드에서 만들 수 없음을 AST 시험으로 고정.
+- `POST /api/v1/repos/sync`(`internal/orch/api/repo_sync.go`): 쓰기 등급(세션은 CSRF), 사용자별 분당 10회(`sync_rate_limited`), 저장소 검사는 제출·AI 계획과 같음(`bad_repo` 400, `repo_not_allowed` 403). 지원 대상은 게시 resolver가 ssh 원격을 주고 그 호스트가 고정된 프로젝트만(정적 `--git-remote-for`·미연결·미해결은 `unsupported`, 아무것도 실행 안 함). 프로젝트별 키가 지금 쓸 수 없으면 `failed`. 저장소마다 하나(두 번째는 바로 `busy`), 삭제 가드(제출과 같은 괄호)로 삭제 중인 폴더는 `busy`·동기화 중엔 삭제 시작 불가, 끝나지 않은 작업이 있으면 `busy`. 로그 한 줄 `orchd: repo sync <status> <폴더 이름>`. 원장은 그대로.
+- orchd 설정: `api.Config.RemoteResolver`를 새로 두고 `cmd/orchd/main.go`에서 게시 resolver(`clone.Resolver.Resolve`)를 넘긴다(새 플래그 없음, resolver가 없으면 모두 `unsupported`).
+- 웹(새 작업): 처음 열 때 선택된 저장소와 저장소를 바꿀 때마다 한 번 호출, 진행 중 제출 비활성(aria-disabled), 끝나면 `/repos`를 다시 읽어 base를 새 HEAD로(사용자가 그 사이 base나 저장소를 바꿨으면 건드리지 않음, 오래된 답은 무시). 상태별 한 줄 문구, `unsupported`는 무소음, 오류·`failed`·`diverged` 등에서도 제출은 막지 않음. 계획에 문구가 없던 `detached`는 "HEAD가 브랜치에 있지 않아 가져오지 않았습니다"로 정했다.
+
+추가한 시험
+- Go `internal/orch/reposync/sync_test.go`(실제 git, 로컬 bare 원격): `TestSyncUpToDate`, `TestSyncFastForwards`, `TestSyncAheadLeavesLocalUnchanged`, `TestSyncDivergedNeverChangesLocal`, `TestSyncDirtyFetchesNothing`, `TestSyncBusyFetchesNothing`, `TestSyncDetached`, `TestSyncBranchNames`, `TestValidBranch`, `TestSyncHooksNeverRun`(대조군 포함), `TestSyncMissingRemoteFails`, `TestSyncProductionRefusesFileTransport`, `TestSyncRefusesBadOptions`, `TestSyncRefusesRiskyRepoConfig`, `TestSyncUnbornFails`, `TestSyncCanceledContextFails`, `TestProductionCannotEnableSyncSeams`.
+- Go `internal/orch/api/repo_sync_test.go`: `TestRepoSyncUpdatedResponseAndLog`, `TestRepoSyncStatusesPassThrough`, `TestRepoSyncUnsupported`, `TestRepoSyncUnusableProjectKeyFails`, `TestRepoSyncBusyWithActiveTask`, `TestRepoSyncOneAtATimePerRepo`, `TestRepoSyncRefusesPathBeingRemoved`, `TestRepoSyncBadRequests`, `TestRepoSyncRequiresWriteTier`, `TestRepoSyncPerActorRateLimit`.
+- 웹 `new.test.js`: `syncText: ...`, `TestNewViewSyncsSelectedRepoAndFillsNewHead`, `TestNewViewSubmitWaitsForSync`, `TestNewViewSyncUnsupportedIsSilent`, `TestNewViewSyncStatusLinesNeverBlockSubmit`, `TestNewViewSyncKeepsUserChoices`. 기존 폼 시험은 `ctx.posts`에 작업 제출만 남도록 시험 도우미(`mount`)에서 동기화 호출을 따로 모은다.
+
+못 본 것(서버 반영 전)
+- 실제 ssh 원격(GitHub·GitLab)에서의 fetch: 시험은 로컬 bare 원격과 file 전송(시험 seam)만 썼다. 앞서 서버 복제본에서 GitHub 직접 fetch가 `Host key verification failed`였던 적이 있으므로, orchd의 known_hosts에 해당 호스트가 고정돼 있는지 반영 때 확인해야 한다(고정 안 됐으면 `unsupported` 또는 `failed`).
+- 실서버의 python-test-project(`467a695` → `0f4562d`)가 실제로 `updated`가 되는지, 브라우저 화면 확인.
+- 커밋이 없는(unborn) 브랜치는 가져오지 않고 `failed`로 둔다(빈 원격으로 만든 프로젝트에 첫 PR이 병합된 경우는 아직 처리하지 않음).
