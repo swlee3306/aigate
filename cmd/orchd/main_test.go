@@ -364,3 +364,20 @@ func TestGitSSHKeyFlagFeedsAPIConfig(t *testing.T) {
 		t.Fatal("main.go declares its own git-ssh-key flag")
 	}
 }
+
+// docs/37 K-D4: the merge request creator gets the same report directory as
+// the steps (cfg.ReportDir) and git from the fixed tool directories, so the
+// PR body facts can be gathered. provider() builds a whole VM provider, so
+// the wiring is pinned on the source like the deploy-key wiring above.
+func TestBrokerMRGetsReportDirAndGit(t *testing.T) {
+	src, err := os.ReadFile("vm.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(src)
+	steps, mr := strings.Index(s, "cfg.ReportDir, cfg.GateHome = reportDir, gateHome"),
+		strings.Index(s, `cfg.MR = &steps.BrokerMR{Client: &broker.Client{Socket: v.BrokerSocket}, ReportDir: reportDir, Git: clone.FindTool("git")}`)
+	if steps < 0 || mr < 0 {
+		t.Fatalf("BrokerMR wiring changed: steps %d, mr %d", steps, mr)
+	}
+}

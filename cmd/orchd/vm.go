@@ -237,7 +237,9 @@ func (v *vmFlags) provider(st *store.Store, dbPath string) (api.StepProvider, er
 	cfg.ReportDir, cfg.GateHome = reportDir, gateHome
 	cfg.Policy = v.live
 	if v.BrokerSocket != "" {
-		cfg.MR = &steps.BrokerMR{Client: &broker.Client{Socket: v.BrokerSocket}}
+		// docs/37: the PR body facts come from the task's report (ReportDir)
+		// and a read-only `git diff --numstat` (git from the fixed tool dirs).
+		cfg.MR = &steps.BrokerMR{Client: &broker.Client{Socket: v.BrokerSocket}, ReportDir: reportDir, Git: clone.FindTool("git")}
 		// W3d-1: a Draft MR/PR only when draft_pr is allowed: the policy's
 		// allowlist (cfg.Policy) or, without a policy file, --publish-allow.
 		cfg.MRAllow = policy.NewAllowlist(splitList(v.PublishAllow)...)

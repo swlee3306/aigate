@@ -311,14 +311,24 @@ func (p *Provider) recordMR(ctx context.Context, id int64, branch string, iid in
 // BrokerMR creates merge requests through the broker's create_mr operation.
 type BrokerMR struct {
 	Client *broker.Client
+	// ReportDir is steps.Config.ReportDir: the task's last report is read
+	// from <ReportDir>/<task>.json for the PR body facts (docs/37).
+	ReportDir string
+	// Git is the absolute path of git for the read-only change statistics
+	// ("" = no change statistics).
+	Git string
+
+	factsTimeout time.Duration // 0 = factsGitTimeout (tests shorten it)
 }
 
 // CreateMR sends exactly the D9 arguments: repo, branch and task from the
 // task (the task number is the number in the branch), a title hint (the
 // prompt's first line) and a summary (the prompt, one line), both
 // CRLF-normalised and length-capped, the actor as kind:id, the verdict and
-// the head commit. No file content is ever sent. The broker builds the Draft
-// title and description itself.
+// the head commit, plus (docs/37) an optional typed "facts" object: file
+// paths, line counts, check counts and whether a human approved a
+// protected-file change. No file content is ever sent. The broker builds the
+// Draft title and description itself.
 func (b *BrokerMR) CreateMR(ctx context.Context, t store.Task) (MRResult, error) {
 	if !headRe.MatchString(t.HeadSHA) || t.ID < 1 || t.ID > 999999999 {
 		return MRResult{}, &MRError{Code: mrCodeBadRequest}
@@ -341,6 +351,9 @@ func (b *BrokerMR) CreateMR(ctx context.Context, t store.Task) (MRResult, error)
 		"actor":      actor,
 		"verdict":    capRunes(oneLine(t.Verdict), maxVerdict),
 		"head":       t.HeadSHA,
+	}
+	if facts := b.collectFacts(ctx, t); facts != nil {
+		args["facts"] = facts
 	}
 	raw, oerr := b.Client.Do(ctx, "create_mr", args)
 	if oerr != nil {
