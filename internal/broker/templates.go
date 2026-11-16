@@ -24,12 +24,12 @@ type tmplFile struct{ path, content string }
 var templateSets = map[string][]tmplFile{
 	"basic": {
 		{"README.md", "# " + nameMarker + "\n\nA project created by aigate.\n\nThis template has one smoke check only (README.md is not empty), so the gate can run.\nIt proves nothing about your code: add real checks to `.aigate.yml` (or use the go template)\nbefore relying on the gate or on automatic merging.\n"},
-		{".gitignore", ".DS_Store\n*.log\n*.tmp\n"},
+		{".gitignore", ".aigate/\n.DS_Store\n*.log\n*.tmp\n"},
 		{".aigate.yml", "version: 1\nprotected:\n  - \".aigate.yml\"\nchecks:\n  - id: readme\n    adapter: exit-code\n    command: \"test -s README.md\"\n    required: true\n    timeout: 30s\n"},
 	},
 	"go": {
 		{"README.md", "# " + nameMarker + "\n\nA Go project created by aigate.\n\n    go vet ./...\n    go test ./...\n    go build ./...\n"},
-		{".gitignore", "/" + nameMarker + "\n*.test\n*.out\n.DS_Store\n"},
+		{".gitignore", ".aigate/\n/" + nameMarker + "\n*.test\n*.out\n.DS_Store\n"},
 		{"go.mod", "module " + nameMarker + "\n\ngo 1.21\n"},
 		{"main.go", "package main\n\nimport \"fmt\"\n\n// Greeting is the text main prints.\nfunc Greeting() string {\n\treturn \"hello\"\n}\n\nfunc main() {\n\tfmt.Println(Greeting())\n}\n"},
 		{"main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestGreeting(t *testing.T) {\n\tif Greeting() != \"hello\" {\n\t\tt.Fatal(\"unexpected greeting\")\n\t}\n}\n"},
@@ -40,7 +40,7 @@ var templateSets = map[string][]tmplFile{
 	},
 	"python": {
 		{"README.md", "# " + nameMarker + "\n\nA Python project created by aigate (standard library and pytest only).\n\n    python -m pytest -q\n\nThe checks run on a machine without secrets. Third-party packages are not installed there\nunless you add an install step to `.aigate.yml`.\n"},
-		{".gitignore", "__pycache__/\n*.pyc\n.pytest_cache/\n.venv/\n.DS_Store\n"},
+		{".gitignore", ".aigate/\n__pycache__/\n*.pyc\n.pytest_cache/\n.venv/\n.DS_Store\n"},
 		{"pytest.ini", "[pytest]\npythonpath = .\ntestpaths = .\n"},
 		{"app.py", "def greeting() -> str:\n    \"\"\"The text the program prints.\"\"\"\n    return \"hello\"\n\n\nif __name__ == \"__main__\":\n    print(greeting())\n"},
 		{"test_app.py", "from app import greeting\n\n\ndef test_greeting():\n    assert greeting() == \"hello\"\n"},
@@ -50,7 +50,7 @@ var templateSets = map[string][]tmplFile{
 	},
 	"node": {
 		{"README.md", "# " + nameMarker + "\n\nA Node.js project created by aigate (built-in test runner, no dependencies).\n\n    node --test\n\nThe checks run on a machine without secrets. Add `npm ci` as a setup step in `.aigate.yml`\nbefore using third-party packages.\n"},
-		{".gitignore", "node_modules/\n*.log\n.DS_Store\n"},
+		{".gitignore", ".aigate/\nnode_modules/\n*.log\n.DS_Store\n"},
 		{"package.json", "{\n  \"name\": \"" + nameMarker + "\",\n  \"version\": \"0.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"test\": \"node --test\"\n  },\n  \"engines\": {\n    \"node\": \">=22\"\n  }\n}\n"},
 		{"index.js", "function greeting() {\n  return 'hello';\n}\n\nmodule.exports = { greeting };\n\nif (require.main === module) {\n  console.log(greeting());\n}\n"},
 		{"index.test.js", "const test = require('node:test');\nconst assert = require('node:assert');\nconst { greeting } = require('./index.js');\n\ntest('greeting', () => {\n  assert.strictEqual(greeting(), 'hello');\n});\n"},

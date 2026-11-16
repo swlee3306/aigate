@@ -131,7 +131,8 @@ func run(ctx context.Context, o Options, sm *seams) Result {
 	if local == "" {
 		return failed // unborn branch (or unreadable): nothing to compare
 	}
-	// (2) Busy, risky configuration, dirty work tree.
+	// (2) Busy, risky configuration, dirty work tree. The gate's own report
+	// folder .aigate/ is not a change (a task's gate run leaves it in the clone).
 	if o.Busy != nil && o.Busy() {
 		return Result{Status: StatusBusy, Head: local}
 	}
@@ -139,7 +140,7 @@ func run(ctx context.Context, o Options, sm *seams) Result {
 		return Result{Status: StatusFailed, Head: local}
 	}
 	out, _, err = g.run(ctx, localTimeout, "status", "--porcelain=v1", "-z", "--untracked-files=normal",
-		"--no-renames", "--ignore-submodules=all")
+		"--no-renames", "--ignore-submodules=all", "--", ".", ":(exclude).aigate")
 	if err != nil {
 		return Result{Status: StatusFailed, Head: local}
 	}

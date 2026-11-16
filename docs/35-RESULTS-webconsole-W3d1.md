@@ -267,3 +267,8 @@
 - 실서버의 python-test-project(`467a695` → `0f4562d`)가 실제로 `updated`가 되는지, 브라우저 화면 확인.
 - LFS를 쓰는 복제본(`git lfs install --local`이 저장소 설정에 `filter.lfs.*`를 씀)은 위험 설정 검사에 걸려 항상 `failed`다(의도한 fail-closed).
 - 커밋이 없는(unborn) 브랜치는 가져오지 않고 `failed`로 둔다(빈 원격으로 만든 프로젝트에 첫 PR이 병합된 경우는 아직 처리하지 않음).
+
+### 저장소 동기화 반영과 첫 실행에서 발견한 결함 (2026-11-16)
+orchd(`b0749bd`)를 서버에 반영했다(백업 `/root/backup-sync10/orchd.before` sha `cff13a8d…`, 새 sha `284c4791…`, 진행 중 작업 없음, 두 서비스 `active`, 정책 `draft_pr,push_branch`·해시 `cae7af52…` 그대로, 등록부 sha `398d5899…` 전후 같음, 로그 오류 0).
+실제 첫 실행(`python-test-project`, 소켓으로 `POST /api/v1/repos/sync`): 응답 `dirty`, 서버 `main`은 `467a695` 그대로(아무것도 바꾸지 않음). 원인: 게이트가 작업 뒤 복제본에 `.aigate/reports/`를 남기는데 템플릿 `.gitignore`에 `.aigate/`가 없어, 첫 작업이 끝난 모든 새 프로젝트가 `dirty`가 되어 동기화가 영영 막힌다(계획 단계에서 놓침, `toy`는 `.gitignore`에 이미 `.aigate/`가 있어 보이지 않았다).
+고침(로컬, 서버 반영 전): (1) 네 템플릿의 `.gitignore`에 `.aigate/` 추가(`TestEveryTemplateIgnoresTheGateReportFolder`), (2) 동기화의 작업 트리 검사에서 `.aigate`를 제외(이미 만든 프로젝트용, `TestSyncIgnoresTheGateReportFolder`: 제외를 빼면 실패함을 확인, 다른 미추적 파일이 같이 있으면 여전히 `dirty`).

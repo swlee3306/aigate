@@ -480,3 +480,31 @@ func TestProductionCannotEnableSyncSeams(t *testing.T) {
 		}
 	}
 }
+
+// A task's gate run leaves .aigate/reports in the clone; that folder alone must
+// not count as a change (seen on the real server: every project would have
+// stayed "dirty" after its first task), while a tracked-looking change next to
+// it still does.
+func TestSyncIgnoresTheGateReportFolder(t *testing.T) {
+	f := newFix(t)
+	f.upstream(t, "main", "README.md", "two\n")
+	if err := os.MkdirAll(filepath.Join(f.srv, ".aigate", "reports"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, f.srv, ".aigate/reports/abc.md", "report\n")
+	res := run(context.Background(), f.opts(), f.local())
+	if res.Status != StatusUpdated {
+		t.Fatalf("got %+v want updated with only .aigate/ untracked", res)
+	}
+
+	g := newFix(t)
+	g.upstream(t, "main", "README.md", "two\n")
+	if err := os.MkdirAll(filepath.Join(g.srv, ".aigate", "reports"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	g.write(t, g.srv, ".aigate/reports/abc.md", "report\n")
+	g.write(t, g.srv, "new.txt", "x\n")
+	if res := run(context.Background(), g.opts(), g.local()); res.Status != StatusDirty {
+		t.Fatalf("got %+v want dirty when another file is untracked too", res)
+	}
+}

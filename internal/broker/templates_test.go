@@ -146,3 +146,19 @@ func TestEveryTemplateHasARequiredCheck(t *testing.T) {
 		}
 	}
 }
+
+// The gate leaves .aigate/ (its reports) in the clone after a task. Without an
+// ignore rule that makes every project "dirty" and blocks the repository sync.
+func TestEveryTemplateIgnoresTheGateReportFolder(t *testing.T) {
+	for _, tpl := range registrymsg.Templates {
+		found := false
+		for _, f := range TemplateFiles(tpl, "demo-app") {
+			if f.Path == ".gitignore" && strings.Contains("\n"+f.Content, "\n.aigate/\n") {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s: .gitignore does not list .aigate/", tpl)
+		}
+	}
+}
