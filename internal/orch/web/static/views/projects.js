@@ -1548,14 +1548,14 @@ export function projectsView(ctx) {
 
   function renderList() {
     if (st.list === null) return errorPane(st.listFailed, '#/overview', '← 개요');
-    const rows = st.list.map((p, i) => projectRow(p, i));
+    const rows = st.list.flatMap((p, i) => projectRow(p, i));
     const table = el('div', { class: 'tscroll' }, [
       el('table', { class: 'ptable' }, [
         el('caption', { class: 'sr' }, '등록된 프로젝트'),
         el('thead', {}, [el('tr', {}, [
           el('th', { scope: 'col' }, 'ID'), el('th', { scope: 'col' }, '경로'), el('th', { scope: 'col' }, '종류'),
           el('th', { scope: 'col' }, 'AI 전송 허용'), el('th', { scope: 'col' }, '원격 연결'), el('th', { scope: 'col' }, '복제'),
-          el('th', { scope: 'col' }, '자동 병합'), el('th', { scope: 'col' }, 'PR·AI 리뷰'), el('th', { scope: 'col' }, '변경'),
+          el('th', { scope: 'col' }, '자동 병합'), el('th', { scope: 'col' }, '변경'),
         ])]),
         el('tbody', {}, rows),
       ]),
@@ -1603,7 +1603,8 @@ export function projectsView(ctx) {
     const gl = isObj(p.gitlab) && typeof p.gitlab.project === 'string' ? inline(p.gitlab.project, 120) : '연결 없음';
     // a project with no remote of its own can get one (a static --git-remote-for entry is invisible here: the server refuses it)
     const canAttach = idOk && !isObj(p.gitlab) && (p.provider === null || p.provider === undefined);
-    return el('tr', {}, [
+    const swRow = switchesRow(p, i, idOk);
+    const row = el('tr', { class: swRow ? 'has-sw' : null }, [
       el('td', { class: 'mono', 'data-label': 'ID' }, inline(p.id, 64)),
       el('td', { class: 'mono', 'data-label': '경로' }, inline(p.path, 200)),
       el('td', { class: 'mono', 'data-label': '종류' }, inline(p.kind, 64)),
@@ -1611,12 +1612,26 @@ export function projectsView(ctx) {
       el('td', { 'data-label': '원격 연결' }, gl),
       el('td', { 'data-label': '복제' }, cloneCell(p, idOk)),
       el('td', { 'data-label': '자동 병합' }, isObj(p.auto_merge) && p.auto_merge.enabled === true ? '켜짐' : '꺼짐'),
-      el('td', { 'data-label': 'PR·AI 리뷰' }, switchCell(p, i, idOk)),
       el('td', {}, [toggle, canAttach ? [' ', el('button', {
         type: 'button', class: 'btn', 'data-focus-key': 'attach-' + i, disabled: st.busy || flow.busy,
         on: { click: () => startRemote('attach', { id: p.id }) },
       }, ['원격 연결', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')])] : null, idOk ? deleteButton(p) : null]),
     ]);
+    return swRow ? [row, swRow] : [row];
+  }
+
+  // switchesRow: the project's switches on a line of their own under its row (docs/42), so the
+  // table keeps its columns. A row without a provider and a remote has no PR or review to switch.
+  function switchesRow(p, i, idOk) {
+    if (!idOk || typeof p.provider !== 'string' || !isObj(p.gitlab)) return null;
+    const blocked = st.policy ? SWITCH_FLAGS.some((f) => st.policy[f] !== true) : false;
+    return el('tr', { class: 'swrow' }, [el('td', { colspan: '8' }, [
+      el('div', { class: 'pswitches', role: 'group', 'aria-label': 'PR·AI 리뷰 스위치 (' + inline(p.id, 64) + ')' }, [
+        el('span', { class: 'swlabel' }, 'PR·AI 리뷰'),
+        switchCell(p, i, idOk),
+        blocked ? el('span', { class: 'hint' }, '회색 항목은 정책에서 허용되지 않아 바꿀 수 없습니다') : null,
+      ]),
+    ])]);
   }
 
   // switchCell: the four switches of a provider-linked row (docs/42). A row without a provider
@@ -1629,13 +1644,13 @@ export function projectsView(ctx) {
       const allowed = st.policy ? st.policy[f] === true : null;
       const label = SWITCH_LABELS[f];
       const asking = !!st.offAsk && st.offAsk.id === p.id && st.offAsk.flag === f;
-      return el('div', { class: 'sw', 'data-switch': f, 'data-state': on ? 'on' : 'off' }, [
+      return el('div', { class: 'pswitch', 'data-switch': f, 'data-state': on ? 'on' : 'off' }, [
         el('button', {
           type: 'button', class: 'btn', 'data-focus-key': 'sw-' + f + '-' + i, 'aria-pressed': on ? 'true' : 'false',
           disabled: st.busy || st.offBusy || flow.busy || allowed === false,
           on: { click: () => onSwitch(p, f, on) },
         }, [label + ': ' + (on ? '켜짐' : '꺼짐'), el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
-        allowed === false ? [' ', el('span', { class: 'hint', 'data-policy': 'off' }, '정책에서 허용되지 않음')] : null,
+        allowed === false ? [' ', el('span', { class: ['hint', 'sr'], 'data-policy': 'off' }, '정책에서 허용되지 않음')] : null,
         asking ? el('p', { class: 'note', role: 'status', 'data-ask': 'off' }, [
           '바로 꺼집니다. 다시 켜려면 패스키 승인이 필요합니다 ',
           el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'sw-off-yes', disabled: st.offBusy, on: { click: confirmOff } }, st.offBusy ? '끄는 중…' : '끄기'),

@@ -399,3 +399,13 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .cfacts .mono { font-family: inherit; color: var(--text); }
 .cfacts [data-field$="fingerprint"] .mono { font-family: var(--mono); }
 .confirm .hint { font-weight: 400; color: var(--muted); margin: 0; }
+
+/* project switches: one line under the project's row, never a table column and never the toggle-graphic .sw */
+.ptable tr.has-sw > td { border-bottom: 0; }
+.ptable tr.swrow > td { padding-top: 0; padding-bottom: 12px; }
+.pswitches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.swlabel { color: var(--muted); font-size: 12.5px; margin-right: 4px; }
+.pswitch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; }
+.pswitch .btn { white-space: nowrap; }
+.pswitch .note { flex-basis: 100%; margin: 0; }
+.pswitches > .hint { flex-basis: 100%; font-size: 12.5px; font-weight: 400; color: var(--muted); }

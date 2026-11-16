@@ -224,3 +224,19 @@ test('TestPolicyLimits', () => {
   assert.deepEqual(P.policyLimits({ hash: 'h', allowlist: ['draft_pr'], ai_review_reviewers: ['claude'] }),
     { pr: true, review_openai: false, review_claude: false, review_codex: false });
 });
+
+// Seen on the real console: the switches were a table column, and their wrapper reused a CSS class
+// that draws a 34x20px toggle graphic (.sw), so they overlapped and pushed the last column out.
+// They live on a row of their own under the project's row and never use a class the stylesheet draws as a graphic.
+test('TestSwitchesLiveOnTheirOwnRowAndReuseNoGraphicClass', async () => {
+  const ctx = await mount();
+  const rows = findAll(ctx.root, (e) => e.tagName === 'TR' && (e.getAttribute('class') || '').split(/\s+/).includes('swrow'));
+  assert.equal(rows.length, 1, 'one switches row, under the one provider-linked project');
+  assert.equal(switchDivs(rows[0]).length, 4);
+  assert.ok(findAll(ctx.root, (e) => e.tagName === 'TH').every((th) => !/PR·AI/.test(text(th))), 'not a table column');
+  for (const d of switchDivs(ctx.root)) {
+    assert.ok(!(d.getAttribute('class') || '').split(/\s+/).includes('sw'), 'the toggle-graphic class .sw is not for these');
+  }
+  const css = readFileSync(new URL('../static/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.pswitch\s*\{[^}]*display:\s*inline-flex/, 'the wrapper class has its own layout rule');
+});
