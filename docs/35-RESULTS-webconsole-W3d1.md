@@ -338,3 +338,7 @@ orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-br
 - 실제 GitHub에 코멘트가 올라가는지·그려지는 모양(마커 주석 숨김, 목록, 백틱 경로), 실제 코멘트 목록 응답에서 마커 인식.
 - GitLab은 실서버 시험 자체가 없다(가짜 환경 시험만, R-D9).
 - 정책에 `ai_review`를 넣는 일, broker 설정 `review_mr_per_hour`(생략 시 20).
+
+### AI 리뷰 의견 서버 반영 (2026-11-16)
+사용자 요청("반영해줘")으로 broker·orchd를 교체하고 정책을 `allowlist: [push_branch, draft_pr, ai_review]`로 바꿨다(`3dc557a`). 컨트롤러가 전체 게이트를 직접 확인: gofmt 없음, go vet(darwin·linux), `go test ./internal/... ./cmd/... -race` 전체, 웹 338 통과. 백업 `/root/backup-rev13/`(`orch-broker.before` `d9b176e7…`, `orchd.before` `a896754f…`, `registry.json.before`, `policy.yml.before`). 진행 중 작업 없음에서 orchd 정지 → 교체 → broker 재시작 → 정책 수정(`orch:orch 600` 유지) → orchd 시작. 새 sha broker `a474e348…`, orchd `3af32055…`. 두 서비스 `active`, 시작 로그 `allowlist: ai_review,draft_pr,push_branch`, 정책 해시 `704f46a1…`, 등록부 sha `398d5899…` 전후 같음, 로그 오류 0. OpenAI 키는 `/etc/orch-broker/openai.key`에 있음(broker.json `openai.key_file`).
+아직 못 본 것: 실제 OpenAI 호출(스키마 수용, 한국어 품질, 비용)과 실제 GitHub 코멘트. 롤백: 백업 두 바이너리와 `policy.yml.before`를 되돌리고 같은 순서로 재시작(등록부는 그대로).
