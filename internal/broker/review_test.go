@@ -35,6 +35,7 @@ type revEnv struct {
 	aiText   string
 	aiStatus int
 	aiReqs   []map[string]any
+	onAI     func(e *revEnv) // runs (under mu) when the model is called
 	sGH, sGL *revSide
 }
 
@@ -66,6 +67,9 @@ func newRev(t *testing.T, cfg func(*testEnv, *testing.T)) *revEnv {
 		_ = json.Unmarshal(b, &req)
 		e.mu.Lock()
 		e.aiReqs = append(e.aiReqs, req)
+		if e.onAI != nil {
+			e.onAI(e)
+		}
 		st, text := e.aiStatus, e.aiText
 		e.mu.Unlock()
 		if st != 200 {
@@ -649,4 +653,29 @@ func TestGitLabReviewRowsExact(t *testing.T) {
 		}
 	}
 	c.noGLHits("off-list note requests handed to the sender")
+}
+
+// The PR is read again right before the POST: a PR that moved on, or a
+// comment that appeared, while the model was answering gets nothing.
+func TestReviewMRRechecksAfterTheModel(t *testing.T) {
+	for name, change := range map[string]func(e *revEnv){
+		"new head":       func(e *revEnv) { e.sGH.sha = strings.Repeat("c", 40) },
+		"undrafted":      func(e *revEnv) { e.sGH.draft = false },
+		"closed":         func(e *revEnv) { e.sGH.none = true },
+		"comment posted": func(e *revEnv) { e.sGH.comments = append(e.sGH.comments, reviewMarker(12, revHead)+"\nx") },
+	} {
+		e := newRev(t, nil)
+		e.setAI(revOpinion)
+		e.mu.Lock()
+		e.onAI = change
+		e.mu.Unlock()
+		want := "pr_mismatch"
+		if name == "comment posted" {
+			want = "already_posted"
+		}
+		e.wantReview(e.args("webapp-local", 41), want)
+		if len(e.sGH.posted) != 0 {
+			t.Fatalf("%s: posted %v", name, e.sGH.posted)
+		}
+	}
 }
