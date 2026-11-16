@@ -56,21 +56,37 @@ func switchedOffReview(row Project, reviewer string) *OpError {
 
 // switchKeysStrict checks the raw "projects" array of a version 6 file: a
 // switch key must be spelled exactly (the struct decoder would also match
-// "PR") and must not be null (null would decode as absent, which is on).
+// "PR"), appear at most once in its row (the decoder keeps the last one) and
+// not be null (null would decode as absent, which is on).
 func switchKeysStrict(raw json.RawMessage) bool {
-	var rows []map[string]json.RawMessage
+	var rows []json.RawMessage
 	if json.Unmarshal(raw, &rows) != nil {
 		return false
 	}
 	for _, row := range rows {
-		for k, v := range row {
+		dec := json.NewDecoder(bytes.NewReader(row))
+		if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+			return false
+		}
+		seen := map[string]bool{}
+		for dec.More() {
+			kt, err := dec.Token()
+			k, isStr := kt.(string)
+			if err != nil || !isStr {
+				return false
+			}
+			var v json.RawMessage
+			if dec.Decode(&v) != nil {
+				return false
+			}
 			lk := strings.ToLower(k)
 			if !registrymsg.ValidSwitchFlag(lk) {
 				continue
 			}
-			if k != lk || bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+			if k != lk || seen[lk] || bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
 				return false
 			}
+			seen[lk] = true
 		}
 	}
 	return true
