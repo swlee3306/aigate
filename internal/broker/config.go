@@ -30,7 +30,9 @@ type Config struct {
 	ContextRepos []string     `json:"context_repos"` // legacy: read once for migration, then the registry wins
 	RepoRoots    []string     `json:"repo_roots"`    // optional: directories whose direct children may be registered
 	GitLab       GitLabConfig `json:"gitlab"`
-	uids         []uint32     // allow_uids resolved at start
+	// PRCommands (docs/45) is optional: absent, nobody may command a PR.
+	PRCommands *PRCommandsConfig `json:"pr_commands,omitempty"`
+	uids       []uint32          // allow_uids resolved at start
 }
 
 // OpenAIConfig names the model and its price; both are required.

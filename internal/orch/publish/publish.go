@@ -48,6 +48,10 @@ const (
 	// orchd ask the broker for an AI review comment after a Draft PR was
 	// created (steps.Provider). Off unless the allowlist names it.
 	KindAIReview = "ai_review"
+	// KindPRCommands (docs/45) is not executed by the Publisher either: it
+	// lets orchd poll its Draft PRs for `/orch review` comments (with
+	// ai_review). Off unless the allowlist names it.
+	KindPRCommands = "pr_commands"
 )
 
 // ErrNeedsApproval is matched (errors.Is) by every *NeedsApprovalError.

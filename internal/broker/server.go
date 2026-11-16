@@ -68,6 +68,9 @@ var fixedMessages = map[string]string{
 	"already_posted": "이 작업과 커밋의 AI 리뷰 의견이 이미 PR에 있습니다.",
 	"bad_review":     "AI 응답이 리뷰 의견 형식을 지키지 않았습니다.",
 
+	// docs/45: list_commands found no open PR of the task (closed or merged).
+	"pr_closed": "이 작업의 PR이 닫혔거나 병합되어 열려 있지 않습니다.",
+
 	// docs/42: the project's switch (PR or this reviewer) is off.
 	"switched_off": "이 프로젝트에서 이 기능이 꺼져 있습니다.",
 
@@ -152,6 +155,9 @@ var defaultOpTimeouts = map[string]time.Duration{
 	"post_review": 30 * time.Second,
 	// docs/43: diagnose_base has the model call (60 s) and nothing else.
 	"diagnose_base": 70 * time.Second,
+	// docs/45: list_commands reads the repository, the PR list and the
+	// comment pages (no model, no write).
+	"list_commands": 30 * time.Second,
 	"status":        5 * time.Second,
 	"tokens":        5 * time.Second,
 
@@ -202,6 +208,8 @@ type State struct {
 	ReviewMR *HourlyLimiter
 	// Diagnose caps diagnose_base's model calls (docs/43, default 10 per hour).
 	Diagnose *HourlyLimiter
+	// ListCommands caps list_commands (docs/45, pr_commands.list_per_hour, default 1200).
+	ListCommands *HourlyLimiter
 
 	// Broker-wide caps of the W3c writes (D9; per-actor limits live in orchd).
 	CreateProject *HourlyLimiter
@@ -332,6 +340,8 @@ func New(cfg Config, o Options) (*Server, error) {
 			ReviewMR: NewHourlyLimiter(cfg.Limits.ReviewMRPerHour, o.Clock),
 			Diagnose: NewHourlyLimiter(cfg.Limits.DiagnosePerHour, o.Clock),
 
+			ListCommands: NewHourlyLimiter(cfg.listCommandsLimit(), o.Clock),
+
 			CreateProject: NewHourlyLimiter(maxCreateProjectPerHour, o.Clock),
 			CreateGroup:   NewHourlyLimiter(maxCreateGroupPerHour, o.Clock),
 			LinkRemote:    NewHourlyLimiter(maxLinkRemotePerHour, o.Clock),
@@ -361,6 +371,8 @@ func New(cfg Config, o Options) (*Server, error) {
 		"post_review": s.postReviewHandler,
 		// docs/43: the base failure diagnosis (posts nothing).
 		"diagnose_base": s.diagnoseBaseHandler,
+		// docs/45: PR comment commands (reads only; the text stays here).
+		"list_commands": s.listCommandsHandler,
 
 		"projects":         s.projectsHandler,
 		"register_project": s.registerProjectHandler,

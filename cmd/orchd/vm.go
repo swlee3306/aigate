@@ -249,6 +249,9 @@ func (v *vmFlags) provider(st *store.Store, dbPath string) (api.StepProvider, er
 		// docs/43: the base failure diagnosis, only when the allowlist names
 		// ai_review (checked at every failed verification).
 		cfg.Diagnose = bmr
+		// docs/45: `/orch review` PR comments, only when the allowlist also
+		// names pr_commands (checked every round; run by main's poller).
+		cfg.Commands = bmr
 		// W3d-1: a Draft MR/PR only when draft_pr is allowed: the policy's
 		// allowlist (cfg.Policy) or, without a policy file, --publish-allow.
 		cfg.MRAllow = policy.NewAllowlist(splitList(v.PublishAllow)...)
@@ -455,4 +458,17 @@ func buildID() string {
 		}
 	}
 	return "unstamped"
+}
+
+// startCommandPoller runs the provider's PR command poller (docs/45) in the
+// background when it has one; the returned function stops it and waits.
+func startCommandPoller(ctx context.Context, p api.StepProvider) func() {
+	cp, ok := p.(interface{ RunCommandPoller(context.Context) })
+	if !ok {
+		return func() {}
+	}
+	pctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); cp.RunCommandPoller(pctx) }()
+	return func() { cancel(); <-done }
 }

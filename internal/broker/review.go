@@ -60,6 +60,7 @@ type reviewArgs struct {
 	Truncated    bool         `json:"truncated"`
 	OmittedFiles int64        `json:"omitted_files"`
 	Files        []reviewFile `json:"files"`
+	Request      int64        `json:"request"` // docs/45 C-D3: optional, the command's comment id
 }
 
 type reviewFile struct {
@@ -87,7 +88,7 @@ func onlyKeys(m map[string]json.RawMessage, allowed ...string) bool {
 func decodeReviewArgs(raw json.RawMessage) (reviewArgs, bool) {
 	var a reviewArgs
 	var top map[string]json.RawMessage
-	if json.Unmarshal(raw, &top) != nil || top == nil || !onlyKeys(top, reviewArgKeys...) || len(top) != len(reviewArgKeys) {
+	if json.Unmarshal(raw, &top) != nil || top == nil || !onlyKeys(top, append(reviewArgKeys, "request")...) || len(top) != len(reviewArgKeys)+requestKeyCount(top) {
 		return a, false
 	}
 	var files []map[string]json.RawMessage
@@ -105,7 +106,7 @@ func decodeReviewArgs(raw json.RawMessage) (reviewArgs, bool) {
 		return a, false
 	}
 	_, err := dec.Token()
-	return a, err == io.EOF
+	return a, err == io.EOF && requestOK(top, a.Request)
 }
 
 // ---------- the opinion ----------
@@ -139,6 +140,7 @@ type reviewTarget struct {
 	omitted   int64
 	diff      string // docs/40: the diff the reviewer saw (evidence check)
 	reviewer  string // docs/39: openai, claude or codex
+	request   int64  // docs/45: the command's comment id (0: automatic review)
 }
 
 func (s *Server) reviewMRHandler(ctx context.Context, raw json.RawMessage) (any, *OpError) {
@@ -267,7 +269,7 @@ func (s *Server) reviewTargetFor(ctx context.Context, row Project, a reviewArgs,
 	}
 	return reviewTarget{rp: rv, repo: repo, branch: "orch/" + strconv.FormatInt(a.Task, 10), base: info.DefaultBranch,
 		task: a.Task, iid: a.IID, head: a.Head, files: files, sent: len(a.Files), truncated: a.Truncated, omitted: a.OmittedFiles,
-		diff: a.Diff, reviewer: reviewerOpenAI}, nil
+		diff: a.Diff, reviewer: reviewerOpenAI, request: a.Request}, nil
 }
 
 // check reads the open PR of orch/<task> live (number, head sha, draft) and
@@ -289,9 +291,9 @@ func (t reviewTarget) check(ctx context.Context) *OpError {
 	if _, ok := reviewerHeaders[t.reviewer]; !ok {
 		return &OpError{Code: "bad_request"}
 	}
-	marker := reviewMarker(t.task, t.head, t.reviewer)
+	marker := t.marker()
 	legacy := ""
-	if t.reviewer == reviewerOpenAI {
+	if t.reviewer == reviewerOpenAI && t.request == 0 {
 		// docs/39: a comment of the docs/38 marker (no reviewer) is OpenAI's.
 		legacy = legacyReviewMarker(t.task, t.head)
 	}
@@ -749,7 +751,7 @@ func buildReviewComment(t reviewTarget, op ReviewOpinion) (string, error) {
 	}
 	for {
 		var b strings.Builder
-		b.WriteString(reviewMarker(t.task, t.head, t.reviewer) + "\n")
+		b.WriteString(t.marker() + "\n")
 		b.WriteString(hdr[0] + "\n")
 		b.WriteString(hdr[1] + "\n\n")
 		b.WriteString(summaryFor(summary, len(lines)) + "\n\n")
@@ -762,7 +764,7 @@ func buildReviewComment(t reviewTarget, op ReviewOpinion) (string, error) {
 		if t.truncated {
 			b.WriteString("\n변경이 커서 " + strconv.Itoa(t.sent) + "개 파일만 검토했고 " + strconv.FormatInt(t.omitted, 10) + "개는 보지 않았습니다.\n")
 		}
-		out := b.String()
+		out := noCommandLines(b.String()) // docs/45 C-D6
 		if runes(out) <= maxReviewCommentRune || len(lines) == 0 {
 			return out, nil
 		}

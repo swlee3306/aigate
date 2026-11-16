@@ -549,3 +549,26 @@ docs/44 구현. 사용자 결정으로 트리거는 글자 단추 `관리 ▾` �
 
 확인하지 못한 것: 실제 모델 출력(새 지시 문장을 따르는지, 실서버 댓글 모양), GitHub·GitLab에서 코드 영역이 실제로 그렇게 보이는지.
 반영 메모: 댓글 정화·모순 규칙은 broker만 바꾸면 된다. 다만 지시 문장은 `reviewprompt`를 orchd도 컴파일해 CLI 리뷰어(Claude·Codex) 프롬프트에 넣으므로, 그 리뷰어들에게 새 규칙이 가려면 orchd도 다시 빌드·교체해야 한다(OpenAI 리뷰는 broker 교체만으로 적용).
+
+### PR 코멘트 명령 /orch review 구현 (로컬 브랜치 impl/cmds, 서버 반영 전)
+docs/45 구현. 코멘트 원문은 브로커 밖으로 나가지 않고, orchd는 `{comment_id, author, reviewer}`만 받는다(author는 형식만 확인하고 버림).
+
+만든 것
+- broker `list_commands`(`internal/broker/commands.go`): 엄격한 인자 `{repo, task, iid, head}` → 제공자 연결 행 → `broker.json`의 `pr_commands.authors`가 없거나 비면 제공자 호출 없이 `{"commands":[]}` → 시간당 제한(`pr_commands.list_per_hour`, 기본 1200) → 저장소·PR 라이브 확인(열린 PR 없음 `pr_closed`, 번호·head·Draft 불일치 `pr_mismatch`) → 기존 GET 코멘트 목록(`per_page`,`page`만, 허용 API 표 변경 없음; 같은 응답에서 id와 작성자 GitHub `user.login`/GitLab `author.username`도 읽음, GitLab 시스템 노트 제외) → 첫 줄이 `<!-- orch-ai-review `인 orch 코멘트 건너뜀 → 작성자 목록(대소문자 무시 비교) → C-D1 문법의 **첫** 명령 줄(코드 펜스 ```/~~~ 안·`>` 인용 줄은 제외, 앞뒤 공백·탭 허용, 그 밖은 글자 그대로) → 최신 id부터 최대 5개. 새 오류 코드는 `pr_closed` 하나, 연산 시간 30초(orchd 쪽 33초).
+- `review_mr`/`post_review`에 선택 인자 `request`(양수 정수, 0·음수·문자열·null은 `bad_request`): 마커가 `<!-- orch-ai-review task:N head:SHA reviewer:R req:ID -->`가 되고 같은 req는 한 번만(`already_posted`). 자동 리뷰 마커·본문은 그대로이며 자동 리뷰 마커가 있어도 요청 리뷰는 막히지 않는다.
+- C-D6: 리뷰 코멘트를 만든 뒤 새 함수 `noCommandLines`가 줄 시작(공백·탭·NBSP 포함)의 `/orch`를 대소문자 무시로 제거(`buildReviewComment`에서 한 줄 호출).
+- 설정: `broker.json`의 선택 항목 `pr_commands: {authors: [...], list_per_hour: n}`. 로그인은 GitHub 로그인 또는 GitLab 사용자 이름 모양, 중복(대소문자 무시) 거부, 최대 50개, `list_per_hour` 0 이하 거부, 다른 키 거부.
+- orchd(`internal/orch/steps/pr_commands.go`): `RunCommandPoller`가 60초마다, 허용 목록에 `pr_commands`와 AI 리뷰 조건(`draft_pr`+`ai_review`)이 모두 있을 때만, `mr_state=created`이고 최근 3일 안에 갱신된 최신 작업 10개(최근 200개 중에서 고름)에 `list_commands`를 부른다. 새 코멘트 id마다: 리뷰어 미지정이면 정책의 `ai_review_reviewers` 전체, 지정했는데 정책 목록에 없으면 `switched_off`(실행 안 함), 원장의 그 작업 `accepted`가 최근 1시간 3개 이상이면 `rate_limited`. id를 `<보고서 폴더>/<task>.commands.json`(0600, 임시 파일+rename, 최대 50개)에 **먼저** 기록한 뒤 원장 `pr_command`(task, command, reviewer, comment_id, code; 글·작성자 없음)를 쓰고, `accepted`면 기존 리뷰 경로(`runReviews`, 기존 diff 수집·스위치·정책)를 `request`=코멘트 id로 실행해 리뷰어별 기존 `ai_review` 원장 기록을 남긴다. `pr_closed`면 같은 파일에 `closed:true`로 그 작업 폴링 중지. 목록 실패는 로그 한 줄 후 다음 주기에. 상태 파일이 깨졌거나 저장·원장 기록이 실패하면 실행하지 않는다.
+- 연결: `cmd/orchd/vm.go`에서 `cfg.Commands = bmr`, `main.go`에서 `d.Run` 동안 폴러를 돌리고 끝나면 멈추고 기다림. 정책 `KnownKinds`에 `pr_commands`, `publish.KindPRCommands`.
+
+시험
+- broker(`commands_test.go`): `TestCommandGrammar`, `TestListCommandsGitHubReturnsOnlyStructuredValues`(표식 문자열이 응답·로그에 없음, 요청 모양·허용 표 확인, 게시·모델 호출 0), `TestListCommandsAtMostFiveNewestFirst`, `TestListCommandsInertWithoutAuthors`(제공자 호출 0), `TestListCommandsPRChecks`(`pr_closed`/`pr_mismatch`, 그때 코멘트를 읽지 않음), `TestListCommandsGitLab`(시스템 노트 제외), `TestListCommandsStrictArgsAndLimit`, `TestPRCommandsConfig`, `TestReviewRequestMarker`, `TestNoCommandLines`, `TestReviewCommentNeverHasACommandLine`. `TestOpAllowlist`·`TestOpAllowlistIncludesOnlyNewOps`에 `list_commands`만 추가. 허용 API 표 시험(`TestGitHubReviewRowsExact` 등)은 손대지 않고 통과.
+- orchd(`pr_commands_test.go`): `TestPRCommandsNothingWithoutPolicyKinds`(호출 0), `TestPRCommandsTaskSelection`(10개·최신순·3일), `TestPRCommandsRunTheReviewOnceAcrossRestart`(새 Provider로 재시작해도 재처리 없음, 파일 0600, 원장 필드 정확히 5개), `TestPRCommandsClosedStopsPolling`, `TestPRCommandsHourlyCapPerPR`, `TestPRCommandsReviewerArgument`(정책 파일의 리뷰어 목록, 정책에서 `pr_commands`를 빼면 호출 0), `TestPRCommandsFailuresLeaveTaskAlone`, `TestPRCommandsPollerStopsWithContext`, `TestBrokerMRListCommands`(보내는 인자 정확히 4개, 이상한 응답은 `upstream_error`), `TestBrokerMRReviewRequestSendsTheRequest`; `policy.TestPRCommandsKind`; `cmd/orchd TestStartCommandPoller`.
+
+확인하지 못한 것: 실제 GitHub·GitLab 코멘트 목록 응답(id·`user.login`·`author.username` 모양은 가짜 서버로만)과 실제 작성자 로그인 비교, 실서버에서 폴링 주기와 부하, 실제 PR에 요청 리뷰 코멘트가 올라가는 모습, 실제 Claude/Codex 요청 리뷰.
+
+서버에서 켜는 법(서버 반영 후, 사람이 직접): 정책 파일 허용 목록에 `pr_commands`를 더하고(`draft_pr`, `ai_review`도 있어야 함), `/etc/orch-broker/broker.json`에 `"pr_commands": {"authors": ["<GitHub 로그인>"]}`를 넣은 뒤 브로커 재시작. 토큰 주인 계정을 authors에 넣어도 orch 자신의 코멘트(마커 줄)는 건너뛰지만, 사람 명령도 같은 계정으로 쓰게 되니 계정을 확인하고 넣을 것.
+
+운영 참고: 정책 허용 목록에 `pr_commands`를 더하면 정책 해시가 바뀌어, 그때 진행 중인 작업은 게시 단계에서 "정책이 바뀜" 승인 대기로 멈춘다(기존 동작). 명령은 최대 한 번 처리라서, 받아들인 직후 orchd가 재시작돼 리뷰가 취소되면 다시 실행하지 않는다(코멘트를 새로 달아야 함).
+
+반영 순서: **broker 먼저, 그다음 orchd, 마지막에 `broker.json`의 `pr_commands` 항목.** 옛 broker는 설정의 모르는 키를 거부하므로 새 broker 바이너리 전에 `pr_commands`를 넣으면 브로커가 시작하지 못한다. 섞인 상태: 옛 broker+새 orchd는 정책에 `pr_commands`가 있을 때만 주기마다 `unknown_op` 로그 한 줄(작업·자동 리뷰 영향 없음; 정책에 없으면 호출 자체가 없음), 요청 리뷰는 옛 broker가 `request`를 `bad_request`로 거부. 새 broker+옛 orchd는 `list_commands`를 아무도 부르지 않아 아무 일 없음(자동 리뷰 마커·본문 동일).

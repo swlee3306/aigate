@@ -72,6 +72,13 @@ func (p *Provider) aiReviewAllowed() bool {
 	return allow.Permit(publish.KindDraftPR) == nil && allow.Permit(publish.KindAIReview) == nil
 }
 
+// ReviewRequester is an MRReviewer that can also run a review a PR comment
+// command asked for (docs/45): request is the command's comment id, which
+// the broker puts in the marker (one comment per request). BrokerMR is one.
+type ReviewRequester interface {
+	ReviewMRRequest(ctx context.Context, t store.Task, iid int64, reviewer string, request int64) string
+}
+
 // startReview runs each reviewer of the policy in its own goroutine (they
 // never delay or fail the MR step, and one reviewer's failure does not stop
 // another) when a reviewer is wired in and the allowlist allows it.
@@ -79,8 +86,13 @@ func (p *Provider) startReview(ctx context.Context, t store.Task, iid int64) {
 	if p.cfg.Review == nil || !p.aiReviewAllowed() {
 		return
 	}
-	wctx := context.WithoutCancel(ctx)
-	for _, rv := range p.reviewers() {
+	p.runReviews(context.WithoutCancel(ctx), t, iid, p.reviewers(), 0)
+}
+
+// runReviews starts one goroutine per reviewer (request 0: the automatic
+// review; else the review a command asked for, docs/45).
+func (p *Provider) runReviews(wctx context.Context, t store.Task, iid int64, reviewers []string, request int64) {
+	for _, rv := range reviewers {
 		limit := p.reviewTimeout
 		if limit <= 0 {
 			limit = reviewHookTimeout
@@ -104,7 +116,11 @@ func (p *Provider) startReview(ctx context.Context, t store.Task, iid int64) {
 			}()
 			cctx, cancel := context.WithTimeout(wctx, limit)
 			defer cancel()
-			code = p.cfg.Review.ReviewMR(cctx, t, iid, rv)
+			if rr, ok := p.cfg.Review.(ReviewRequester); ok && request > 0 {
+				code = rr.ReviewMRRequest(cctx, t, iid, rv, request)
+			} else if request == 0 {
+				code = p.cfg.Review.ReviewMR(cctx, t, iid, rv)
+			}
 			if !mrCodeRe.MatchString(code) {
 				code = mrCodeInternal
 			}
@@ -137,6 +153,19 @@ func (p *Provider) recordReview(ctx context.Context, id int64, reviewer, code st
 // base or the task's own base) and calls review_mr (openai) or has the CLI
 // reviewer read it on the agent VM and calls post_review (claude, codex).
 func (b *BrokerMR) ReviewMR(ctx context.Context, t store.Task, iid int64, reviewer string) string {
+	return b.reviewMR(ctx, t, iid, reviewer, 0)
+}
+
+// ReviewMRRequest is ReviewMR for a PR comment command (docs/45): the
+// broker gets "request" (the comment id) and marks the comment with it.
+func (b *BrokerMR) ReviewMRRequest(ctx context.Context, t store.Task, iid int64, reviewer string, request int64) string {
+	if request < 1 {
+		return mrCodeBadRequest
+	}
+	return b.reviewMR(ctx, t, iid, reviewer, request)
+}
+
+func (b *BrokerMR) reviewMR(ctx context.Context, t store.Task, iid int64, reviewer string, request int64) string {
 	if !headRe.MatchString(t.HeadSHA) || t.ID < 1 || t.ID > 999999999 || iid < 1 || iid > 999999999 {
 		return mrCodeBadRequest
 	}
@@ -168,11 +197,14 @@ func (b *BrokerMR) ReviewMR(ctx context.Context, t store.Task, iid int64, review
 		files = append(files, map[string]any{"path": f})
 	}
 	if reviewer != reviewerOpenAI {
-		return b.cliReview(ctx, t, iid, reviewer, sel, files)
+		return b.cliReview(ctx, t, iid, reviewer, sel, files, request)
 	}
 	args := map[string]any{
 		"repo": t.Repo, "task": t.ID, "iid": iid, "head": t.HeadSHA,
 		"diff": sel.diff, "truncated": sel.omitted > 0, "omitted_files": sel.omitted, "files": files,
+	}
+	if request > 0 {
+		args["request"] = request // docs/45
 	}
 	return b.callPosted(ctx, "review_mr", args)
 }

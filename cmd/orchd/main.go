@@ -207,6 +207,7 @@ func run(args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	defer startCommandPoller(ctx, provider)() // docs/45; stopped when Run returns
 	if err := d.Run(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "orchd:", err)
 		return 1
