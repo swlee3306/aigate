@@ -62,7 +62,7 @@ node --test "internal/orch/web/test/*.test.js"
 go test ./e2e -count=1                      # gate end-to-end scenarios
 ```
 
-At the time of the last full run (2026-11-13): 1,787 top-level Go tests across 38 packages with `-race`, and 317 web-console tests, all passing.
+At the time of the last full run (2026-11-16): 1,851 top-level Go tests across 38 packages with `-race` (2 manual dev-server tests skipped), and 332 web-console tests, all passing.
 
 ## Install and operate
 
@@ -73,11 +73,11 @@ Provisioning and installation are scripted and documented, not one-click:
 
 ## Status and verification boundaries
 
-This is a working personal system, built in milestones (gate, orchestrator, web console W1 to W3g). The results documents separate what was **observed** from what was **inferred**.
+This is a working personal system, built in milestones (gate, orchestrator, web console W1 to W3h, plus W3d-1). The results documents separate what was **observed** from what was **inferred**.
 
-- Observed on the real server: signed project creation and linking for GitLab and GitHub, per-repository deploy keys, clone, publish, and (W3g) deleting a remote repository, the local copy and the registry entry with one signature, and detaching a deploy key together with the removal. See `docs/29` and `docs/31`.
+- Observed on the real server: signed project creation and linking for GitLab and GitHub, per-repository deploy keys, clone, publish, and (W3g) deleting a remote repository, the local copy and the registry entry with one signature, and detaching a deploy key together with the removal, and (W3d-1) a Draft pull request appearing on GitHub when a task finishes (a human merges; the tool never does). See `docs/29`, `docs/31`, `docs/33` and `docs/35` (in Korean).
 - Not verified, and said so in the docs: removing a shared GitLab deploy key from a second project on a real GitLab, real-passkey signing for every screen, and some error screens that were only exercised against fakes.
-- Known open decision: binding the deploy-key fingerprint into the signed change for GitLab (`docs/31` section 8).
+- Decided: for GitLab, the deploy-key fingerprint signed at creation is stored in the registry (v5) and compared when the key is detached (W3h, `docs/33`). A real GitLab Draft MR and key detach have not been tried on the real server yet.
 
 ## Not included
 
