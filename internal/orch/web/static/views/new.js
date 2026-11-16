@@ -119,6 +119,32 @@ export function submitErrorText(err) {
   return '서버에서 오류가 발생했습니다. 잠시 후 다시 시도하세요.';
 }
 
+// Repository sync (POST /api/v1/repos/sync, docs/36 S-D6): one fixed line per
+// status. unsupported says nothing; no status ever blocks the submit.
+export const SYNC_TEXT = {
+  up_to_date: '원격과 같은 최신 상태입니다',
+  updated: '원격의 새 커밋을 가져왔습니다',
+  ahead: '이 서버에만 있는 커밋이 있어 가져오지 않았습니다',
+  diverged: '원격과 갈라져 있어 가져오지 않았습니다. 관리자가 정리해야 합니다',
+  dirty: '작업 폴더에 저장하지 않은 변경이 있어 가져오지 않았습니다',
+  busy: '이 저장소의 작업이 진행 중이라 지금은 가져오지 않았습니다',
+  detached: 'HEAD가 브랜치에 있지 않아 가져오지 않았습니다',
+  failed: '원격에서 가져오지 못했습니다. 이전 상태로 진행합니다',
+};
+const SHORT_SHA_RE = /^[0-9a-f]{12}$/;
+
+// syncText is the line shown for a sync answer ('' = nothing). Anything that
+// is not a known answer (an error, an unknown status) is the failed line.
+export function syncText(res) {
+  const status = res && typeof res === 'object' && typeof res.status === 'string' ? res.status : '';
+  if (status === 'unsupported') return '';
+  if (!Object.prototype.hasOwnProperty.call(SYNC_TEXT, status)) return SYNC_TEXT.failed;
+  if (status === 'updated' && SHORT_SHA_RE.test(res.previous) && SHORT_SHA_RE.test(res.head)) {
+    return SYNC_TEXT.updated + ' (' + res.previous + ' → ' + res.head + ')';
+  }
+  return SYNC_TEXT[status];
+}
+
 function defaultNavigate(hash) {
   globalThis.location.hash = hash;
 }
@@ -152,7 +178,7 @@ export function classChoices(policy) {
 
 const note = (t, cls) => el('p', { class: cls ? ['note', cls] : 'note' }, t);
 
-// renderNewForm builds the form and wires it. env: {repos, policy, post,
+// renderNewForm builds the form and wires it. env: {repos, policy, get, post,
 // navigate, signal}. All state lives in this closure.
 function renderNewForm(env) {
   const repos = cleanRepos(env.repos);
@@ -164,6 +190,8 @@ function renderNewForm(env) {
     problem: null, // why the form can not be submitted right now
     keys: new Map(), // content fingerprint -> idempotency key (cleared on success)
     msg: null, // result of the last submit {text, kind}
+    syncing: 0, // repository syncs in flight (the submit waits for them)
+    syncSeq: 0, // the newest sync; older answers are ignored
   };
   const h = {};
 
@@ -171,7 +199,7 @@ function renderNewForm(env) {
   const headOf = (r) => (r && typeof r.head === 'string' && /^[0-9a-f]{7,64}$/.test(r.head) ? r.head : '');
 
   // --- controls ---
-  h.repo = el('select', { id: 'f-repo', 'data-focus-key': 'repo', on: { change: () => { setBaseFromRepo(); recompute(); } } },
+  h.repo = el('select', { id: 'f-repo', 'data-focus-key': 'repo', on: { change: () => { setBaseFromRepo(); recompute(); syncRepo(); } } },
     repos.map((r) => el('option', { value: r.path }, repoLabel(r.path))));
   h.repo.value = repos[0].path;
   h.base = el('input', {
@@ -179,6 +207,8 @@ function renderNewForm(env) {
     'data-focus-key': 'base', on: { input: () => recompute(), change: () => recompute() },
   });
   h.baseChips = el('div', { class: 'row chips', 'aria-label': '기준 커밋 빠른 선택' });
+  h.sync = el('p', { class: 'note', id: 'f-sync', role: 'status' });
+  h.sync.hidden = true;
   if (classes.length > 0) {
     h.cls = el('select', { id: 'f-class', 'data-focus-key': 'class', on: { change: () => recompute() } },
       classes.map((c) => el('option', { value: c }, c)));
@@ -234,6 +264,70 @@ function renderNewForm(env) {
     chips.forEach((c) => h.baseChips.appendChild(c));
   }
 
+  function showSync(text, kind) {
+    clear(h.sync);
+    h.sync.setAttribute('class', kind ? 'note ' + kind : 'note');
+    if (text) h.sync.appendChild(globalThis.document.createTextNode(text));
+    h.sync.hidden = !text;
+  }
+
+  // syncRepo asks the server to bring the selected repository up to date with
+  // its remote (fast-forward only), then reads the repository list again and
+  // puts the new HEAD into the base field, unless the user has changed the
+  // repository or the base meanwhile. The submit waits while a sync runs; any
+  // answer (an error included) lets it go on with what is there.
+  async function syncRepo() {
+    const r = repoByPath(h.repo.value);
+    if (!r || typeof env.post !== 'function') return;
+    const seq = ++st.syncSeq;
+    const path = r.path;
+    const oldHead = headOf(r);
+    st.syncing++;
+    syncButton();
+    showSync('원격에서 최신 커밋을 확인하는 중…', '');
+    let res = null;
+    try {
+      res = await env.post('/api/v1/repos/sync', { repo: path });
+      if (res && res.status !== 'unsupported' && typeof env.get === 'function') {
+        await refreshRepo(path);
+      }
+    } catch {
+      // the line below says "proceeding with the previous state"
+    } finally {
+      st.syncing--;
+    }
+    if (env.signal && env.signal.aborted) return;
+    if (seq === st.syncSeq) {
+      const text = syncText(res);
+      const status = res && typeof res.status === 'string' ? res.status : '';
+      let kind = '';
+      if (status === 'up_to_date' || status === 'updated') kind = 'ok';
+      else if (text === SYNC_TEXT.failed || status === 'diverged') kind = 'err';
+      showSync(text, kind);
+      const now = repoByPath(h.repo.value);
+      if (now && now.path === path) {
+        const cur = typeof h.base.value === 'string' ? h.base.value.trim() : '';
+        if (cur === oldHead || cur === '') h.base.value = headOf(now);
+        paintChips(now);
+      }
+    }
+    recompute();
+  }
+  // refreshRepo copies the server's current HEAD and branches of path into
+  // the list the form uses (the list itself keeps its order and entries).
+  async function refreshRepo(path) {
+    try {
+      const fresh = cleanRepos(await env.get('/api/v1/repos')).find((x) => x.path === path);
+      const r = repoByPath(path);
+      if (fresh && r) {
+        r.head = fresh.head;
+        r.branches = fresh.branches;
+      }
+    } catch {
+      // keep the cached entry
+    }
+  }
+
   // current reads the form into a request body, or the reason it can not be sent.
   function current() {
     const repo = repoByPath(h.repo.value);
@@ -284,7 +378,7 @@ function renderNewForm(env) {
   // aria-disabled (not disabled) like the task page: a real disabled attribute
   // would throw the keyboard focus off the button the user just pressed.
   // onSubmit guards the same conditions, so a click on it does nothing.
-  const blocked = () => st.busy || st.done || !!st.problem;
+  const blocked = () => st.busy || st.done || st.syncing > 0 || !!st.problem;
   function syncButton() {
     h.submit.setAttribute('aria-disabled', blocked() ? 'true' : 'false');
     h.submit.setAttribute('aria-busy', st.busy ? 'true' : 'false');
@@ -300,7 +394,7 @@ function renderNewForm(env) {
   const fingerprint = (b) => JSON.stringify([b.repo, b.base, b.prompt, b.class, b.agent]);
 
   async function onSubmit() {
-    if (st.busy || st.done) return; // double click, Enter spam: one request
+    if (st.busy || st.done || st.syncing > 0) return; // double click, Enter spam: one request; a sync in flight
     // st.problem is re-derived below (recompute): a stale problem must not
     // block a form the user has just fixed without an input event.
     const before = st.shown;
@@ -365,6 +459,7 @@ function renderNewForm(env) {
           el('label', { for: 'f-base' }, '기준 커밋(base)'),
           h.base,
           h.baseChips,
+          h.sync,
           el('small', { class: 'hint' }, '기본값은 저장소의 현재 HEAD입니다. 직접 입력하거나 브랜치를 고를 수 있습니다.'),
         ]),
         el('div', { class: 'row fields2' }, [
@@ -396,6 +491,7 @@ function renderNewForm(env) {
   ]);
   setBaseFromRepo();
   recompute();
+  syncRepo();
   return root;
 }
 
@@ -418,7 +514,7 @@ export async function newView(ctx) {
         ]));
         return;
       }
-      replaceContent(ctx.root, renderNewForm({ repos, policy, post: ctx.post, navigate, signal: ctx.signal }));
+      replaceContent(ctx.root, renderNewForm({ repos, policy, get: ctx.get, post: ctx.post, navigate, signal: ctx.signal }));
     } catch (err) {
       if (ctx.signal && ctx.signal.aborted) return;
       const pane = errorPane(err, '#/tasks', '← 작업 목록');

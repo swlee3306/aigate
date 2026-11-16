@@ -95,17 +95,33 @@ test('newIdempotencyKey: 32 alphanumerics from crypto, no modulo bias, never Mat
 
 const created = { id: 77, repo: '/srv/repos/calc', base: 'x', prompt: 'p', class: 'docs', agent: 'claude', state: 'queued', attempts: 0, created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z' };
 
+// mount: the repository sync the form starts on its own is answered by
+// over.sync (default: unsupported) and recorded in ctx.syncs, so ctx.posts
+// holds only the task submits.
 async function mount(over) {
   over = over || {};
   const routes = {
     '/api/v1/repos': over.repos || fx('repos.json'),
     '/api/v1/policy': over.policy || fx('policy.json'),
     'POST /api/v1/tasks': over.post || (() => created),
+    'POST /api/v1/repos/sync': over.sync || ((body) => ({ status: 'unsupported', head: '' })),
   };
   const ctx = fakeCtx(routes);
+  divertSyncs(ctx);
   await newView(ctx);
   await ctx.settle();
   return ctx;
+}
+function divertSyncs(ctx) {
+  const post = ctx.post;
+  ctx.syncs = [];
+  ctx.post = (path, body, opts) => {
+    if (path !== '/api/v1/repos/sync') return post(path, body, opts);
+    ctx.syncs.push(body);
+    const p = post(path, body, opts);
+    ctx.posts.pop();
+    return p;
+  };
 }
 const fill = (root, o) => {
   const f = Object.assign({ goal: 'README 오타를 고친다', scope: 'README.md', done: '', avoid: '' }, o || {});
@@ -463,4 +479,160 @@ test('TestNewViewRepoLabelsKeepTheTail', async () => {
   const opts = findAll(ctx.root, (e) => e.tagName === 'OPTION' && e.getAttribute('value') && e.getAttribute('value').startsWith('/srv/'));
   assert.equal(opts.length, 2);
   assert.notEqual(text(opts[0]), text(opts[1]));
+});
+
+// ---- repository sync (docs/36 S-D6) ------------------------------------------
+
+const { syncText, SYNC_TEXT } = N;
+const syncLine = (root) => byId(root, 'f-sync');
+const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+// mountRaw mounts without waiting for pending requests (a gated sync would
+// keep settle() waiting).
+async function mountRaw(routes) {
+  const ctx = fakeCtx(Object.assign({
+    '/api/v1/repos': fx('repos.json'),
+    '/api/v1/policy': fx('policy.json'),
+    'POST /api/v1/tasks': () => created,
+  }, routes));
+  divertSyncs(ctx);
+  await newView(ctx);
+  await flush();
+  return ctx;
+}
+
+test('syncText: fixed lines, unsupported silent, anything else is the failed line', () => {
+  for (const [st, line] of Object.entries(SYNC_TEXT)) {
+    if (st !== 'updated') assert.equal(syncText({ status: st, head: 'a'.repeat(12) }), line);
+  }
+  assert.equal(syncText({ status: 'unsupported' }), '');
+  assert.equal(syncText({ status: 'updated', previous: '0123456789ab', head: 'fedcba987654' }),
+    '원격의 새 커밋을 가져왔습니다 (0123456789ab → fedcba987654)');
+  // a head that is not 12 hex characters is never shown
+  assert.equal(syncText({ status: 'updated', previous: '<img>', head: 'fedcba987654' }), SYNC_TEXT.updated);
+  for (const bad of [null, undefined, {}, { status: 'weird' }, { status: '__proto__' }, 'updated', { status: 7 }]) {
+    assert.equal(syncText(bad), SYNC_TEXT.failed, JSON.stringify(bad));
+  }
+});
+
+test('TestNewViewSyncsSelectedRepoAndFillsNewHead', async () => {
+  const repos = fx('repos.json');
+  const newHead = 'fedcba9876543210fedcba9876543210fedcba98';
+  const ctx = await mount({
+    sync: (body) => (body.repo === repos[0].path
+      ? { status: 'updated', previous: repos[0].head.slice(0, 12), head: newHead.slice(0, 12) }
+      : { status: 'up_to_date', head: repos[1].head.slice(0, 12) }),
+  });
+  assert.deepEqual(ctx.syncs, [{ repo: repos[0].path }], 'the selected repository is synced on load');
+  assert.match(text(syncLine(ctx.root)), /원격의 새 커밋을 가져왔습니다 \(0123456789ab → fedcba987654\)/);
+  assert.equal(syncLine(ctx.root).hidden, false);
+  assert.equal(ctx.calls.filter((c) => c === '/api/v1/repos').length, 2, 'the list is read again after the sync');
+
+  // a server that really moved HEAD: the base follows it
+  const moved = structuredClone(repos);
+  moved[0].head = newHead;
+  let n = 0;
+  const c2 = await mountRaw({
+    '/api/v1/repos': () => (n++ === 0 ? structuredClone(repos) : structuredClone(moved)),
+    'POST /api/v1/repos/sync': () => ({ status: 'updated', previous: repos[0].head.slice(0, 12), head: newHead.slice(0, 12) }),
+  });
+  await c2.settle();
+  assert.equal(byId(c2.root, 'f-base').value, newHead);
+  const chip = findAll(c2.root, (e) => e.getAttribute('data-base') === 'HEAD')[0];
+  assert.match(text(chip), /fedcba987654/);
+  // choosing another repository syncs that one
+  setField(c2.root, 'f-repo', repos[1].path);
+  await c2.settle();
+  assert.deepEqual(c2.syncs.map((b) => b.repo), [repos[0].path, repos[1].path]);
+  assert.equal(byId(c2.root, 'f-base').value, repos[1].head);
+  // and the submit carries the new HEAD of the first one
+  setField(c2.root, 'f-repo', repos[0].path);
+  await c2.settle();
+  fill(c2.root);
+  click(submitBtn(c2.root)); await c2.settle();
+  assert.equal(c2.posts.length, 1);
+  assert.equal(c2.posts[0].body.base, newHead);
+});
+
+test('TestNewViewSubmitWaitsForSync', async () => {
+  const g = gate();
+  const ctx = await mountRaw({ 'POST /api/v1/repos/sync': async () => { await g.p; return { status: 'up_to_date', head: 'a'.repeat(12) }; } });
+  fill(ctx.root);
+  const btn = submitBtn(ctx.root);
+  assert.equal(btn.getAttribute('aria-disabled'), 'true', 'blocked while the sync runs');
+  assert.equal(btn.hasAttribute('disabled'), false);
+  click(btn); await flush();
+  assert.equal(ctx.posts.length, 0, 'nothing sent during the sync');
+  g.go();
+  await ctx.settle();
+  assert.equal(btn.getAttribute('aria-disabled'), 'false');
+  click(btn); await ctx.settle();
+  assert.equal(ctx.posts.length, 1);
+});
+
+test('TestNewViewSyncUnsupportedIsSilent', async () => {
+  const ctx = await mount();
+  assert.equal(ctx.syncs.length, 1);
+  assert.equal(syncLine(ctx.root).hidden, true);
+  assert.equal(text(syncLine(ctx.root)), '');
+  assert.deepEqual(ctx.calls.sort(), ['/api/v1/policy', '/api/v1/repos'], 'no second list read');
+});
+
+test('TestNewViewSyncStatusLinesNeverBlockSubmit', async () => {
+  const answers = {
+    up_to_date: () => ({ status: 'up_to_date', head: '0123456789ab' }),
+    ahead: () => ({ status: 'ahead', head: '0123456789ab' }),
+    diverged: () => ({ status: 'diverged', head: '0123456789ab' }),
+    dirty: () => ({ status: 'dirty', head: '0123456789ab' }),
+    busy: () => ({ status: 'busy', head: '0123456789ab' }),
+    detached: () => ({ status: 'detached', head: '0123456789ab' }),
+    failed: () => ({ status: 'failed', head: '0123456789ab' }),
+    error: () => { throw apiError(500, 'internal', 'SECRET /srv/repos ssh://git@git.example'); },
+    rate: () => { throw apiError(429, 'sync_rate_limited', 'SECRET'); },
+    network: () => { throw apiError(0, 'network', 'SECRET'); },
+  };
+  for (const [name, sync] of Object.entries(answers)) {
+    const ctx = await mount({ sync });
+    const want = SYNC_TEXT[name] || SYNC_TEXT.failed;
+    assert.equal(text(syncLine(ctx.root)), want, name);
+    assert.doesNotMatch(text(ctx.root), /SECRET|git\.example/, name);
+    assert.equal(byId(ctx.root, 'f-base').value, fx('repos.json')[0].head, name + ': the previous base stays');
+    fill(ctx.root);
+    click(submitBtn(ctx.root)); await ctx.settle();
+    assert.equal(ctx.posts.length, 1, name + ': the submit goes on');
+  }
+});
+
+test('TestNewViewSyncKeepsUserChoices', async () => {
+  const repos = fx('repos.json');
+  // the user typed a base while the sync ran: it is not overwritten
+  const g = gate();
+  const moved = structuredClone(repos);
+  moved[0].head = 'f'.repeat(40);
+  let n = 0;
+  const ctx = await mountRaw({
+    '/api/v1/repos': () => (n++ === 0 ? structuredClone(repos) : structuredClone(moved)),
+    'POST /api/v1/repos/sync': async () => { await g.p; return { status: 'updated', previous: '0123456789ab', head: 'ffffffffffff' }; },
+  });
+  setField(ctx.root, 'f-base', 'fix-1');
+  g.go();
+  await ctx.settle();
+  assert.equal(byId(ctx.root, 'f-base').value, 'fix-1');
+
+  // the user switched repositories while the first sync ran: only the newest
+  // answer is shown and the first one does not touch the form
+  const g1 = gate();
+  const c2 = await mountRaw({
+    'POST /api/v1/repos/sync': async (body) => {
+      if (body.repo === repos[0].path) { await g1.p; return { status: 'diverged', head: '0123456789ab' }; }
+      return { status: 'up_to_date', head: '89abcdef0123' };
+    },
+  });
+  setField(c2.root, 'f-repo', repos[1].path);
+  await flush();
+  assert.equal(text(syncLine(c2.root)), SYNC_TEXT.up_to_date);
+  assert.equal(submitBtn(c2.root).getAttribute('aria-disabled'), 'true', 'still waiting for the first sync');
+  g1.go();
+  await c2.settle();
+  assert.equal(text(syncLine(c2.root)), SYNC_TEXT.up_to_date, 'the stale answer is ignored');
+  assert.equal(byId(c2.root, 'f-base').value, repos[1].head);
 });
