@@ -121,8 +121,11 @@ func TestReviewRejectsBadCallsBeforeTheCLI(t *testing.T) {
 		"openai":       func() error { _, err := f.vm.Review(ctx, task, "openai", "p"); return err },
 		"bad task":     func() error { _, err := f.vm.Review(ctx, "7; id", "claude", "p"); return err },
 		"empty prompt": func() error { _, err := f.vm.Review(ctx, task, "claude", ""); return err },
-		"big prompt":   func() error { _, err := f.vm.Review(ctx, task, "claude", strings.Repeat("x", PromptMaxBytes+1)); return err },
-		"no deadline":  func() error { _, err := f.vm.Review(context.Background(), task, "claude", "p"); return err },
+		"big prompt": func() error {
+			_, err := f.vm.Review(ctx, task, "claude", strings.Repeat("x", PromptMaxBytes+1))
+			return err
+		},
+		"no deadline": func() error { _, err := f.vm.Review(context.Background(), task, "claude", "p"); return err },
 	} {
 		if call() == nil {
 			t.Fatalf("%s accepted", name)
