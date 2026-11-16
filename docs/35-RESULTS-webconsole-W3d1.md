@@ -357,19 +357,21 @@ orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-br
 - `ai_review_reviewers: ~`(null)은 키가 없는 것과 같게 처리된다(YAML 디코더가 구분하지 못함). 빈 목록 `[]`은 거부.
 - Claude 인자에 `--bare`는 넣지 않았다: 도움말상 OAuth를 읽지 않아 구독 로그인이 안 된다. 대신 `--strict-mcp-config`(MCP 서버 없음), `--permission-prompts none`, `--no-session-persistence`(diff가 VM 홈에 세션으로 남지 않게).
 - Codex 읽기 전용 샌드박스는 모델이 낸 셸 명령이 `agent` 사용자로 읽을 수 있는 파일(다른 작업 폴더 포함)을 **읽는 것**은 막지 않는다. 빈 폴더 실행은 완화책이다(계획 V-D4가 정한 범위). `--ignore-user-config`·`--ignore-rules`는 넣지 않았다(필요하면 conf에서 추가).
-- VM 호출 시간(75초)은 120초 안에 git(10초)과 `post_review`(33초)가 들어가도록 잡았다. agent-runner의 `REVIEW_TIMEOUT` 180초는 최종 안전장치이고, 그보다 먼저 orchd가 연결을 끊는다(끊기면 래퍼의 HUP/TERM 처리로 CLI 그룹을 죽임).
+- VM 호출 시간(75초)은 120초 안에 git(10초)과 `post_review`(33초)가 들어가도록 잡았다. orchd는 75초에 기다림을 멈추고, VM 쪽 CLI는 `REVIEW_TIMEOUT`(180초)로 끝난다.
+- 리뷰 잠금을 **리뷰어별**로 나눴다(`reviewLocks`: openai·claude·codex 각 하나). 38번의 잠금 하나는 `review_mr`가 모델 답(최대 60초)을 기다리는 동안 잡혀 있어서, 병렬로 끝난 Claude/Codex의 `post_review`(30초 제한)가 그 뒤에서 시간 초과로 실패할 수 있었다. 마커가 리뷰어마다 다르므로 같은 리뷰어끼리만 확인+게시를 직렬화하면 된다. 시험 `TestPostReviewDoesNotWaitForTheOpenAIModel`(잠금을 공유하게 바꾸면 실패함을 확인).
 - 계획이 `infra/test`를 말했지만 가짜 `claude`/`codex` 실행 파일 시험은 기존대로 `internal/orch/vm`(Go, 실제 래퍼 실행)에 두었고, `infra/test/check-agent-runner-install.sh`에는 conf 예시·래퍼 기본값 일치·도구 끔/읽기 전용 검사를 더했다.
 
 추가·갱신한 시험
 - policy: `TestAIReviewReviewers`(기본, 해시 값 고정, `[openai]`=기본, 순서 무관, 3개, 거부 사례).
-- broker `post_review_test.go`: `TestPostReviewPostsExactCommentPerReviewer`(키 없음·예산 0에서도 올라감, 본문 전체, 요청 순서·허용 표, codex 별도·claude 중복, GitLab truncated), `TestPostReviewMarkersPerReviewer`(38번 마커는 openai만 막음, CLI 마커는 openai를 막지 않음), `TestPostReviewRefusalsPostNothing`(모르는 reviewer·`openai`, 엄격 인자, 모양 오류, 비밀 모양, 경로, PR 불일치), `TestPostReviewSanitizesTheOpinion`, `TestPostReviewSharesTheHourlyLimit`. 의도적으로 갱신: `TestReviewMRPostsExactCommentGitHub/GitLab`·`TestReviewMRNoFindingsLine`(새 마커·OpenAI 머리글), `TestReviewMRMarkerExactLineOnly`(다른 리뷰어 마커·38번 마커), `TestReviewOutputSanitized`·`TestReviewSchemaStrict`·`TestReviewMRRechecksAfterTheModel`(reviewer 필드), `TestOpAllowlist`·`TestOpAllowlistIncludesOnlyNewOps`(`post_review` 하나 추가). 허용 API 표 시험(`TestGitHubReviewRowsExact`·`TestGitLabReviewRowsExact` 등)은 그대로 통과.
+- broker `post_review_test.go`: `TestPostReviewDoesNotWaitForTheOpenAIModel`, `TestPostReviewPostsExactCommentPerReviewer`(키 없음·예산 0에서도 올라감, 본문 전체, 요청 순서·허용 표, codex 별도·claude 중복, GitLab truncated), `TestPostReviewMarkersPerReviewer`(38번 마커는 openai만 막음, CLI 마커는 openai를 막지 않음), `TestPostReviewRefusalsPostNothing`(모르는 reviewer·`openai`, 엄격 인자, 모양 오류, 비밀 모양, 경로, PR 불일치), `TestPostReviewSanitizesTheOpinion`, `TestPostReviewSharesTheHourlyLimit`. 의도적으로 갱신: `TestReviewMRPostsExactCommentGitHub/GitLab`·`TestReviewMRNoFindingsLine`(새 마커·OpenAI 머리글), `TestReviewMRMarkerExactLineOnly`(다른 리뷰어 마커·38번 마커), `TestReviewOutputSanitized`·`TestReviewSchemaStrict`·`TestReviewMRRechecksAfterTheModel`(reviewer 필드), `TestOpAllowlist`·`TestOpAllowlistIncludesOnlyNewOps`(`post_review` 하나 추가). 허용 API 표 시험(`TestGitHubReviewRowsExact`·`TestGitLabReviewRowsExact` 등)은 그대로 통과.
 - vm `review_test.go`: `TestReviewRunsTheCLIInAnEmptyTempDir`(pwd가 임시 폴더, 목록 비어 있음, 끝나고 삭제, 정확한 argv(빈 `""` 인자 포함), stdin=프롬프트, 표준에러 버림, 작업 폴더 불변), `TestReviewNeedsNoWorkspaceAndCreatesNone`, `TestReviewRejectsBadCallsBeforeTheCLI`, `TestReviewTimeoutAndOutputCap`, `TestParseReviewFrameStrict`; `TestWrapperRejectsUnknownSubcommand`에 `review` 거부 사례 12개.
 - orchd `mr_review_cli_test.go`: `TestAIReviewRunsEachReviewerInParallel`(셋이 동시에 실행 중, 한쪽 실패가 다른 쪽을 막지 않음, 원장 셋), `TestAIReviewReviewersDefaultAndOff`, `TestCLIReviewPostsTheExtractedOpinion`(프롬프트에 diff는 구분자 안에만, 요청 글·행위자 없음, 매번 새 구분자, `post_review` 인자 정확히), `TestCLIReviewFailuresPostNothing`, `TestExtractOpinion`; 갱신: `TestAIReviewOnlyWhenAllowedAndCreated`(원장에 reviewer), `TestBrokerReviewSendsOnlyTheDiff`; `cmd/orchd` `TestBrokerMRGetsReportDirAndGit`(`bmr.Agent = agent`).
 
-변이(되돌림 확인, 4개 모두 잡힘): `post_review`가 모르는 reviewer를 통과, `post_review` 경로에서 정화 생략, agent-runner가 CLI를 작업 폴더에서 실행, orchd가 요청 글을 CLI 프롬프트에 붙임.
+변이(되돌림 확인, 4개 모두 잡힘): `post_review`가 모르는 reviewer를 통과, `post_review` 경로에서 정화 생략, agent-runner가 CLI를 작업 폴더에서 실행, orchd가 요청 글을 CLI 프롬프트에 붙임. (추가로 잠금 공유 변이도 잡힘.)
 
 못 본 것(서버 반영 전)
 - 에이전트 VM에서 실제 Claude/Codex CLI 실행(구독 로그인 상태, 응답 시간, 한국어·JSON 준수), VM에 깔린 CLI 버전에서 위 인자가 그대로 받아들여지는지(`--tools ""`, `--permission-prompts`, `--ephemeral`, `--color` 등; 이 맥 버전으로만 확인).
 - Codex 읽기 전용 샌드박스가 VM(AppArmor bwrap 프로파일)에서 도는지.
 - 실제 GitHub에 CLI 리뷰어 코멘트가 올라가는지·모양.
+- orchd가 75초에 연결을 끊었을 때 VM의 래퍼가 바로 CLI를 죽이고 임시 폴더를 지우는지(pty 없는 강제 명령은 연결이 끊겨도 SIGHUP을 확실히 받지 않는다; 확실한 상한은 `REVIEW_TIMEOUT` 180초뿐). 시험하지 않았다.
 - agent-runner를 VM에 다시 설치하는 일(`install.sh --apply`, 기존 `/etc/agent-runner.conf`는 유지되므로 새 `REVIEW_*` 항목은 래퍼 기본값이 쓰임), 정책에 `ai_review_reviewers` 넣는 일.

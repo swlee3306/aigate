@@ -36,6 +36,7 @@ type revEnv struct {
 	aiStatus int
 	aiReqs   []map[string]any
 	onAI     func(e *revEnv) // runs (under mu) when the model is called
+	aiGate   chan struct{}   // when set, the model answers only after it is closed (not under mu)
 	sGH, sGL *revSide
 }
 
@@ -70,8 +71,11 @@ func newRev(t *testing.T, cfg func(*testEnv, *testing.T)) *revEnv {
 		if e.onAI != nil {
 			e.onAI(e)
 		}
-		st, text := e.aiStatus, e.aiText
+		st, text, gate := e.aiStatus, e.aiText, e.aiGate
 		e.mu.Unlock()
+		if gate != nil {
+			<-gate
+		}
 		if st != 200 {
 			w.WriteHeader(st)
 			return

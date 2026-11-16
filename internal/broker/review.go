@@ -183,8 +183,8 @@ func (s *Server) reviewMRHandler(ctx context.Context, raw json.RawMessage) (any,
 	// One review at a time: two requests for the same PR must not both see
 	// "no comment yet" and post twice.
 	select {
-	case s.reviewLock <- struct{}{}:
-		defer func() { <-s.reviewLock }()
+	case s.reviewLocks[reviewerOpenAI] <- struct{}{}:
+		defer func() { <-s.reviewLocks[reviewerOpenAI] }()
 	case <-ctx.Done():
 		return fail("upstream_error")
 	}

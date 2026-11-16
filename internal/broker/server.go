@@ -248,7 +248,10 @@ type Server struct {
 	logger      *log.Logger
 	sem         chan struct{}
 	mrLock      chan struct{} // serialises create_mr find+create
-	reviewLock  chan struct{} // serialises review_mr check+post (docs/38)
+	// reviewLocks serialise check+post per reviewer (docs/38; docs/39: the
+	// markers differ by reviewer, so a CLI reviewer's post_review never waits
+	// for review_mr's model call).
+	reviewLocks map[string]chan struct{}
 
 	delLimitMu sync.Mutex // check-then-consume of the two remote-delete caps
 
@@ -303,10 +306,11 @@ func New(cfg Config, o Options) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{
-		Config:     cfg,
-		Secrets:    sec,
-		mrLock:     make(chan struct{}, 1),
-		reviewLock: make(chan struct{}, 1),
+		Config:  cfg,
+		Secrets: sec,
+		mrLock:  make(chan struct{}, 1),
+		reviewLocks: map[string]chan struct{}{reviewerOpenAI: make(chan struct{}, 1),
+			reviewerClaude: make(chan struct{}, 1), reviewerCodex: make(chan struct{}, 1)},
 		Tokens:     toks,
 		keyOwnerOK: o.KeyOwnerOK,
 		Registry:   reg,

@@ -97,9 +97,10 @@ func (s *Server) postReviewHandler(ctx context.Context, raw json.RawMessage) (an
 	if !ok {
 		return fail("bad_review")
 	}
+	lock := s.reviewLocks[a.Reviewer] // claude or codex: checked above
 	select {
-	case s.reviewLock <- struct{}{}:
-		defer func() { <-s.reviewLock }()
+	case lock <- struct{}{}:
+		defer func() { <-lock }()
 	case <-ctx.Done():
 		return fail("upstream_error")
 	}

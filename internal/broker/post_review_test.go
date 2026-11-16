@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // docs/39: post_review (a CLI reviewer's opinion, no model call here). Same
@@ -192,5 +194,43 @@ func TestPostReviewSharesTheHourlyLimit(t *testing.T) {
 	e.wantReview(e.args("webapp-local", 41), "rate_limited")
 	if e.aiHits() != 0 || len(e.sGH.posted) != 2 {
 		t.Fatalf("ai %d posted %d", e.aiHits(), len(e.sGH.posted))
+	}
+}
+
+// A CLI reviewer's post_review does not wait for review_mr's model call:
+// the check+post lock is per reviewer (the markers differ by reviewer).
+func TestPostReviewDoesNotWaitForTheOpenAIModel(t *testing.T) {
+	e := newRev(t, nil)
+	gate := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(release) // a failure below must not leave the model handler blocked
+	e.mu.Lock()
+	e.aiGate = gate
+	e.mu.Unlock()
+	done := make(chan *OpError, 1)
+	go func() {
+		_, oe := e.do("review_mr", e.args("webapp-local", 41))
+		done <- oe
+	}()
+	for i := 0; e.aiHits() == 0 && i < 500; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if e.aiHits() != 1 {
+		t.Fatal("the model was not called")
+	}
+	start := time.Now()
+	e.wantPost(e.postArgs("webapp-local", 41, "claude", revOpinion), "")
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("post_review waited %v", time.Since(start))
+	}
+	release()
+	if oe := <-done; oe != nil {
+		t.Fatalf("review_mr: %s", oe.Code)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.sGH.posted) != 2 || !strings.Contains(e.sGH.posted[0], "reviewer:claude") || !strings.Contains(e.sGH.posted[1], "reviewer:openai") {
+		t.Fatalf("posted %q", e.sGH.posted)
 	}
 }
