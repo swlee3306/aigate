@@ -44,6 +44,10 @@ const (
 	KindPushBranch = "push_branch"
 	KindDraftPR    = "draft_pr"
 	KindNotify     = "notify"
+	// KindAIReview (docs/38) is not executed by the Publisher: it only lets
+	// orchd ask the broker for an AI review comment after a Draft PR was
+	// created (steps.Provider). Off unless the allowlist names it.
+	KindAIReview = "ai_review"
 )
 
 // ErrNeedsApproval is matched (errors.Is) by every *NeedsApprovalError.

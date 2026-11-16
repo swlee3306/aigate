@@ -1,0 +1,289 @@
+package steps
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"aigate/internal/gate"
+	"aigate/internal/ledger"
+	"aigate/internal/orch/policy"
+	"aigate/internal/orch/publish"
+	"aigate/internal/orch/refine"
+	"aigate/internal/orch/store"
+)
+
+// AI review comment (docs/38). Right after orchd recorded a created Draft
+// MR/PR, and only when the allowlist names draft_pr AND ai_review, one
+// goroutine collects the task's diff and asks the broker (review_mr) to post a
+// reference opinion of another company's model as a PR comment. Best effort:
+// no retry, no new column, no task or MR state change. The outcome is one
+// ledger record (ai_review: task, code) and one log line with the fixed code.
+// Only the diff, its paths, the task number, the PR number and the head go to
+// the broker: never the request text, the actor or a summary. No error, path,
+// git output or diff text is ever logged or returned.
+
+const (
+	// reviewHookTimeout bounds one review (git, the broker's 85 s, margins).
+	reviewHookTimeout  = 90 * time.Second
+	maxReviewDiffBytes = 24 * 1024 // what the broker accepts
+	maxDiffReadBytes   = 1 << 20   // git output cap: more is diff_too_large
+	reviewPosted       = "posted"
+)
+
+// MRReviewer asks for the AI review comment of a task's created Draft MR/PR
+// and returns a fixed lowercase code ("posted" on success).
+type MRReviewer interface {
+	ReviewMR(ctx context.Context, t store.Task, iid int64) string
+}
+
+// aiReviewAllowed: draft_pr and ai_review both pass the floor and the
+// allowlist (the policy's when set, else MRAllow).
+func (p *Provider) aiReviewAllowed() bool {
+	allow := p.cfg.MRAllow
+	if p.cfg.Policy != nil {
+		allow = p.cfg.Policy.Current().AllowList()
+	}
+	return allow.Permit(publish.KindDraftPR) == nil && allow.Permit(publish.KindAIReview) == nil
+}
+
+// startReview runs the review in its own goroutine (it never delays or fails
+// the MR step) when a reviewer is wired in and the allowlist allows it.
+func (p *Provider) startReview(ctx context.Context, t store.Task, iid int64) {
+	if p.cfg.Review == nil || !p.aiReviewAllowed() {
+		return
+	}
+	limit := p.reviewTimeout
+	if limit <= 0 {
+		limit = reviewHookTimeout
+	}
+	wctx := context.WithoutCancel(ctx)
+	p.reviews.Add(1)
+	go func() {
+		defer p.reviews.Done()
+		code := mrCodeInternal
+		defer func() {
+			if recover() != nil {
+				code = mrCodeInternal
+			}
+			log.Printf("orchd: ai review %s task %d", code, t.ID)
+			p.recordReview(wctx, t.ID, code)
+		}()
+		cctx, cancel := context.WithTimeout(wctx, limit)
+		defer cancel()
+		code = p.cfg.Review.ReviewMR(cctx, t, iid)
+		if !mrCodeRe.MatchString(code) {
+			code = mrCodeInternal
+		}
+		if code != reviewPosted && errors.Is(cctx.Err(), context.DeadlineExceeded) {
+			code = mrCodeTimeout
+		}
+	}()
+}
+
+// waitReviews waits for the review goroutines (tests).
+func (p *Provider) waitReviews() { p.reviews.Wait() }
+
+// recordReview appends the ai_review ledger event (best effort).
+func (p *Provider) recordReview(ctx context.Context, id int64, code string) {
+	home, err := gate.Home(p.cfg.GateHome)
+	if err != nil {
+		log.Printf("orchd: ledger: ai review of task %d not recorded", id)
+		return
+	}
+	err = ledger.Append(policy.OrchLedgerPath(home), "ai_review", policy.OrchRepo, map[string]any{
+		"task": int(id), "code": code,
+	}, time.Now().UTC())
+	if err != nil {
+		log.Printf("orchd: ledger: ai review of task %d not recorded", id)
+	}
+}
+
+// ReviewMR collects the diff of the task (base..head, from the task's report
+// base or the task's own base) and calls review_mr.
+func (b *BrokerMR) ReviewMR(ctx context.Context, t store.Task, iid int64) string {
+	if !headRe.MatchString(t.HeadSHA) || t.ID < 1 || t.ID > 999999999 || iid < 1 || iid > 999999999 {
+		return mrCodeBadRequest
+	}
+	base := ""
+	if r, ok := b.readTaskReport(t); ok && factSHARE.MatchString(r.Base) {
+		base = r.Base
+	} else if factSHARE.MatchString(t.Base) {
+		base = t.Base
+	}
+	if base == "" {
+		return "no_diff"
+	}
+	raw, code := b.unifiedDiff(ctx, t.Repo, base, t.HeadSHA)
+	if code != "" {
+		return code
+	}
+	sel := selectReviewDiff(raw)
+	if sel.code != "" {
+		return sel.code
+	}
+	files := make([]map[string]any, 0, len(sel.files))
+	for _, f := range sel.files {
+		files = append(files, map[string]any{"path": f})
+	}
+	args := map[string]any{
+		"repo": t.Repo, "task": t.ID, "iid": iid, "head": t.HeadSHA,
+		"diff": sel.diff, "truncated": sel.omitted > 0, "omitted_files": sel.omitted, "files": files,
+	}
+	raw2, oerr := b.Client.Do(ctx, "review_mr", args)
+	if oerr != nil {
+		if oerr.TimedOut {
+			return mrCodeTimeout
+		}
+		return oerr.Code
+	}
+	var r struct {
+		Posted *bool `json:"posted"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw2))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&r); err != nil || r.Posted == nil || !*r.Posted {
+		return mrCodeUpstream
+	}
+	return reviewPosted
+}
+
+// unifiedDiff runs `git diff` between base and head of repo with the same
+// hardened, read-only setup as numstat (fresh empty HOME, no system or global
+// config, no hooks, no fsmonitor, no external diff or textconv, no color, no
+// renames, no optional locks, no discovery above repo, a time limit) and a
+// 1 MiB output cap. code is "" on success.
+func (b *BrokerMR) unifiedDiff(ctx context.Context, repo, base, head string) ([]byte, string) {
+	if b.Git == "" || !filepath.IsAbs(b.Git) || !filepath.IsAbs(repo) || !factSHARE.MatchString(base) || !factSHARE.MatchString(head) {
+		return nil, "no_diff"
+	}
+	limit := b.factsTimeout
+	if limit <= 0 {
+		limit = factsGitTimeout
+	}
+	cctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	home, err := os.MkdirTemp("", factsHomePrefix)
+	if err != nil {
+		return nil, "no_diff"
+	}
+	defer os.RemoveAll(home)
+	cmd := exec.CommandContext(cctx, b.Git,
+		"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+		"-C", repo, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U3", "--no-renames", base, head, "--")
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "LC_ALL=C",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0",
+		"GIT_OPTIONAL_LOCKS=0", "GIT_CEILING_DIRECTORIES=" + filepath.Dir(repo),
+	}
+	out := &capWriter{max: maxDiffReadBytes}
+	cmd.Stdout, cmd.Stderr, cmd.Stdin = out, io.Discard, nil
+	cmd.WaitDelay = factsWaitDelaySec * time.Second
+	err = cmd.Run()
+	if out.buf.Len() >= maxDiffReadBytes || errors.Is(err, errNumstatTooBig) {
+		return nil, "diff_too_large"
+	}
+	if err != nil || cctx.Err() != nil {
+		return nil, "no_diff"
+	}
+	return out.buf.Bytes(), ""
+}
+
+// reviewSelection is what goes to the broker.
+type reviewSelection struct {
+	diff    string
+	files   []string
+	omitted int
+	code    string // "" when there is something to send
+}
+
+// selectReviewDiff splits the diff into files and keeps whole files from the
+// front while they fit 24 KiB; the rest are omitted (counted). Binary files and
+// deleted files are left out entirely. A file whose path or text cannot be
+// sent safely is omitted. The selection is refused (looks_like_secret) when
+// the diff or a path has the shape of a credential.
+func selectReviewDiff(raw []byte) reviewSelection {
+	if len(raw) == 0 {
+		return reviewSelection{code: "no_diff"}
+	}
+	const hdr = "diff --git "
+	s := string(raw)
+	if !strings.HasPrefix(s, hdr) {
+		return reviewSelection{code: "no_diff"}
+	}
+	var chunks []string
+	for {
+		i := strings.Index(s[1:], "\n"+hdr)
+		if i < 0 {
+			chunks = append(chunks, s)
+			break
+		}
+		chunks = append(chunks, s[:i+2])
+		s = s[i+2:]
+	}
+	var sel reviewSelection
+	var b strings.Builder
+	full, tooBig := false, false
+	for _, c := range chunks {
+		if strings.Contains(c, "\nBinary files ") || strings.Contains(c, "\nGIT binary patch") || strings.Contains(c, "\ndeleted file mode ") {
+			continue
+		}
+		p, ok := diffPath(c[:strings.IndexByte(c+"\n", '\n')])
+		if ok && refine.LooksLikeSecret(p) {
+			return reviewSelection{code: mrCodeSecret} // a credential-shaped name: send nothing
+		}
+		if !ok || !factPathOK(p) || path.Clean(p) != p || !utf8.ValidString(c) || strings.IndexByte(c, 0) >= 0 {
+			sel.omitted++
+			continue
+		}
+		if full || b.Len()+len(c) > maxReviewDiffBytes {
+			full = true
+			sel.omitted++
+			tooBig = true
+			continue
+		}
+		b.WriteString(c)
+		sel.files = append(sel.files, p)
+	}
+	if len(sel.files) == 0 {
+		if tooBig {
+			return reviewSelection{code: "diff_too_large"}
+		}
+		return reviewSelection{code: "no_diff"}
+	}
+	sel.diff = b.String()
+	if refine.LooksLikeSecret(sel.diff) {
+		return reviewSelection{code: mrCodeSecret}
+	}
+	for _, f := range sel.files {
+		if refine.LooksLikeSecret(f) {
+			return reviewSelection{code: mrCodeSecret}
+		}
+	}
+	return sel
+}
+
+// diffPath reads X from "diff --git a/X b/X" (with --no-renames both sides
+// are the same path). A quoted (unusual) name is not read.
+func diffPath(line string) (string, bool) {
+	rest, ok := strings.CutPrefix(line, "diff --git a/")
+	if !ok || strings.HasPrefix(rest, `"`) || (len(rest)-3)%2 != 0 || len(rest) < 5 {
+		return "", false
+	}
+	n := (len(rest) - 3) / 2
+	x := rest[:n]
+	if rest[n:] != " b/"+x {
+		return "", false
+	}
+	return x, true
+}

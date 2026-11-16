@@ -229,3 +229,25 @@ func TestLiveRestartSamePolicyNotAChange(t *testing.T) {
 		t.Fatalf("%d events", len(evs))
 	}
 }
+
+// docs/38: ai_review is a known allowlist kind, off unless listed, and
+// changes the policy hash like any other entry.
+func TestAIReviewKind(t *testing.T) {
+	off, err := Parse([]byte("version: 1\nallowlist: [draft_pr]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.AllowList().Permit("ai_review") == nil {
+		t.Fatal("ai_review allowed without being listed")
+	}
+	on, err := Parse([]byte("version: 1\nallowlist: [draft_pr, ai_review]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if on.AllowList().Permit("ai_review") != nil || on.Hash() == off.Hash() {
+		t.Fatalf("ai_review not allowed when listed, or hash unchanged")
+	}
+	if _, err := Parse([]byte("version: 1\nallowlist: [ai_reviews]\n")); err == nil {
+		t.Fatal("unknown kind accepted")
+	}
+}

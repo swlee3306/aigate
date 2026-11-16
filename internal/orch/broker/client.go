@@ -40,6 +40,7 @@ var defaultTimeouts = map[string]time.Duration{
 	"status":    8 * time.Second,
 	"refine":    65 * time.Second,
 	"create_mr": 25 * time.Second,
+	"review_mr": 88 * time.Second, // docs/38: the broker's 85 s plus a margin
 }
 
 // OpError is a failed call. Code is the broker's registered code (a short

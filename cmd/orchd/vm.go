@@ -239,7 +239,11 @@ func (v *vmFlags) provider(st *store.Store, dbPath string) (api.StepProvider, er
 	if v.BrokerSocket != "" {
 		// docs/37: the PR body facts come from the task's report (ReportDir)
 		// and a read-only `git diff --numstat` (git from the fixed tool dirs).
-		cfg.MR = &steps.BrokerMR{Client: &broker.Client{Socket: v.BrokerSocket}, ReportDir: reportDir, Git: clone.FindTool("git")}
+		bmr := &steps.BrokerMR{Client: &broker.Client{Socket: v.BrokerSocket}, ReportDir: reportDir, Git: clone.FindTool("git")}
+		cfg.MR = bmr
+		// docs/38: the AI review comment, only when the allowlist also names
+		// ai_review (checked at every PR creation).
+		cfg.Review = bmr
 		// W3d-1: a Draft MR/PR only when draft_pr is allowed: the policy's
 		// allowlist (cfg.Policy) or, without a policy file, --publish-allow.
 		cfg.MRAllow = policy.NewAllowlist(splitList(v.PublishAllow)...)

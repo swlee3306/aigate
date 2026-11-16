@@ -148,6 +148,11 @@ type Config struct {
 	// file (orchd: the --publish-allow list). Ignored when Policy is set. Nil
 	// allows nothing.
 	MRAllow policy.Allowlist
+	// Review, when set, asks for an AI review comment on a Draft PR right
+	// after it was created (docs/38), only when the allowlist names both
+	// draft_pr and ai_review. Best effort, in its own goroutine; nothing about
+	// the task or its MR changes. Nil: never.
+	Review MRReviewer
 }
 
 // DefaultConfig returns a Config with the documented defaults.
@@ -165,6 +170,10 @@ type Provider struct {
 	now func() time.Time
 	// mrTimeout bounds the merge request hook (mrHookTimeout; tests shorten it).
 	mrTimeout time.Duration
+	// reviewTimeout bounds one AI review (reviewHookTimeout; tests shorten it).
+	reviewTimeout time.Duration
+	// reviews tracks the review goroutines (tests wait for them).
+	reviews sync.WaitGroup
 }
 
 // NewProvider validates cfg and fills the defaults.
@@ -192,7 +201,7 @@ func NewProvider(st *store.Store, cfg Config) (*Provider, error) {
 			return nil, errors.New("steps: with a policy the Publisher must implement Planner")
 		}
 	}
-	return &Provider{st: st, cfg: cfg, now: time.Now, mrTimeout: mrHookTimeout}, nil
+	return &Provider{st: st, cfg: cfg, now: time.Now, mrTimeout: mrHookTimeout, reviewTimeout: reviewHookTimeout}, nil
 }
 
 // maxLedgerNote caps the note written into a task_transition event.

@@ -54,8 +54,10 @@ func ParseLevel(s string) (Level, error) {
 	return 0, fmt.Errorf("undefined level %q (use L0, L1, L2 or L3)", s)
 }
 
-// KnownKinds are the only action kinds an allowlist may name.
-var KnownKinds = []string{"push_branch", "draft_pr", "notify"}
+// KnownKinds are the only action kinds an allowlist may name. ai_review
+// (docs/38) lets orchd ask the broker for an AI review comment on the Draft PR
+// it just created; it is off unless listed and needs draft_pr too.
+var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review"}
 
 // MaxFileBytes caps the size of policy.yml.
 const MaxFileBytes = 64 << 10
