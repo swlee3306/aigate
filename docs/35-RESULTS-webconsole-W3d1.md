@@ -246,3 +246,6 @@
 - `node`: `index.js`, `index.test.js`, `package.json`, 필수 검사 `unit`(`node --test`, junit 보고서). 의존성 없음(검사 VM Node v22.23.4).
 - 실제로 본 것: (1) test-vm에서 `python -P -m pytest`와 `compileall`이 통과(임시 폴더, 정리함), Node junit 출력 확인(앞서). (2) 실제 게이트(`aigate run`)로 템플릿 저장소를 만들어: 정상 변경 `ok`, 깨는 변경 `behavior_failure`(regression), python에서 시험 파일 삭제는 `check_weakened`(protected_modified)로 막힘. 로컬 Python은 pytest 9.2(venv)였고 test-vm은 7.4.4다.
 - 못 본 것: 새 템플릿으로 실제 프로젝트를 만들고 에이전트 작업을 끝까지 돌리는 것(서버 반영 전, 패스키 서명 필요). 외부 라이브러리가 필요한 프로젝트는 `.aigate.yml`에 설치 단계(`setup`)를 직접 더해야 하며, test-vm만 npm·PyPI에 접속된다(에이전트 VM은 막혀 있다).
+
+### Python·Node 템플릿 서버 반영 (2026-11-16)
+사용자 요청("반영해줘")으로 broker와 orchd를 함께 교체(`4c5906f`). 백업 `/root/backup-tpl9/`(`orch-broker.before` sha `2f955846…`, `orchd.before` sha `0c5a683a…`, `registry.json.before`). 진행 중 작업 없음에서 orchd 정지 → broker·orchd 바이너리 교체 → broker 재시작 → orchd 시작. 새 sha: broker `b2294659…`, orchd `cff13a8d…`. 두 서비스 `active`, 등록부 sha `739ea946…`·`"version":5` 그대로, `allowlist: push_branch`·정책 해시 `d4adff7b…` 그대로, 로그 오류 0, 콘솔 UI가 새 템플릿 목록을 서비스함. 새 템플릿으로 프로젝트를 만드는 것은 사용자 몫(아직 못 봄). 롤백: 백업 두 바이너리를 되돌리고 같은 순서로 재시작(등록부는 그대로라 복원 불필요).
