@@ -410,3 +410,7 @@ orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-br
 못 본 것: 실제 모델(OpenAI·Claude·Codex)이 새 지시를 따르는지, evidence를 그대로 베끼는 비율(너무 자주 버려지면 지적이 사라짐), 응답 품질·비용 변화(입력이 최대 40 KiB로 커짐). 서버 설정·반영은 하지 않았다.
 
 반영할 때 주의(배포 순서): `post_review`의 `diff` 키와 지적의 `evidence`가 **필수**가 됐다. 새 broker + 옛 orchd면 CLI 리뷰(claude·codex)는 모두 `bad_request`(diff 없음)이고, 옛 broker + 새 orchd면 `bad_request`(모르는 키 `diff`)다. OpenAI(`review_mr`)는 broker만으로 동작해 영향이 없다. broker와 orchd를 함께 바꿔야 하며, 그 전의 원장 `bad_request`는 결함이 아니라 버전 불일치다.
+
+### AI 리뷰 품질 개선·리뷰어 선택 서버 반영, 옵션 A (2026-11-16)
+사용자 요청("A로 반영해줘")으로 broker·orchd만 교체(`7a0b1b4`). 컨트롤러가 전체 게이트를 직접 확인: gofmt 없음, go vet(darwin·linux), `go test ./internal/... ./cmd/... -race` 전체, 웹 338, `infra/test/run.sh` 통과(리뷰어 선택 커밋 때). 백업 `/root/backup-q14/`(두 바이너리 `3af32055…`·`a474e348…`, `registry.json.before`, `policy.yml.before`, `broker.json.before`). 진행 중 작업 없음에서 orchd 정지 → 교체 → broker 재시작 → orchd 시작. 새 sha broker `8f968fce…`, orchd `196a3dee…`. 두 서비스 `active`, 등록부 sha `398d5899…`·`broker.json`·`policy.yml` 전후 같음(바이트 비교), 정책 `ai_review,draft_pr,push_branch`·해시 `704f46a1…` 그대로(기본 `[openai]`는 정규형에서 빠져 해시가 안 바뀐다), 로그 오류 0.
+이번에 하지 않은 것: 에이전트 VM `agent-runner` 재설치, 정책에 `ai_review_reviewers` 추가(그래서 리뷰어는 OpenAI 하나), `openai.review_model` 설정. 새 검토형 지시문·근거 검증·`-U15`/40 KiB·밑줄 보존은 OpenAI 경로에 적용된다. 아직 못 본 것: 실제 모델이 새 지시를 따르는지, 근거 인용이 diff에서 그대로 오는 비율, 40 KiB 입력의 비용. 롤백: 백업 두 바이너리를 되돌리고 같은 순서로 재시작(설정·정책·등록부는 안 바뀌어 복원 불필요).
