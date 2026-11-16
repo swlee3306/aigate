@@ -143,8 +143,10 @@ func TestChangeHashChangesWithAnyField(t *testing.T) {
 	check("action", h, err)
 	h, err = ChangeHash("set_flag", "my-proj", map[string]any{"flag": "ai_context", "value": false})
 	check("value", h, err)
-	h, err = ChangeHash("set_flag", "my-proj", map[string]any{"flag": "ai_contexx", "value": true})
+	h, err = ChangeHash("set_flag", "my-proj", map[string]any{"flag": "pr", "value": true})
 	check("flag", h, err)
+	h, err = ChangeHash("set_flag", "my-proj", map[string]any{"flag": "review_openai", "value": true})
+	check("flag review_openai", h, err)
 }
 
 func TestNewRequestID(t *testing.T) {

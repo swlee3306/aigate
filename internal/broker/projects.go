@@ -181,9 +181,10 @@ func (s *Server) setFlagHandler(_ context.Context, raw json.RawMessage) (any, *O
 	if !decodeStrict(raw, &a, setFlagKeys) || a.Value == nil {
 		return fail("bad_request")
 	}
-	// W3a changes only ai_context; auto_merge, the global switch and every
-	// other flag are refused (unsigned too, so no ID is spent on them).
-	if a.Flag != "ai_context" {
+	// ai_context and the four project switches (docs/42 P-D2); auto_merge,
+	// the global switch and every other flag are refused (unsigned too, so no
+	// ID is spent on them).
+	if !registrymsg.ValidSetFlagName(a.Flag) {
 		return fail("not_supported")
 	}
 	fields := map[string]any{"flag": a.Flag, "value": *a.Value}
@@ -194,7 +195,12 @@ func (s *Server) setFlagHandler(_ context.Context, raw json.RawMessage) (any, *O
 	err := s.Registry.Update(func(r *Registry) error {
 		for i := range r.Projects {
 			if r.Projects[i].ID == a.ID {
-				r.Projects[i].AIContext = *a.Value
+				if a.Flag == registrymsg.FlagAIContext {
+					r.Projects[i].AIContext = *a.Value
+				} else {
+					v := *a.Value
+					*switchField(&r.Projects[i], a.Flag) = &v
+				}
 				out = r.Projects[i]
 				return nil
 			}

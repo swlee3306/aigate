@@ -37,12 +37,13 @@ func TestProjectViewCarriesOriginAdditively(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"projects":[{"id":"a","path":"/x/a","kind":"k","ai_context":false,"provider":null,"remote":null,"auto_merge":{"enabled":false}}]}`), &without); err != nil || without.Projects[0].Origin != "" {
 		t.Fatalf("old reply: %v %+v", err, without)
 	}
-	// the existing JSON keys of a project row are all still there, origin is the only new one
+	// the existing JSON keys of a project row are all still there; origin and
+	// (docs/42) switches are the only new ones
 	v, _ := projectView(base)
 	b, _ := json.Marshal(v)
 	var m map[string]any
 	json.Unmarshal(b, &m)
-	if ledgerKeys(m) != "ai_context,auto_merge,cloned,gitlab,id,kind,origin,path,provider" {
+	if ledgerKeys(m) != "ai_context,auto_merge,cloned,gitlab,id,kind,origin,path,provider,switches" {
 		t.Fatalf("keys %s", ledgerKeys(m))
 	}
 }

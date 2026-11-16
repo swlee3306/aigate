@@ -67,6 +67,9 @@ const (
 	mrCodeInternal   = "internal_error"
 	mrCodeNotMapped  = "repo_not_mapped"
 	mrCodeSecret     = "looks_like_secret"
+	// mrCodeSwitchedOff is the broker's refusal when the project's switch is
+	// off (docs/42): the MR is skipped with mr_code=switch, never failed.
+	mrCodeSwitchedOff = "switched_off"
 )
 
 const (
@@ -221,6 +224,8 @@ func (p *Provider) attemptMR(ctx context.Context, t store.Task, prev []string, l
 		c := codeOf(cerr, timedOut)
 		if c == mrCodeNotMapped {
 			state, branch = store.MRSkipped, ""
+		} else if c == mrCodeSwitchedOff {
+			state, code, branch = store.MRSkipped, store.MRCodeSwitch, ""
 		} else {
 			state, code = store.MRFailed, c
 		}

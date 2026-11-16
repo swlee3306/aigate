@@ -11,5 +11,8 @@
   "floor": [
     ".git/**"
   ],
-  "base_cache": true
+  "base_cache": true,
+  "ai_review_reviewers": [
+    "openai"
+  ]
 }

@@ -2086,3 +2086,42 @@ sudo install -o root -g root -m 0755 /root/backup-w3d1/bin/orch-broker /usr/loca
 | 3-2 (a) 정책 켜기 | 시작 로그 `push_branch,draft_pr`, 새 정책 해시 | | |
 | 3-7 꺼져 있을 때 | skipped/`policy`, broker 호출 없음 | | |
 | 정리 | PR 닫음, 브랜치·프로젝트 지움, 허용 목록 `[push_branch]`로 되돌림 | | |
+
+## 20. 프로젝트별 기능 스위치: 등록부 v6과 롤백 메모 (docs/42, **아직 서버에서 실행하지 않음**)
+계획은 `42-PLAN-project-switches.md`, 결과는 `35-RESULTS-webconsole-W3d1.md` 끝 절. 아래는 코드와 이 저장소의 시험(임시 폴더·가짜 broker)으로 확인한 것이지 실서버 출력이 아니다.
+
+**바뀌는 것.** 새 broker는 시작할 때 등록부를 **v5 → v6**으로 한 번 올린다(원자적 교체, 그 전에 `registry.json.v5.bak`을 0600으로 **한 번만** 쓰고 이미 있으면 덮어쓰지 않는다). 행은 그대로이고 `"version"`만 6이 된다. 프로젝트 행에 선택 필드 `pr`, `review_openai`, `review_claude`, `review_codex`(불리언)가 생길 수 있다. **없으면 켜짐**이라 전환 직후 동작은 전과 같다. `null`, 대소문자가 다른 키, 같은 키 두 번은 등록부 고장으로 본다(닫힌 실패). 새 broker op `disable_flag`(서명 없음, 끄기만)와 오류 코드 `switched_off`가 생긴다. 바뀌지 않는 것: 서명 필드·변경 해시·`REGISTRY_MESSAGE_RE`, `policy.yml`, orchd DB 스키마(건너뛴 PR은 기존 `mr_state=skipped`에 `mr_code=switch`), 유닛·설정.
+
+**사전 점검.** `sudo ls -la /var/lib/orch-broker/`에 **`registry.json.v5.bak`이 없어야 한다**(있으면 `/root/backup-…/`로 옮긴다. 그대로 두면 broker는 새 백업을 쓰지 않는다). 갱신 순서는 18·19장과 같다(orchd 정지 → 백업 → 옛 broker 정지 → 등록부 사본 → broker → orchd). 반영 뒤 `"version":6`과 `registry.json.v5.bak`의 sha256이 전환 직전 사본과 같은지 본다.
+
+**롤백 (W3h/W3d-1 broker로).** 옛 broker는 v6을 읽지 못한다(시작은 하지만 등록부가 필요한 모든 op가 `registry_unavailable`). 바이너리를 되돌리기 **전에**, 두 broker를 모두 멈춘 상태에서 등록부를 v5로 편집한다. `registry.json.v5.bak`을 그대로 되살리는 것은 권하지 않는다(전환 뒤의 등록부 변경이 전부 되돌아간다). 편집은 스위치 네 필드를 지우고 `"version"`만 5로 바꾼다(스위치를 꺼 둔 프로젝트는 롤백 뒤 다시 켜짐이 된다: 필요하면 정책 허용 목록에서 `draft_pr`·`ai_review`를 빼서 막는다). 아래 스크립트는 `TestRunbookRollbackV6ToV5`가 그대로 실행해 보는 것과 같다(손으로 맞춘다). root로 `sudo python3 - /var/lib/orch-broker/registry.json`에 표준입력으로 넣는다.
+```
+import json, os, sys
+p = sys.argv[1]
+with open(p, encoding="utf-8") as f:
+    r = json.load(f)
+if r.get("version") != 6:
+    sys.exit("not a version 6 registry: nothing changed")
+n = 0
+for x in r["projects"]:
+    for k in ("pr", "review_openai", "review_claude", "review_codex"):
+        if k in x:
+            del x[k]
+            n += 1
+r["version"] = 5
+st = os.stat(p)
+tmp = p + ".rollback-tmp"
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    json.dump(r, f, ensure_ascii=False, separators=(",", ":"))
+    f.write("\n")
+    f.flush()
+    os.fsync(f.fileno())
+os.chown(tmp, st.st_uid, st.st_gid)
+os.replace(tmp, p)
+dfd = os.open(os.path.dirname(p) or ".", os.O_RDONLY)
+os.fsync(dfd)
+os.close(dfd)
+print("removed", n, "switch fields; version 5")
+```
+그다음 옛 broker·orchd 바이너리를 복원하고 `-check` 후 시작한다(18장 단계 4와 같은 순서). 다시 올리면 새 broker가 v5 → v6을 또 하고, `registry.json.v5.bak`이 이미 있으면 그 파일은 그대로 둔다(새 백업이 필요하면 미리 옮긴다). 옛 orchd는 `mr_code=switch` 행을 그대로 읽는다(저장 검증은 쓸 때만).

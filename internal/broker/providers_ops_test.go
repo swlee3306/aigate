@@ -453,7 +453,8 @@ func TestOpAllowlist(t *testing.T) {
 		"remove_project": true, "delete_remote_repo": true, "remove_deploy_key": true, "clear_orphan": true,
 		"review_mr":     true, // docs/38
 		"post_review":   true, // docs/39
-		"diagnose_base": true} // docs/43
+		"diagnose_base": true, // docs/43
+		"disable_flag":  true} // docs/42
 	for op := range c.s.Handlers {
 		if !want[op] {
 			t.Fatalf("unexpected op registered: %s", op)

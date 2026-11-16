@@ -15,6 +15,8 @@ const (
 	OpProjects        = "projects"
 	OpRegisterProject = "register_project"
 	OpSetFlag         = "set_flag"
+	// OpDisableFlag turns one project switch off (docs/42): unsigned, only ever to false.
+	OpDisableFlag = "disable_flag"
 	// W3f deletion ops (all signed).
 	OpRemoveProject    = "remove_project"
 	OpDeleteRemoteRepo = "delete_remote_repo"
@@ -30,6 +32,7 @@ func init() {
 	defaultTimeouts[OpProjects] = 15 * time.Second
 	defaultTimeouts[OpRegisterProject] = 15 * time.Second
 	defaultTimeouts[OpSetFlag] = 15 * time.Second
+	defaultTimeouts[OpDisableFlag] = 15 * time.Second
 	// The broker gives these 60 s (W3g: detach_key reads, pages and deletes), 45 s, 60 s and 10 s: the client waits a
 	// little longer, so a slow but successful delete is not reported as an
 	// unknown outcome by orchd's own clock.
@@ -71,7 +74,15 @@ type Project struct {
 	// RemoteDeletedAt (registry v4): set (UTC "2006-01-02T15:04:05Z") only when
 	// this tool deleted the project's remote repository; Remote is then null.
 	RemoteDeletedAt *string `json:"remote_deleted_at"`
+	// Switches (registry v6, docs/42): nil (absent, or an older broker) is on.
+	PR           *bool `json:"pr"`
+	ReviewOpenAI *bool `json:"review_openai"`
+	ReviewClaude *bool `json:"review_claude"`
+	ReviewCodex  *bool `json:"review_codex"`
 }
+
+// SwitchOn reads a switch of a project row: absent (nil) is on.
+func SwitchOn(v *bool) bool { return v == nil || *v }
 
 // AutoMergeGlobal is the registry-wide switch.
 type AutoMergeGlobal struct {

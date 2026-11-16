@@ -19,6 +19,9 @@ type PolicyView struct {
 	Allowlist []string          `json:"allowlist"`
 	Floor     []string          `json:"floor"`
 	BaseCache bool              `json:"base_cache"`
+	// Reviewers is the policy's ai_review_reviewers (docs/42, read-only):
+	// the limit of the AI review switches. Null without a policy file.
+	Reviewers []string `json:"ai_review_reviewers"`
 }
 
 // RestorePhase is one timed phase of the last test VM restore.

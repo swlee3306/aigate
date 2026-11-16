@@ -77,6 +77,9 @@ func (s *Server) postReviewHandler(ctx context.Context, raw json.RawMessage) (an
 	if a.Reviewer != reviewerClaude && a.Reviewer != reviewerCodex {
 		return fail("bad_request")
 	}
+	if oe := switchedOffReview(row, a.Reviewer); oe != nil { // docs/42
+		return nil, oe
+	}
 	if a.Task < 1 || a.Task > maxTaskNumber || !validIID(a.IID) || !mrHeadRE.MatchString(a.Head) ||
 		a.OmittedFiles < 0 || a.OmittedFiles > maxReviewOmitted || a.Truncated != (a.OmittedFiles > 0) || len(a.Files) == 0 {
 		return fail("bad_request")

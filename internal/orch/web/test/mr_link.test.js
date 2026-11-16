@@ -254,6 +254,24 @@ test('TestMRBadUrlIsRetryableM2b', async () => {
   assert.match(text(links(mrSection(ctx.root))[0]), /GitHub에서 병합 요청\(PR\) #3/);
 });
 
+// ===== docs/42: skipped because the project's PR switch is off =====
+
+test('TestMRSkippedBySwitch', () => {
+  const T = { ...skipped.task };
+  const sec = mrSection(renderTask({ ...skipped, task: { ...T, mr_code: 'switch' } }, {}));
+  const note = findAll(sec, (e) => e.getAttribute('data-mr-code') === 'switch')[0];
+  const lines = text(note).split('\n');
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /PR 만들기가 꺼져 있어 만들지 않았습니다/);
+  assert.match(lines[1], /프로젝트 화면에서 PR 만들기를 누르고 패스키로 승인하세요/);
+  assert.doesNotMatch(text(sec), /switch|draft_pr/);
+  assert.equal(buttons(sec).filter((b) => text(b) === '다시 시도').length, 0, 'no retry for skipped');
+  for (const c of ['Switch', 'switch ', 'switched_off']) {
+    const other = mrSection(renderTask({ ...skipped, task: { ...T, mr_code: c } }, {}));
+    assert.equal(text(other).replace('병합 요청', ''), '이 저장소는 병합 요청(MR/PR)을 만들지 않습니다', c);
+  }
+});
+
 // ===== M2c: skipped by policy =====
 
 test('TestMRSkippedByPolicyM2c', () => {

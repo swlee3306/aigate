@@ -44,6 +44,14 @@ export const KIND_MAX = 32;
 export const ACTION_REGISTER = 'register_project';
 export const ACTION_SET_FLAG = 'set_flag';
 export const FLAG_AI_CONTEXT = 'ai_context';
+// docs/42: the project switches (registrymsg.SwitchFlags) and every name a
+// set_flag may carry (registrymsg.SetFlagNames), with their screen labels.
+export const SWITCH_FLAGS = ['pr', 'review_openai', 'review_claude', 'review_codex'];
+export const SET_FLAG_NAMES = ['ai_context', 'pr', 'review_openai', 'review_claude', 'review_codex'];
+export const SWITCH_LABELS = { pr: 'PR 만들기', review_openai: 'AI 리뷰: OpenAI', review_claude: 'AI 리뷰: Claude', review_codex: 'AI 리뷰: Codex' };
+// Marks of the server's switch sentences (internal/orch/api switchPreview).
+export const SWITCH_ON_MARK = '스위치를 켭니다';
+export const SWITCH_OFF_MARK = '스위치를 끕니다';
 
 // Marks of the server's two AI sentences (internal/orch/api previewSentences;
 // TestConstantsAgreeWithWeb pins them): the preview must say what the browser's
@@ -123,7 +131,7 @@ export function canonicalChange(action, subject, fields) {
     if (typeof v !== 'string' || v === '') throw new ChangeError('wrong type');
     checkString(v);
     if (name === 'kind' && !KIND_RE.test(v)) throw new ChangeError('bad kind');
-    if (name === 'flag' && !FLAG_RE.test(v)) throw new ChangeError('bad flag');
+    if (name === 'flag' && (!FLAG_RE.test(v) || !SET_FLAG_NAMES.includes(v))) throw new ChangeError('bad flag');
   }
   names.sort();
   const body = names.map((n) => JSON.stringify(n) + ':' + JSON.stringify(fields[n])).join(',');
@@ -152,7 +160,7 @@ export const ERROR_TEXT = {
   project_unknown: '등록되지 않은 프로젝트입니다. 변경은 적용되지 않았습니다\n목록을 새로 읽어 확인하세요',
   path_not_allowed: '허용된 저장소 폴더 바로 아래의 git 저장소만 등록할 수 있습니다. 변경은 적용되지 않았습니다',
   registry_unavailable: '프로젝트 등록부를 쓸 수 없어 처리하지 못했습니다. 관리자에게 알려 주세요.',
-  not_supported: '이 버전에서는 지원하지 않는 변경입니다(AI 전송 허용 여부만 바꿀 수 있습니다).',
+  not_supported: '이 버전에서는 지원하지 않는 변경입니다(AI 전송 허용, PR 만들기, AI 리뷰 스위치만 바꿀 수 있습니다).',
   outcome_unknown: '변경이 적용되었는지 알 수 없습니다. 자동으로 다시 시도하지 않았습니다\n목록을 다시 읽어 확인한 뒤 필요하면 다시 변경하세요',
   project_rate_limited: '프로젝트 변경 요청이 너무 잦습니다. 잠시 후 다시 시도하세요.',
   bad_request: '요청 형식이 올바르지 않아 거부되었습니다. 변경은 적용되지 않았습니다.',
@@ -271,8 +279,17 @@ async function analyze(sent, resp) {
       pv.some((x) => typeof x !== 'string' || x === '' || x.length > MAX_PREVIEW_CHARS || findHostile(x) !== null)) {
     problems.push('preview');
   }
-  // the server's AI sentences agree with the browser's own AI line
-  if (Array.isArray(pv)) {
+  const isSwitch = sent.action === ACTION_SET_FLAG && SWITCH_FLAGS.includes(sent.fields.flag);
+  const count = (m) => (Array.isArray(pv) ? pv.filter((x) => typeof x === 'string' && x.includes(m)).length : 0);
+  if (Array.isArray(pv) && isSwitch) {
+    // a switch: exactly one on/off sentence, for the label on screen, and no AI sentence at all
+    const want = sent.fields.value ? SWITCH_ON_MARK : SWITCH_OFF_MARK;
+    const other = sent.fields.value ? SWITCH_OFF_MARK : SWITCH_ON_MARK;
+    const lines = pv.filter((x) => typeof x === 'string' && x.includes(want));
+    if (lines.length !== 1 || !lines[0].includes("'" + SWITCH_LABELS[sent.fields.flag] + "'") || count(other) !== 0 ||
+        count(AI_ON_MARK) !== 0 || count(AI_OFF_MARK) !== 0) problems.push('preview_switch');
+  } else if (Array.isArray(pv)) {
+    // the server's AI sentences agree with the browser's own AI line
     const aiNew = sent.action === ACTION_REGISTER ? sent.fields.ai_context : sent.fields.value;
     const on = pv.filter((x) => typeof x === 'string' && x.includes(AI_ON_MARK)).length;
     const off = pv.filter((x) => typeof x === 'string' && x.includes(AI_OFF_MARK)).length;
@@ -300,6 +317,27 @@ function validCloneResult(c) {
   return { status: c.status, code: c.code };
 }
 
+// policyLimits: what the policy (GET /api/v1/policy) allows each switch to do, or null when that
+// is not known (no policy file, a failed read, an unexpected shape). The effect of a switch is
+// always policy AND switch: a switch the policy does not allow changes nothing.
+export function policyLimits(r) {
+  if (!isObj(r) || typeof r.hash !== 'string' || r.hash === '' || !Array.isArray(r.allowlist)) return null;
+  const allow = r.allowlist.filter((x) => typeof x === 'string');
+  // absent: the server's default reviewer list (policy.DefaultReviewers)
+  const revs = Array.isArray(r.ai_review_reviewers) ? r.ai_review_reviewers.filter((x) => typeof x === 'string') : ['openai'];
+  const pr = allow.includes('draft_pr');
+  const review = pr && allow.includes('ai_review');
+  return { pr, review_openai: review && revs.includes('openai'), review_claude: review && revs.includes('claude'), review_codex: review && revs.includes('codex') };
+}
+
+// switchesOf: a row's switches; a row without them (an older server) reads every switch as on.
+function switchesOf(p) {
+  const sw = isObj(p.switches) ? p.switches : {};
+  const out = {};
+  for (const f of SWITCH_FLAGS) out[f] = sw[f] !== false;
+  return out;
+}
+
 export function projectsView(ctx) {
   ctx.setCrumb('프로젝트');
   const st = {
@@ -320,6 +358,9 @@ export function projectsView(ctx) {
     result: null, // {error, text}
     orphans: [], // half-made or half-linked repositories the server remembers (shape-checked rows only)
     regProviders: [], // the providers of the registry list: the kind of an orphan's provider
+    policy: null, // docs/42: policyLimits() of GET /policy, null while unknown
+    offAsk: null, // {id, flag}: the switch whose "turn off" line is open
+    offBusy: false,
   };
   // W3c: a new group or project (providers.js holds the signed-change flow). W3e: `lk` is the
   // link ("기존 저장소 연결") or attach ("원격 연결") form.
@@ -385,6 +426,62 @@ export function projectsView(ctx) {
     }
   }
 
+  // loadPolicy reads the policy limits once per visit (docs/42). A failure only hides the
+  // "정책에서 허용되지 않음" marks: the server applies policy AND switch whatever this page shows.
+  async function loadPolicy() {
+    try {
+      const r = await ctx.get('/api/v1/policy');
+      if (gone()) return;
+      st.policy = policyLimits(r);
+      if (st.step === 'list') paint();
+    } catch {
+      // unknown
+    }
+  }
+
+  // ---- docs/42: project switches ----
+  // Turning a switch ON is a signed set_flag (the confirmation screen); OFF is one line here and
+  // POST /projects/disable (no signature: it only takes capability away).
+  function onSwitch(p, flag, on) {
+    if (st.busy || st.offBusy) return;
+    if (on) {
+      st.offAsk = { id: p.id, flag };
+      st.note = null;
+      paint();
+      return;
+    }
+    st.offAsk = null;
+    propose({ action: ACTION_SET_FLAG, subject: p.id, fields: { flag, value: true } }, { path: typeof p.path === 'string' ? p.path : '', old: false });
+  }
+
+  function cancelOff() {
+    if (st.offBusy) return;
+    st.offAsk = null;
+    paint();
+  }
+
+  async function confirmOff() {
+    const ask = st.offAsk;
+    if (!ask || st.offBusy || st.busy) return;
+    st.offBusy = true;
+    st.note = null;
+    paint();
+    const label = SWITCH_LABELS[ask.flag];
+    try {
+      await ctx.post('/api/v1/projects/disable', { id: ask.id, flag: ask.flag }, { noRetry429: true, timeoutMs: PROJECT_TIMEOUT_MS });
+      if (gone()) return;
+      st.note = { error: false, text: "'" + label + "' 꺼짐 (" + ask.id + '). 다시 켜려면 누른 뒤 패스키로 승인하세요' };
+    } catch (err) {
+      if (gone()) return;
+      const unknown = (err && err.code === 'outcome_unknown') || (err && err.status === 0);
+      st.note = { error: true, text: unknown ? TEXT.unknownOutcome : failureText(err) };
+    }
+    st.offBusy = false;
+    st.offAsk = null;
+    paint();
+    await loadList();
+  }
+
   // backToList is the way out of a result: it always shows a freshly read list.
   async function backToList() {
     toList();
@@ -414,6 +511,7 @@ export function projectsView(ctx) {
     st.resp = null;
     st.busy = false;
     st.form = null;
+    if (!st.offBusy) st.offAsk = null;
     paint();
   }
 
@@ -597,9 +695,12 @@ export function projectsView(ctx) {
     }
     if (gone()) return;
     st.busy = false;
+    const swFlag = cur.sent.action === ACTION_SET_FLAG && SWITCH_FLAGS.includes(cur.sent.fields.flag) ? cur.sent.fields.flag : null;
     st.result = {
       error: false,
-      text: cur.sent.action === ACTION_REGISTER ? '프로젝트를 등록했습니다.' : 'AI 전송 허용 설정을 변경했습니다.',
+      text: cur.sent.action === ACTION_REGISTER ? '프로젝트를 등록했습니다.'
+        : swFlag ? "'" + SWITCH_LABELS[swFlag] + "' " + (cur.sent.fields.value ? '켜짐. 정책이 허용하는 범위에서 다음 작업부터 동작합니다' : '꺼짐')
+          : 'AI 전송 허용 설정을 변경했습니다.',
     };
     paint();
     await loadList();
@@ -1454,7 +1555,7 @@ export function projectsView(ctx) {
         el('thead', {}, [el('tr', {}, [
           el('th', { scope: 'col' }, 'ID'), el('th', { scope: 'col' }, '경로'), el('th', { scope: 'col' }, '종류'),
           el('th', { scope: 'col' }, 'AI 전송 허용'), el('th', { scope: 'col' }, '원격 연결'), el('th', { scope: 'col' }, '복제'),
-          el('th', { scope: 'col' }, '자동 병합'), el('th', { scope: 'col' }, '변경'),
+          el('th', { scope: 'col' }, '자동 병합'), el('th', { scope: 'col' }, 'PR·AI 리뷰'), el('th', { scope: 'col' }, '변경'),
         ])]),
         el('tbody', {}, rows),
       ]),
@@ -1463,7 +1564,7 @@ export function projectsView(ctx) {
       el('h1', { id: 'h-projects' }, '프로젝트'),
       expiry ? expiryBanner(expiry.rows, expiry.warn, { link: true }) : null,
       el('p', { class: 'lead' }, st.list.length === 0 ? '등록된 프로젝트가 없습니다.'
-        : st.list.length + '개 · 변경은 패스키 서명이 필요합니다'),
+        : st.list.length + '개 · 변경은 패스키 서명이 필요합니다(스위치 끄기는 바로 적용)'),
       el('div', { class: 'row' }, [
         el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'create', disabled: st.busy || flow.busy, on: { click: startCreate } }, '새 프로젝트 만들기'),
         ' ',
@@ -1510,11 +1611,39 @@ export function projectsView(ctx) {
       el('td', { 'data-label': '원격 연결' }, gl),
       el('td', { 'data-label': '복제' }, cloneCell(p, idOk)),
       el('td', { 'data-label': '자동 병합' }, isObj(p.auto_merge) && p.auto_merge.enabled === true ? '켜짐' : '꺼짐'),
+      el('td', { 'data-label': 'PR·AI 리뷰' }, switchCell(p, i, idOk)),
       el('td', {}, [toggle, canAttach ? [' ', el('button', {
         type: 'button', class: 'btn', 'data-focus-key': 'attach-' + i, disabled: st.busy || flow.busy,
         on: { click: () => startRemote('attach', { id: p.id }) },
       }, ['원격 연결', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')])] : null, idOk ? deleteButton(p) : null]),
     ]);
+  }
+
+  // switchCell: the four switches of a provider-linked row (docs/42). A row without a provider
+  // and a remote has no PR or review to switch.
+  function switchCell(p, i, idOk) {
+    if (!idOk || typeof p.provider !== 'string' || !isObj(p.gitlab)) return el('span', { class: 'note' }, '-');
+    const sw = switchesOf(p);
+    return SWITCH_FLAGS.map((f) => {
+      const on = sw[f];
+      const allowed = st.policy ? st.policy[f] === true : null;
+      const label = SWITCH_LABELS[f];
+      const asking = !!st.offAsk && st.offAsk.id === p.id && st.offAsk.flag === f;
+      return el('div', { class: 'sw', 'data-switch': f, 'data-state': on ? 'on' : 'off' }, [
+        el('button', {
+          type: 'button', class: 'btn', 'data-focus-key': 'sw-' + f + '-' + i, 'aria-pressed': on ? 'true' : 'false',
+          disabled: st.busy || st.offBusy || flow.busy || allowed === false,
+          on: { click: () => onSwitch(p, f, on) },
+        }, [label + ': ' + (on ? '켜짐' : '꺼짐'), el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
+        allowed === false ? [' ', el('span', { class: 'hint', 'data-policy': 'off' }, '정책에서 허용되지 않음')] : null,
+        asking ? el('p', { class: 'note', role: 'status', 'data-ask': 'off' }, [
+          '바로 꺼집니다. 다시 켜려면 패스키 승인이 필요합니다 ',
+          el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'sw-off-yes', disabled: st.offBusy, on: { click: confirmOff } }, st.offBusy ? '끄는 중…' : '끄기'),
+          ' ',
+          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'sw-off-no', disabled: st.offBusy, on: { click: cancelOff } }, '취소'),
+        ]) : null,
+      ]);
+    });
   }
 
   // W3f: "삭제…" opens the deletion screens (delete.js). It is off while anything else of this page runs.
@@ -1556,18 +1685,28 @@ export function projectsView(ctx) {
 
   function renderConfirm() {
     const s = st.sent;
-    const aiNew = s.action === ACTION_REGISTER ? s.fields.ai_context : s.fields.value;
+    const isSwitch = s.action === ACTION_SET_FLAG && SWITCH_FLAGS.includes(s.fields.flag);
+    const aiNew = isSwitch ? false : s.action === ACTION_REGISTER ? s.fields.ai_context : s.fields.value;
     const li = (k, v, attrs) => el('li', attrs || {}, [el('b', {}, k), ': ', el('span', { class: 'mono' }, v)]);
-    const facts = [li('프로젝트 ID', s.subject)];
-    if (s.action === ACTION_REGISTER) {
-      facts.push(li('경로', s.fields.path), li('종류', s.fields.kind));
+    let facts;
+    if (isSwitch) {
+      // docs/42: project / the item that changes / before -> after
+      const oo = (b) => (b ? '켜짐' : '꺼짐');
+      const old = st.view ? st.view.old : !s.fields.value;
+      facts = [li('프로젝트', s.subject), li('바뀌는 항목', SWITCH_LABELS[s.fields.flag], { 'data-field': 'flag' }),
+        li('이전 → 이후', oo(old) + ' → ' + oo(s.fields.value), { 'data-field': 'value' })];
     } else {
-      facts.push(li('바꿀 설정', 'AI 전송 허용'));
-      if (st.view && st.view.path) facts.push(li('경로', inline(st.view.path, MAX_PATH_BYTES)));
+      facts = [li('프로젝트 ID', s.subject)];
+      if (s.action === ACTION_REGISTER) {
+        facts.push(li('경로', s.fields.path), li('종류', s.fields.kind));
+      } else {
+        facts.push(li('바꿀 설정', 'AI 전송 허용'));
+        if (st.view && st.view.path) facts.push(li('경로', inline(st.view.path, MAX_PATH_BYTES)));
+      }
+      const yn = (b) => (b ? '예' : '아니오');
+      const aiValue = s.action === ACTION_SET_FLAG && st.view ? yn(st.view.old) + ' → ' + yn(aiNew) : yn(aiNew);
+      facts.push(li('AI 전송 허용', aiValue, { 'data-field': 'ai_context' }));
     }
-    const yn = (b) => (b ? '예' : '아니오');
-    const aiValue = s.action === ACTION_SET_FLAG && st.view ? yn(st.view.old) + ' → ' + yn(aiNew) : yn(aiNew);
-    facts.push(li('AI 전송 허용', aiValue, { 'data-field': 'ai_context' }));
 
     let controls;
     if (st.problems.length > 0) {
@@ -1620,6 +1759,7 @@ export function projectsView(ctx) {
   // One read per visit and after each change: the page never polls, so a
   // refresh can not wipe a confirmation.
   loadExpiry();
+  loadPolicy();
   return loadList();
 }
 

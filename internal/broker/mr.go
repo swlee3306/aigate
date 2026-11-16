@@ -157,6 +157,10 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 		return fail("registry_unavailable")
 	}
 	linked, viaProvider := s.providerLinkedRow(a.Repo)
+	// docs/42: the project's PR switch, before any limit, lock or provider call.
+	if viaProvider && !switchOn(linked.PR) {
+		return fail("switched_off")
+	}
 	var project string
 	if !viaProvider {
 		p, mapped := s.Registry.GitLabProject(a.Repo)

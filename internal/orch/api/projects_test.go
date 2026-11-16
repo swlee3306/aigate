@@ -168,6 +168,24 @@ func (b *regBroker) serve(c net.Conn) {
 		}
 		ok(map[string]any{"id": a.ID, "path": a.Path, "kind": a.Kind, "ai_context": a.AIContext,
 			"provider": nil, "remote": nil, "auto_merge": map[string]any{"enabled": false}})
+	case "disable_flag": // docs/42: the row with that switch off
+		if fn != nil {
+			r := fn(req.Op, req.Args)
+			if r == "DROP" {
+				return
+			}
+			if r != "" {
+				c.Write([]byte(r + "\n"))
+				return
+			}
+		}
+		var a struct {
+			ID   string `json:"id"`
+			Flag string `json:"flag"`
+		}
+		_ = json.Unmarshal(req.Args, &a)
+		ok(map[string]any{"id": a.ID, "path": "/srv/x/" + a.ID, "kind": "docs", "ai_context": false,
+			"provider": "gh", "remote": map[string]any{"path": "o/r", "id": 3}, "auto_merge": map[string]any{"enabled": false}, a.Flag: false})
 	default:
 		c.Write([]byte("{\"ok\":false,\"code\":\"unknown_op\"}\n"))
 	}
@@ -1085,12 +1103,13 @@ func TestConstantsAgreeWithWeb(t *testing.T) {
 	if got, want := jsRegex("FLAG_RE"), `^[a-z][a-z0-9_]{0,31}$`; got != want {
 		t.Errorf("FLAG_RE %q != %q", got, want)
 	}
-	for _, s := range []string{"ai_context", "a", strings.Repeat("a", 32)} {
+	// docs/42: the shape rule AND the closed list (ai_context and the four switches).
+	for _, s := range []string{"ai_context", "pr", "review_openai", "review_claude", "review_codex"} {
 		if _, err := registrymsg.CanonicalChange("set_flag", "a", map[string]any{"flag": s, "value": true}); err != nil {
 			t.Errorf("flag %q should be valid: %v", s, err)
 		}
 	}
-	for _, s := range []string{"", "Ai", "1a", "a-b", strings.Repeat("a", 33)} {
+	for _, s := range []string{"", "Ai", "1a", "a-b", strings.Repeat("a", 33), "a", strings.Repeat("a", 32), "auto_merge"} {
 		if _, err := registrymsg.CanonicalChange("set_flag", "a", map[string]any{"flag": s, "value": true}); err == nil {
 			t.Errorf("flag %q should be refused", s)
 		}
@@ -1282,6 +1301,7 @@ func TestConstantsAgreeWithWeb(t *testing.T) {
 	t.Run("providers", checkProviderConstants)
 	t.Run("w3e", checkW3eConstants)
 	t.Run("w3f", checkW3fConstants)
+	t.Run("switches", checkSwitchConstants) // docs/42
 
 }
 

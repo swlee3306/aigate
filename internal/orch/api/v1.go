@@ -40,6 +40,8 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+v1Prefix+"/projects/candidates", h.projectsCandidates)
 	mux.HandleFunc("POST "+v1Prefix+"/projects/propose", h.requireWrite(h.projectsPropose))
 	mux.HandleFunc("POST "+v1Prefix+"/projects/apply", h.requireWrite(h.projectsApply))
+	// docs/42: one project switch off, unsigned (switches.go).
+	mux.HandleFunc("POST "+v1Prefix+"/projects/disable", h.requireWrite(h.projectsDisable))
 	// Providers, groups and project creation (providers.go, create_project.go).
 	mux.HandleFunc("GET "+v1Prefix+"/providers", h.providersList)
 	mux.HandleFunc("GET "+v1Prefix+"/providers/{id}/groups", h.providerGroups)

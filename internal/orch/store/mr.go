@@ -19,6 +19,10 @@ const (
 // It is orchd's own, never a broker code.
 const MRCodePolicy = "policy"
 
+// MRCodeSwitch is the other code a skipped merge request may carry (docs/42):
+// the project's PR switch is off, so the broker refused with switched_off.
+const MRCodeSwitch = "switch"
+
 var mrCodeRe = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
 
 // SetMR records the outcome of the merge request step of a done task: the
@@ -50,8 +54,8 @@ func (s *Store) SetMRFrom(ctx context.Context, id int64, prev []string, branch s
 			return errors.New("store: a failed merge request needs a fixed code and no iid or url")
 		}
 	case MRSkipped:
-		if iid != 0 || url != "" || (code != "" && code != MRCodePolicy) {
-			return errors.New("store: a skipped merge request carries no data (except the code policy)")
+		if iid != 0 || url != "" || (code != "" && code != MRCodePolicy && code != MRCodeSwitch) {
+			return errors.New("store: a skipped merge request carries no data (except the code policy or switch)")
 		}
 	default:
 		return errors.New("store: unknown merge request state")
