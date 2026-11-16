@@ -246,6 +246,9 @@ func (v *vmFlags) provider(st *store.Store, dbPath string) (api.StepProvider, er
 		// codex reviewers run on the agent VM (`agent-runner review`).
 		bmr.Agent = agent
 		cfg.Review = bmr
+		// docs/43: the base failure diagnosis, only when the allowlist names
+		// ai_review (checked at every failed verification).
+		cfg.Diagnose = bmr
 		// W3d-1: a Draft MR/PR only when draft_pr is allowed: the policy's
 		// allowlist (cfg.Policy) or, without a policy file, --publish-allow.
 		cfg.MRAllow = policy.NewAllowlist(splitList(v.PublishAllow)...)

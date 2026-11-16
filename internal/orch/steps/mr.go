@@ -101,6 +101,10 @@ func (p *Provider) afterTransition(ctx context.Context, t store.Task, from, to m
 	if from == machine.StatePublishing && to == machine.StateDone {
 		p.mrHook(ctx, t)
 	}
+	// docs/43: a task whose verification failed because its base is not green.
+	if from == machine.StateVerifying && to == machine.StateFailed {
+		p.diagnoseHook(ctx, t)
+	}
 }
 
 // mrHook creates the merge request of a task that just became done. It never
