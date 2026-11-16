@@ -272,3 +272,7 @@
 orchd(`b0749bd`)를 서버에 반영했다(백업 `/root/backup-sync10/orchd.before` sha `cff13a8d…`, 새 sha `284c4791…`, 진행 중 작업 없음, 두 서비스 `active`, 정책 `draft_pr,push_branch`·해시 `cae7af52…` 그대로, 등록부 sha `398d5899…` 전후 같음, 로그 오류 0).
 실제 첫 실행(`python-test-project`, 소켓으로 `POST /api/v1/repos/sync`): 응답 `dirty`, 서버 `main`은 `467a695` 그대로(아무것도 바꾸지 않음). 원인: 게이트가 작업 뒤 복제본에 `.aigate/reports/`를 남기는데 템플릿 `.gitignore`에 `.aigate/`가 없어, 첫 작업이 끝난 모든 새 프로젝트가 `dirty`가 되어 동기화가 영영 막힌다(계획 단계에서 놓침, `toy`는 `.gitignore`에 이미 `.aigate/`가 있어 보이지 않았다).
 고침(로컬, 서버 반영 전): (1) 네 템플릿의 `.gitignore`에 `.aigate/` 추가(`TestEveryTemplateIgnoresTheGateReportFolder`), (2) 동기화의 작업 트리 검사에서 `.aigate`를 제외(이미 만든 프로젝트용, `TestSyncIgnoresTheGateReportFolder`: 제외를 빼면 실패함을 확인, 다른 미추적 파일이 같이 있으면 여전히 `dirty`).
+
+### `.aigate/` 수정 반영과 동기화 첫 성공 (2026-11-16)
+orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-broker.before` `b2294659…`, `orchd.before` `284c4791…`, `registry.json.before`), 새 sha broker `d0d25c94…`·orchd `2cfaf36c…`. 진행 중 작업 없음, 두 서비스 `active`, 등록부 sha `398d5899…` 전후 같음, 정책 `draft_pr,push_branch`·해시 `cae7af52…` 그대로, 로그 오류 0.
+실서버 동기화(`python-test-project`, 소켓 호출): 응답 `{"status":"updated","head":"0f4562d9efc3","previous":"467a69580990"}`. 서버 `main`이 병합 커밋 `0f4562d`로 fast-forward 됐고, 미추적 `.aigate/`는 그대로 남았다(건드리지 않음). 로그 `orchd: repo sync updated python-test-project`. GitHub ssh(`ssh.github.com:443`)로 배포 키 fetch가 실제로 된 것이 처음 확인됐다. 아직 못 본 것: 웹 화면에서의 자동 동기화와 base 갱신(로그인한 화면), 병합된 `main` 위에서 두 번째 작업이 도는 것.
