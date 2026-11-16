@@ -300,3 +300,7 @@ orchd·broker를 함께 교체(`7451c7e`). 백업 `/root/backup-fix11/`(`orch-br
 - 실서버 보고서 폴더(`--report-dir`, 기본 `<db 폴더>/reports`)의 권한에서 orchd가 보고서를 실제로 읽는지, 서버의 git이 고정 도구 폴더(`/usr/bin` 등)에 있는지.
 - 실제로 보호 파일 승인을 거친 작업(처음 `check_weakened` → 사람 승인 → 재검증 `ok`)의 PR에 "보호 파일 변경" 두 줄이 나오는지. 코드상 근거는 재검증 보고서의 `approvals[].valid`다.
 - 실서버 PR #1·#2의 영어 본문은 과거 기록으로 그대로 둔다.
+
+### PR 본문 한국어 요약 서버 반영 (2026-11-16)
+사용자 사전 요청("한국어 본문 구현 끝나면 반영해줘")으로 broker·orchd를 교체(`b3ed2e6`). 컨트롤러가 전체 게이트를 직접 확인: gofmt 없음, go vet(darwin·linux) 통과, `go test ./internal/... ./cmd/... -race` 전체 통과, 웹 338 통과. 백업 `/root/backup-kor12/`(`orch-broker.before` `d0d25c94…`, `orchd.before` `2cfaf36c…`, `registry.json.before`). 진행 중 작업 없음에서 orchd 정지 → 교체 → broker 재시작 → orchd 시작. 새 sha broker `d9b176e7…`, orchd `a896754f…`. 두 서비스 `active`, 등록부 sha `398d5899…` 전후 같음, 정책 `draft_pr,push_branch`·해시 `cae7af52…` 그대로, 로그 오류 0. orch 사용자가 `/home/orch/orchd/reports`(0700 orch)와 `/usr/bin/git`을 쓸 수 있음을 확인.
+아직 못 본 것: 실제 작업의 PR 본문(새 작업을 제출해야 보인다), 보고서 읽기와 `git diff --numstat`이 서버에서 실제로 사실 줄을 채우는지. `draft_pr`은 켜져 있다.
