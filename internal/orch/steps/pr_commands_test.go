@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -261,6 +262,102 @@ func TestPRCommandsClosedStopsPolling(t *testing.T) {
 	b, _ := os.ReadFile(CommandsPath(e.p.cfg.ReportDir, e.id))
 	if string(b) != `{"processed":[],"closed":true}` {
 		t.Fatalf("state %s", b)
+	}
+}
+
+// cmdLogs captures the log for one test.
+func cmdLogs(t *testing.T) *lockedBuf {
+	t.Helper()
+	b := &lockedBuf{}
+	old, oldFlags := log.Writer(), log.Flags()
+	log.SetOutput(b)
+	log.SetFlags(0)
+	t.Cleanup(func() { log.SetOutput(old); log.SetFlags(oldFlags) })
+	return b
+}
+
+type lockedBuf struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuf) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
+// Live: a task whose repository was removed from the registry was polled
+// every minute ("list repo_not_mapped"). repo_not_mapped now stops the
+// polling like pr_closed, also across a restart; nothing is recorded.
+func TestPRCommandsRepoNotMappedStopsPolling(t *testing.T) {
+	logs := cmdLogs(t)
+	reports := t.TempDir()
+	l := &fakeLister{code: "repo_not_mapped", cmds: []PRCommand{{CommentID: 77, Reviewer: "codex"}}}
+	r := newReqReviewer()
+	e := newEnv(t, withCommands(l, r, reports, allCmdKinds...))
+	e.createdPR()
+	ctx := context.Background()
+	e.p.pollCommands(ctx)
+	e.p.pollCommands(ctx)
+	if l.n() != 1 || r.calls() != 0 {
+		t.Fatalf("polled %d times, reviews %d after repo_not_mapped", l.n(), r.calls())
+	}
+	b, _ := os.ReadFile(CommandsPath(reports, e.id))
+	if string(b) != `{"processed":[],"closed":true,"reason":"repo_not_mapped"}` {
+		t.Fatalf("state %s", b)
+	}
+	// a restart: a new provider over the same report dir does not poll it
+	p2, err := NewProvider(e.st, e.p.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2.pollCommands(ctx)
+	if l.n() != 1 {
+		t.Fatalf("polled again after a restart: %d", l.n())
+	}
+	want := "orchd: pr commands: task " + cmdItoa(e.id) + " repo not mapped, polling stopped\n"
+	if got := logs.String(); got != want {
+		t.Fatalf("log %q want %q", got, want)
+	}
+	if len(e.cmdEvents()) != 0 {
+		t.Fatalf("pr_command events %v", e.cmdEvents())
+	}
+	// a state with an unknown reason, or a reason without closed, is unreadable
+	for _, bad := range []string{`{"processed":[],"closed":true,"reason":"pr_closed"}`, `{"processed":[],"closed":false,"reason":"repo_not_mapped"}`} {
+		if err := os.WriteFile(CommandsPath(reports, e.id), []byte(bad), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.p.loadCommands(e.id); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}
+
+// Every other list failure is transient: polled again next round, nothing
+// written or recorded, one log line per round with the code only.
+func TestPRCommandsTransientListCodesKeepPolling(t *testing.T) {
+	for _, code := range []string{"timeout", "upstream_error", "switched_off", "bad_request", "registry_unavailable", "rate_limited"} {
+		logs := cmdLogs(t)
+		l := &fakeLister{code: code, cmds: []PRCommand{{CommentID: 5, Reviewer: "claude"}}}
+		r := newReqReviewer()
+		e := newEnv(t, withCommands(l, r, "", allCmdKinds...))
+		e.createdPR()
+		for i := 0; i < 3; i++ {
+			e.p.pollCommands(context.Background())
+		}
+		if l.n() != 3 || r.calls() != 0 || len(e.cmdEvents()) != 0 {
+			t.Fatalf("%s: polled %d reviews %d events %d", code, l.n(), r.calls(), len(e.cmdEvents()))
+		}
+		if _, err := os.Stat(CommandsPath(e.p.cfg.ReportDir, e.id)); !os.IsNotExist(err) {
+			t.Fatalf("%s: state written", code)
+		}
+		line := "orchd: pr commands: task " + cmdItoa(e.id) + " list " + code + "\n"
+		if got := logs.String(); got != strings.Repeat(line, 3) {
+			t.Fatalf("%s: log %q", code, got)
+		}
 	}
 }
 

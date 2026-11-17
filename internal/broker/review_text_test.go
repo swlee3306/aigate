@@ -3,6 +3,7 @@ package broker
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // The review comment's text (task 58 on the live server): parentheses are
@@ -17,9 +18,10 @@ func TestReviewProseKeepsParentheses(t *testing.T) {
 		// link syntax still goes: without "[" and "]" no link can form
 		"[click](https://evil.example)": "click(https evil.example)",
 		"![i](x) [a](b)":                "i(x) a(b)",
-		// mentions, references, HTML, code, emphasis: removed as before
+		// mentions, references, code, emphasis: removed as before; "<" and
+		// ">" are kept as the inert entities (TestReviewProseAngleEntities)
 		"@alice @org/team #12 GH-3":  "alice org/team 12 GH 3",
-		"<b>x</b> `c` **b** www.e.x": "bx/b c b www e.x",
+		"<b>x</b> `c` **b** www.e.x": "&lt;b&gt;x&lt;/b&gt; c b www e.x",
 		"see http://x (now)":         "see http x (now)",
 		"max_of(a, b)":               "max_of(a, b)",
 		"a‮(b)​\x07c\nd":             "a(b)c d",
@@ -130,5 +132,72 @@ func TestReviewMRPostsTheDiscountFindingExactly(t *testing.T) {
 		"  - 근거: `assert apply_discount(100, 0.5) == 50`\n"
 	if len(e.sGH.posted) != 1 || e.sGH.posted[0] != want {
 		t.Fatalf("comment\n%q\nwant\n%q", e.sGH.posted, want)
+	}
+}
+
+// "<" and ">" in review prose (live: "rate가 1 초과" was posted as "rate1"):
+// kept as "&lt;" and "&gt;", which GitHub shows as the characters and which
+// can never form a tag, an autolink or HTML.
+func TestReviewProseAngleEntities(t *testing.T) {
+	for in, want := range map[string]string{
+		"rate > 1":    "rate &gt; 1",
+		"a <= b":      "a &lt;= b",
+		"x >= 0":      "x &gt;= 0",
+		"rate가 1 > 0": "rate가 1 &gt; 0",
+		// markup becomes inert text
+		"<b>bold</b>":       "&lt;b&gt;bold&lt;/b&gt;",
+		"<script>alert(1)":  "&lt;script&gt;alert(1)",
+		"<http://x>":        "&lt;http x&gt;",
+		"<img src=x>":       "&lt;img src=x&gt;",
+		"<!-- c --> <@bob>": "&lt;-- c --&gt; &lt;bob&gt;",
+		// a model-written entity loses its "&": only ours exist
+		"&lt;b&gt; &amp; &#60; &#x3c;": "lt;bgt; amp; 60; x3c;",
+		"a &< b":                       "a &lt; b",
+		// the private stand-ins in the input never become "<" or ">"
+		"abc": "abc",
+	} {
+		got := cleanReviewText(in, 200)
+		if got != want {
+			t.Errorf("cleanReviewText(%q) = %q, want %q", in, got, want)
+		}
+		if strings.ContainsAny(got, "<>") {
+			t.Errorf("raw angle bracket in %q", got)
+		}
+		if n := strings.Count(got, "&"); n != strings.Count(got, "&lt;")+strings.Count(got, "&gt;") {
+			t.Errorf("an & that is not ours in %q", got)
+		}
+	}
+	// the cap counts each entity as 4 characters and never cuts one
+	for _, max := range []int{maxReviewSummary, maxReviewNote, 7, 9} {
+		for _, in := range []string{strings.Repeat("<", maxReviewSummary), strings.Repeat("a>", maxReviewSummary/2), "x" + strings.Repeat(" <", 150)} {
+			got := cleanReviewText(in, max)
+			if utf8.RuneCountInString(got) > max || got == "" {
+				t.Errorf("max %d: %d runes %q", max, utf8.RuneCountInString(got), got)
+			}
+			if strings.Count(got, "&") != strings.Count(got, "&lt;")+strings.Count(got, "&gt;") || strings.HasSuffix(got, "&") || strings.Contains(strings.NewReplacer("&lt;", "", "&gt;", "").Replace(got), "&") {
+				t.Errorf("max %d: entity cut in %q", max, got)
+			}
+		}
+	}
+	if got := cleanReviewText(strings.Repeat("<", maxReviewSummary), maxReviewSummary); got != strings.Repeat("&lt;", maxReviewSummary/4) {
+		t.Errorf("300 x <: %q", got)
+	}
+	// the diagnosis and cleanLine still remove them (and keep stand-ins as before)
+	if got := cleanDiagnoseText("rate > 1 ", 200); got != "rate 1 " {
+		t.Errorf("cleanDiagnoseText changed: %q", got)
+	}
+	if got := cleanLine("a <= b", 200); got != "a = b" {
+		t.Errorf("cleanLine changed: %q", got)
+	}
+	// end to end: the comment carries the entities, passes the secret scan
+	// and the layout is unchanged
+	diff := revDiff + "+\tif rate > 1 {\n"
+	op := ReviewOpinion{Summary: strings.Repeat("a <= b ", 42), Findings: []ReviewFinding{{Severity: "warn", Path: "main.go", Note: "rate > 1 <script>x</script>", Evidence: "if rate > 1 {"}}}
+	body, err := buildReviewComment(evidenceTarget(diff), op)
+	if err != nil || LooksLikeSecret(body) {
+		t.Fatalf("%q %v", body, err)
+	}
+	if !strings.Contains(body, "\n- 주의 `main.go`: rate &gt; 1 &lt;script&gt;x&lt;/script&gt;\n  - 근거: `if rate > 1 {`\n") || strings.Count(body, "\n") != 8 {
+		t.Fatalf("comment %q", body)
 	}
 }

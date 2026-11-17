@@ -35,7 +35,9 @@ import (
 // updated in the last 3 days; 3 accepted commands per PR per hour (counted
 // from the ledger); a comment id is handled once, also across restarts
 // (<ReportDir>/<task>.commands.json, written before the review starts);
-// pr_closed stops the polling of that task. The outcome is one pr_command
+// pr_closed stops the polling of that task, and so does repo_not_mapped (the
+// project was removed from the registry); every other code is retried next
+// round. The outcome is one pr_command
 // ledger record (task, command, reviewer, comment id, code) and one log line:
 // never comment text and never the author.
 
@@ -54,7 +56,8 @@ const (
 	CommandSwitchedOff = "switched_off"
 	CommandFailed      = "failed"
 
-	cmdCodeClosed = "pr_closed"
+	cmdCodeClosed    = "pr_closed"
+	cmdCodeNotMapped = "repo_not_mapped"
 )
 
 // CommandsFileSuffix names a task's command state next to its report.
@@ -151,14 +154,21 @@ func (p *Provider) commandTasks(ctx context.Context) []store.Task {
 
 func (p *Provider) pollTask(ctx context.Context, t store.Task) {
 	cmds, code := p.cfg.Commands.ListCommands(ctx, t)
-	if code == cmdCodeClosed {
+	if code == cmdCodeClosed || code == cmdCodeNotMapped {
 		st, err := p.loadCommands(t.ID)
 		if err == nil {
 			st.Closed = true
+			if code == cmdCodeNotMapped {
+				st.Reason = cmdCodeNotMapped
+			}
 			err = p.saveCommands(t.ID, st)
 		}
 		if err != nil {
 			log.Printf("orchd: pr commands: task %d state not saved", t.ID)
+			return
+		}
+		if code == cmdCodeNotMapped {
+			log.Printf("orchd: pr commands: task %d repo not mapped, polling stopped", t.ID)
 			return
 		}
 		log.Printf("orchd: pr commands: task %d PR closed, polling stopped", t.ID)
@@ -293,10 +303,13 @@ func (p *Provider) acceptedLastHour(id int64) (int, error) {
 // ---------- the state file ----------
 
 // commandsState is <ReportDir>/<task>.commands.json: the handled comment ids
-// (at most cmdMaxProcessed, oldest dropped first) and whether polling stopped.
+// (at most cmdMaxProcessed, oldest dropped first), whether polling stopped
+// and, only when the stop was not a closed PR, why ("repo_not_mapped"; absent
+// for pr_closed, so those files are unchanged).
 type commandsState struct {
 	Processed []int64 `json:"processed"`
 	Closed    bool    `json:"closed"`
+	Reason    string  `json:"reason,omitempty"`
 }
 
 // CommandsPath is where task id's command state lives in reportDir.
@@ -323,7 +336,8 @@ func (p *Provider) loadCommands(id int64) (commandsState, error) {
 	if dec.Decode(&st) != nil {
 		return commandsState{}, errCommandsState
 	}
-	if _, err := dec.Token(); err != io.EOF || len(st.Processed) > cmdMaxProcessed {
+	if _, err := dec.Token(); err != io.EOF || len(st.Processed) > cmdMaxProcessed ||
+		(st.Reason != "" && (st.Reason != cmdCodeNotMapped || !st.Closed)) {
 		return commandsState{}, errCommandsState
 	}
 	for _, c := range st.Processed {

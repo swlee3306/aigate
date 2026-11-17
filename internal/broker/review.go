@@ -605,12 +605,47 @@ func cleanDiagnoseText(s string, max int) string {
 
 // cleanReviewText is the review comment's prose cleaner (summary and notes):
 // cleanDiagnoseText, except that parentheses are kept ("예외 상황(0, 1,
-// 음수)"). A markdown link needs "[" and "]", which stay removed, so "(" and
-// ")" alone cannot form one.
+// 음수)") and "<" and ">" are kept as the entities "&lt;" and "&gt;" ("rate
+// &gt; 1"; GitHub shows the characters, and an entity can never form a tag,
+// an autolink or HTML). A markdown link needs "[" and "]", which stay
+// removed, so "(" and ")" alone cannot form one. cleanLine removes every
+// literal "&" first, so the only entities in the result are the two written
+// here. The cap counts each entity as its 4 characters and never cuts one.
 func cleanReviewText(s string, max int) string {
-	out := cleanLine(markReviewKeeps(s, true), max)
-	return ghRefRE.ReplaceAllString(unmarkReviewKeeps(out), "GH $1")
+	s = proseAngleStrip.Replace(s)
+	marked := markReviewKeeps(s, true)
+	rs := []rune(cleanLine(markAngles(marked), utf8.RuneCountInString(marked)))
+	n, cut := 0, len(rs)
+	for i, r := range rs {
+		w := 1
+		if r == keptLess || r == keptGreater {
+			w = len("&lt;")
+		}
+		if n+w > max {
+			cut = i
+			break
+		}
+		n += w
+	}
+	out := strings.TrimSpace(string(rs[:cut]))
+	return ghRefRE.ReplaceAllString(proseAngleUnmark.Replace(unmarkReviewKeeps(out)), "GH $1")
 }
+
+// The stand-ins for "<" and ">" in review prose (cleanReviewText only: the
+// diagnosis keeps its own byte-for-byte behaviour, private-use characters
+// included).
+const (
+	keptLess    = '\uE03C'
+	keptGreater = '\uE03E'
+)
+
+var (
+	proseAngleStrip  = strings.NewReplacer(string(keptLess), "", string(keptGreater), "")
+	proseAngleUnmark = strings.NewReplacer(string(keptLess), "&lt;", string(keptGreater), "&gt;")
+	proseAngleMark   = strings.NewReplacer("<", string(keptLess), ">", string(keptGreater))
+)
+
+func markAngles(s string) string { return proseAngleMark.Replace(s) }
 
 // Private-use stand-ins for the characters cleanReviewText keeps while
 // cleanLine runs (cleanLine keeps private-use characters). A literal one in
