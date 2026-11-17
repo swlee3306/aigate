@@ -605,3 +605,8 @@ VM에서 실제 Claude CLI로 한 실험(같은 diff, `apply_discount` 사례):
 확인하지 못한 것: 반영 후 실서버에서 orchd가 만든 프롬프트로 Claude CLI 리뷰가 게시되는 모습(실험 C는 같은 글을 손으로 넣어 본 것), Codex CLI가 새 프롬프트로 내는 리뷰 품질.
 
 반영: **orchd만** 다시 빌드·배포(프롬프트가 orchd에 컴파일돼 있음). broker는 바뀌지 않음. 옛 orchd와 새 broker의 조합 문제 없음(`post_review` 인자 동일).
+
+### Claude CLI 리뷰어 프롬프트 수정 서버 반영과 GPU 서버 종료 (2026-11-17)
+사용자 요청("반영해줘, 그리고 GPU 서버도 꺼줘")으로 orchd만 교체(`1d74d69`: impl/claude-prompt 병합). 컨트롤러가 병합 결과를 직접 확인: gofmt 없음, go vet(darwin·linux), 웹 357, 전체 -race. 백업 `/root/backup-cl20/orchd.before`(sha `fe0e9b71…`), 진행 중 작업 없음에서 재시작, 새 sha `830ee654…`, 두 서비스 `active`, 등록부 sha(`bce75b87`)·정책 해시(`8bc307c0…`) 전후 같음. 로그의 `error|fail` 2줄은 지워진 시험 프로젝트(작업 50)에 대한 매분 `list_commands failed: code=repo_not_mapped`(무해, 폴러가 이 코드에서 그 작업을 계속 건너뜀 → 나중에 이 코드면 폴링을 멈추게 고칠 후보).
+실서버 확인: PR #7에 `/orch review claude`를 달자 Claude 리뷰 코멘트가 올라왔다(`post_review ok dur=3.2s`, `reviewer:claude req:<코멘트 id>` 마커). 본문은 한국어이고 지적 3개(`경계값 시험 없음`, `범위 밖 입력이 조용히 무시됨`, `NaN·음수 검증 없음`)마다 코드 칸 근거(`if 0.0 < rate <= 1.0:` 등 diff 원문)가 붙었고 괄호도 유지됐다. 관찰된 흠: 요약의 "rate>1"이 정화에서 `>`가 지워져 "rate1"로 보인다(`<`·`>` 제거 규칙, 요약·설명문 한정).
+GPU 서버(`gpu-server`, 192.168.1.129) 종료: 읽기 전용 확인(GPU 사용률 0%, 17W, 컨테이너는 모니터링 3개와 k3s 에이전트의 `nvidia-device-plugin` 하나뿐, 사용자 서비스 없음)을 거쳐 사용자 요청으로 `systemctl poweroff` 한 대만 실행. 종료 후 ssh 연결 시간 초과로 꺼짐 확인, homeserver(가동 1주일 이상, VM 5개 실행)와 orchd·broker는 정상. 켤 때: homeserver가 켜진 상태에서 GPU 서버를 켜면 k3s 에이전트가 k8s-cp-01(`192.168.1.251:6443`)에 다시 붙는다(자동 재시작 설정). 끄기 전에 클러스터 쪽에서 GPU 대기 배포가 있는지는 확인하지 못했다(홈서버에 kubectl·접속 키 없음).
