@@ -55,11 +55,24 @@ func (a *GitLabAPI) sharedKeyFallback(ctx context.Context, ids, key string, canP
 	if _, err := a.do(ctx, http.MethodPost, kp+"/enable", nil, nil, http.StatusCreated); err != nil {
 		return err
 	}
+	// From here on the key IS enabled on the project: a refusal of a later call
+	// must not read as "nothing changed" to the caller (link_project records no
+	// orphan for that), so a 4xx answer becomes a status-less refusal, which is
+	// of unknown outcome. Other errors (5xx, transport) already are.
 	// always set explicitly: enable alone leaves the permission to GitLab
 	if _, err := a.do(ctx, http.MethodPut, kp, nil, postJSON(map[string]any{"can_push": canPush}), http.StatusOK); err != nil {
-		return err
+		return afterEnable(err)
 	}
-	return a.checkProjectKey(ctx, ids, keyID, want, canPush)
+	return afterEnable(a.checkProjectKey(ctx, ids, keyID, want, canPush))
+}
+
+// afterEnable maps an error that follows a successful enable: a refusal the
+// callers would take for "before any write" becomes badResponse() (no status).
+func afterEnable(err error) error {
+	if err != nil && refusedBeforeWrite(err) {
+		return badResponse()
+	}
+	return err
 }
 
 // findInstanceKey returns the id of the one instance key whose "type base64"

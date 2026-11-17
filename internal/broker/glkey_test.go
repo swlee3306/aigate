@@ -145,6 +145,26 @@ func TestGLSharedKeyFallbackLinkProject(t *testing.T) {
 	}
 }
 
+// After enable succeeded the key IS on the project: a later refusal (PUT 403)
+// must not read as "nothing changed" to link_project; it is a partial result
+// with an orphan record, like a failed check.
+func TestGLSharedKeyLinkAfterEnableFailureIsPartial(t *testing.T) {
+	e := newE3(t)
+	e.existing()
+	glShared(e.gl)
+	e.gl.fail["PUT /api/v4/projects/21/deploy_keys/8"] = 403
+	_, oe := e.do("link_project", e.linkArgs("linked-gl", "gl", "team/exist", false, nil))
+	if oe == nil || oe.Code != "link_partial" {
+		t.Fatalf("want link_partial, got %+v", oe)
+	}
+	if len(e.orphans()) != 1 {
+		t.Fatalf("orphans %v", e.orphans())
+	}
+	if _, ok := e.find("linked-gl"); ok {
+		t.Fatal("a registry row was written")
+	}
+}
+
 // The registered key's comment differs (orch-vm): only type and body count. A
 // different body or a different type with the same body never matches; neither
 // do two matches. Then the ORIGINAL error stands (create_partial at deploy_key,
