@@ -785,3 +785,9 @@ base `1169863`(작업 66·67과 같은 base)에서 사용자가 작업 68을 제
 - 인스턴스 목록의 한 항목이라도 `id`·`title`·`key`가 빠지면 기존 `decodeKeys` 규칙대로 그 쪽 전체를 못 쓰는 것으로 보고 폴백 실패(원래 오류)로 처리한다. 실제 GitLab 응답에는 모두 있다고 계획에 적혀 있다.
 - enable 응답 본문은 검사하지 않는다(상태 201만); 최종 확인은 프로젝트 키 목록으로 한다.
 - 키 목록은 기본(`apiPerPage`=100) 단위로 받고, 프로젝트 키 확인은 기존 `apiMaxPages`(5쪽)를 쓴다. 실제 GitLab 19.0.8에서 이 순서를 돌려 보지는 않았다(계획의 수동 시험 결과만 근거).
+
+### GitLab 두 번째 프로젝트 생성 실패 원인과 수정 (2026-11-17, 로컬 main, 서버 반영 전)
+GitLab 제공자(`example-group-gitlab`)에 새 시험 프로젝트를 콘솔로 만들자 `create_partial`(단계 `deploy_key`)로 끝났다(그룹 확인·프로젝트 만들기·첫 커밋·main 보호는 성공, 프로젝트 ID 12가 GitLab에 남음). 서버 로그에는 단계만 있었고 GitLab 응답이 없었다(broker 설계: 비 2xx 응답 본문은 읽지 않고 상태 번호도 로그에 안 찍었다).
+원인(실제 GitLab 19.0.8에서 확인): 서버의 공용 배포 키(`id_gitlab_deploy.pub`, 지문 `eaTttiDj…`)가 이미 인스턴스에 `orch-vm key`로 `sample-collector`에 등록돼 있다. 같은 계정(토큰 소유자 `root`, 관리자)으로 브라우저에서 같은 API를 부르면 `POST /projects/12/deploy_keys` → `400 {"deploy_key.fingerprint_sha256":["has already been taken"]}`(`can_push` true/false 동일, 화면도 같은 문구). 즉 GitLab에는 두 번째 프로젝트부터 항상 실패하는 결함이었고 모의 GitLab 시험으로는 잡히지 않았다(GitHub는 프로젝트마다 다른 키라 해당 없음). 같은 계정으로 `GET /deploy_keys`(200) → `POST /projects/12/deploy_keys/8/enable`(201) → `PUT …/8 {"can_push":true}`(200) → 프로젝트 키 목록에서 같은 키·`can_push:true` 확인.
+수정(`docs/48`, 브랜치 impl/glkey 병합): ① 실패 단계의 오류 코드·HTTP 상태 번호를 로그에 남긴다(본문·토큰 없음, `7413cc1`). ② `AddDeployKey`가 400/422 거절일 때 인스턴스 키 목록에서 종류·본문이 같은 키 정확히 하나를 찾아 이 프로젝트에 켜고 쓰기 권한을 맞춘 뒤 목록으로 확인한다(허용 API 새 표 3줄만). 못 찾거나 관리자가 아니면 원래 오류 그대로. ③ enable 뒤의 4xx는 "변경 없음"으로 오분류되지 않도록 `link_partial`로 처리(구현자 지적, 시험 `TestGLSharedKeyLinkAfterEnableFailureIsPartial`). 전체 트리 `-race`·gofmt·vet(+linux) 통과. 토큰 계정이 관리자일 때만 동작한다(아니면 원래 오류).
+남은 정리: GitLab의 부분 프로젝트 `example-group/gl-test-project`(ID 12)는 사용자가 지운다(이 도구는 등록되지 않은 부분 결과를 지우지 않는다). 그 프로젝트에는 원인 확인 중 내가 공용 키를 켜 두었다(프로젝트와 함께 사라짐).
