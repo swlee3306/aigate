@@ -874,16 +874,15 @@ func TestProductionCannotEnableSeams(t *testing.T) {
 	allowedUse := map[string]bool{
 		"gitlabapi.go|(type/var)|apiSeams":   true, // type declaration
 		"gitlabapi.go|newGitLabAPI|apiSeams": true, "gitlabapi.go|strictHTTP|apiSeams": true, "gitlabapi.go|newGitLabAPI|newGitLabAPI": true,
-		"gitlabapi.go|NewGitLabAPI|newGitLabAPI": true, // production: passes nil
-		"server.go|(type/var)|apiSeams":          true, // the Server field (never assigned)
-		"provider.go|GitLabAPIFor|newGitLabAPI":  true,
+		"gitlabapi.go|NewGitLabAPI|newGitLabAPI":     true, // production: passes nil
+		"server.go|(type/var)|apiSeams":              true, // the Server field (never assigned)
+		"provider.go|gitLabAPIForEntry|newGitLabAPI": true, // docs/49: the one server-side GitLab builder (GitLabAPIFor and repoProviderForEntry call it)
 		// W3e (E2): additions for the second client and the kind-aware factory;
 		// nothing existing is loosened (TestSeamsNotReachableFromProduction pins the rest).
 		"githubapi.go|(type/var)|apiSeams":                    true,
 		"githubapi.go|newGitHubAPI|apiSeams":                  true,
 		"githubapi.go|NewGitHubAPI|newGitHubAPI":              true,
 		"githubapi.go|newGitHubAPI|newGitHubAPI":              true,
-		"provider_iface.go|repoProviderForEntry|newGitLabAPI": true, // E3 fix round: the kind switch moved into the entry-based builder
 		"provider_iface.go|repoProviderForEntry|newGitHubAPI": true,
 	}
 	for _, u := range uses {
