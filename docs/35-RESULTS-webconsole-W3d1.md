@@ -635,3 +635,7 @@ GPU 서버(`gpu-server`, 192.168.1.129) 종료: 읽기 전용 확인(GPU 사용�
 확인하지 못한 것: 실제 모델 출력에 `<`·`>`가 들어간 리뷰가 서버에서 게시되는 모습과 GitHub가 `&lt;`·`&gt;`를 글자로 보여주는지(GitHub 마크다운 규칙상 그렇게 보일 것으로 예상, 직접 확인 안 함), 실서버 작업 50의 폴링이 실제로 멈추는지.
 
 반영: 1)은 **broker**, 2)는 **orchd**를 다시 빌드·배포해야 한다. 둘은 서로 독립(어느 한쪽만 반영해도 됨).
+
+### 작은 정리 두 가지 서버 반영 (2026-11-17)
+사용자 요청("반영해줘")으로 broker와 orchd를 교체(`261a780`: impl/tidy 병합). 컨트롤러가 병합 결과를 직접 확인: gofmt 없음, go vet(darwin·linux), 웹 357, 전체 -race. 백업 `/root/backup-ty22/`(`orch-broker.before` `75213acf…`, `orchd.before` `830ee654…`), 진행 중 작업 없음에서 orchd 정지 → 교체 → broker 재시작 → orchd 시작. 새 sha broker `2dac9f19…`, orchd `20a54326…`, 두 서비스 `active`, 등록부 sha(`bce75b87`)·정책 해시(`1dbcad66…`) 전후 같음.
+실서버 확인: (1) 작업 50은 재시작 직후 `orchd: pr commands: task 50 repo not mapped, polling stopped` 한 줄 뒤 폴링이 멈췄고 상태 파일이 `{"processed":[],"closed":true,"reason":"repo_not_mapped"}`, 이후 `repo_not_mapped`·오류 로그 없음. (2) PR #7에 `/orch review claude` → `accepted`, `post_review ok 2.7s`. 게시된 Claude 코멘트 원문에 "조건을 &lt;= 에서 &lt; 로 바꿔도 테스트가 통과합니다"가 들어 있고, GitHub가 렌더링한 HTML에서 `&lt;`가 이스케이프된 채 남아 독자에게는 "조건을 <= 에서 < 로 바꿔도"로 보인다(렌더링된 HTML의 태그는 `h3, p, ul, li, code`뿐, 살아 있는 임의 태그 없음). 롤백: 백업 바이너리를 되돌리고 broker 먼저 재시작(옛 orchd는 새 형식의 상태 파일 `reason` 필드가 있으면 그 작업을 조용히 건너뜀).
