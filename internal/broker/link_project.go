@@ -312,7 +312,7 @@ func (s *Server) linkOrAttach(ctx context.Context, r remoteReq) (res any, oe *Op
 	// (4) the key must be ACCEPTED (201 with the permission we asked for)
 	if err := rp.AddDeployKey(ctx, info, "orchd "+r.id, r.key, r.publish == "write"); err != nil {
 		if refusedBeforeWrite(err) {
-			s.logf("%s: the provider refused the deploy key", r.action())
+			s.logf("%s: the provider refused the deploy key%s", r.action(), providerErrNote(err))
 			return nil, apiFailKind(prov.Kind, err)
 		}
 		return partial()

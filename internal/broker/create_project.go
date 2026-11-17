@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path"
 
 	"aigate/internal/approval/signing"
@@ -264,6 +265,7 @@ func (s *Server) createWritePhase(ctx context.Context, a createProjectArgs, rp R
 	full, projPath string, files []File) (res any, oe *OpError) {
 	step := stepProject
 	var pid *int64
+	var stepErr error // the provider error of the failing step: only its fixed code and HTTP status are logged
 	partial := func() (any, *OpError) {
 		d := PartialDetail{Provider: a.Provider, Project: full, ProjectID: pid, Step: step, Origin: OriginCreated}
 		dropped, oerr := s.Registry.AddOrphan(Orphan{Provider: a.Provider, Project: full, ProjectID: pid, Step: step,
@@ -273,7 +275,7 @@ func (s *Server) createWritePhase(ctx context.Context, a createProjectArgs, rp R
 		if oerr != nil {
 			s.logf("create_project: the orphan record could not be saved (step=%s)", step)
 		}
-		s.logf("create_project: partial result at step=%s", step)
+		s.logf("create_project: partial result at step=%s%s", step, providerErrNote(stepErr))
 		return nil, &OpError{Code: "create_partial", Data: d}
 	}
 	defer func() {
@@ -289,6 +291,7 @@ func (s *Server) createWritePhase(ctx context.Context, a createProjectArgs, rp R
 	}
 	info, err := rp.CreateRepo(ctx, req)
 	if err != nil {
+		stepErr = err
 		if prov.Kind == "github" && refusedBeforeWrite(err) {
 			// GitHub refused the create call itself: nothing exists, so there is
 			// no orphan (the W3c rule below stays for GitLab and for any other error).
@@ -301,6 +304,7 @@ func (s *Server) createWritePhase(ctx context.Context, a createProjectArgs, rp R
 	pid = &id
 	step = stepFirstCommit
 	if err := rp.CommitFiles(ctx, info, files); err != nil {
+		stepErr = err
 		if errors.Is(err, ErrDefaultBranchMismatch) { // GitHub: the first file made another branch the default
 			step = stepDefaultBranch
 		}
@@ -316,10 +320,12 @@ func (s *Server) createWritePhase(ctx context.Context, a createProjectArgs, rp R
 	}
 	step = stepProtect
 	if err := rp.EnsureProtectedMain(ctx, info); err != nil {
+		stepErr = err
 		return partial()
 	}
 	step = stepDeployKey
 	if err := rp.AddDeployKey(ctx, info, "orchd "+a.ID, a.DeployKey, a.Publish == "write"); err != nil {
+		stepErr = err
 		return partial()
 	}
 	// (g) the registry entry comes LAST; a failure here leaves an orphan record
@@ -361,4 +367,15 @@ func (s *Server) createWritePhase(ctx context.Context, a createProjectArgs, rp R
 		"clone_url":   prov.SSHURL + "/" + full + ".git",
 		"cloned_hint": false, // the broker never clones; orchd does, from the registry entry
 	}, nil
+}
+
+// providerErrNote is the log suffix for a provider error: only the fixed code
+// and the HTTP status number of a CodeError (the provider's answer body is
+// never read, so no provider text and no token can reach a log line).
+func providerErrNote(err error) string {
+	var ce *CodeError
+	if errors.As(err, &ce) && ce.Status > 0 {
+		return fmt.Sprintf(" provider_code=%s http_status=%d", ce.Code, ce.Status)
+	}
+	return ""
 }

@@ -568,3 +568,21 @@ func TestCreateProjectRateLimitedBrokerWide(t *testing.T) {
 	}
 	c.wantCode("create_project", c.projectArgs("proj-z", nil), "rate_limited")
 }
+
+// A partial create names the failing step's provider code and HTTP status in
+// the log (so an operator can tell a refusal from an outage) and nothing else
+// of the provider's answer: no body text, no token.
+func TestPartialLogCarriesProviderStatusOnly(t *testing.T) {
+	var logs strings.Builder
+	c := newC3Mod(t, func(s *Server) { s.Log = &logs })
+	c.gl.fail["POST /api/v4/projects/21/deploy_keys"] = 422
+	_, e := c.do("create_project", c.projectArgs(c3Name, nil))
+	partialOf(t, e)
+	out := logs.String()
+	if !strings.Contains(out, "partial result at step=deploy_key provider_code=gitlab_refused http_status=422") {
+		t.Fatalf("log lacks the provider status: %q", out)
+	}
+	if strings.Contains(out, c3Canary) || strings.Contains(out, "REFLECT") {
+		t.Fatalf("log leaks provider text or the token: %q", out)
+	}
+}
