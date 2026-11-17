@@ -747,3 +747,6 @@ docs/47의 R-D1~R-D10대로 구현했다. 빨간 base 때문에 `verification_in
 
 ### 서버 반영: base_not_green 출력 꼬리 (2026-11-17 16:12 KST)
 orchd만 교체(실행 중 작업 0개 확인 후): `a03bced7…` → `ba6d2ccb…`, 백업 `/root/backup-dg25/orchd.before`, 정책 해시 `2a98350f…` 불변, broker·정책·설정 불변, API 200·콘솔 200. 등록부 sha가 `bce75b87`에서 `d252f611`로 달라 보이는 것은 이번 반영과 무관하다(등록부 수정 시각 12:45, 사용자가 `repair-test` 프로젝트를 만든 시점). 되돌리기: 백업 orchd를 `/usr/local/lib/aigate/orchd`로 복원하고 orchd 재시작. 아직 못 본 것: 새 base에서의 실제 진단 문장(시험 출력 인용 여부).
+
+### 실서버 확인: 시험 출력이 진단 근거로 (2026-11-17)
+base `1169863`(작업 66·67과 같은 base)에서 사용자가 작업 68을 제출 → `failed`. 보고서 `base_not_green`에 ` | 출력 끝: … FAILED test_app.py::test_greeting - AssertionError: assert 'bye' == 'hello' 1 failed in 0.03s`가 붙음. 진단(작업 66의 진단과 비교): 원인 "테스트에서 'hello'를 기대했으나 greeting 함수가 'bye'를 반환하고 있어서 AssertionError가 발생했습니다", 근거 `FAILED test_app.py::test_greeting - AssertionError: assert 'bye' == 'hello'`(시험 출력에서 그대로 인용, 브로커 검증 통과), 제안 "app.py 파일에서 greeting 함수가 'hello'를 반환하도록 코드를 수정하세요", 신뢰도 high. 이전(작업 66)은 같은 base에서 옛 커밋 제목을 근거로 원인을 잘못 설명했다.
