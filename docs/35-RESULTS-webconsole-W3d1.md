@@ -842,3 +842,8 @@ broker `0453e4e8…` → `81703fce…`(병합 `0bc509e`, docs/50), 실행 중 �
 ### 실서버 확인: GitLab 구성원의 `/orch review` (2026-11-17)
 `gl-test-project` MR !1(작업 73)에 `root` 계정이 코멘트 `/orch review`(id 799)를 달았다. `root`는 `broker.json`의 `authors`·`revise_authors`에 **없고**(확인함), GitLab `GET /projects/13/members/all/1`이 `200 {id:1, username:root, state:active, access_level:50}`을 준다(읽기로 직접 확인: 응답 모양이 가정과 같고 broker의 엄격 해석을 통과). 폴링 주기 안(약 1분)에 orchd가 `pr command review task 73 comment 799 reviewer all: accepted`를 기록하고 OpenAI·Claude·Codex 코멘트가 새 마커(`req:799`)로 MR에 올라왔다(코멘트 id 800~802). 원장 `pr_command` accepted(코멘트 id만, 작성자·글 없음). 즉 명시 목록에 없는 Owner(권한 50 ≥ 30)가 구성원 규칙으로 허용됐다.
 못 본 것: Reporter(20)·Guest(10) 거절(해당 계정 필요), `/orch revise` 실서버(GitLab), 구성원 조회 실패 시 로그.
+
+### 실서버 확인: GitLab `/orch revise` (2026-11-17)
+`root`(명시 목록 밖, 구성원 규칙 Owner 50 ≥ 30)가 MR !1에 `/orch revise …`(코멘트 803)를 달았다. 23:14:12 orchd `pr command revise task 73 comment 803: accepted, task 74 (depth 1)`, 이전 MR에 "시작" 알림(`<!-- orch-notice task:73 kind:started ref:74 -->`, 고정 문장) 게시. 작업 74: base `13fa776…`(MR !1의 head = 작업 73의 head), `done`/`ok`, 브랜치 `orch/74`, 새 Draft MR !2(`http://192.168.0.100:18082/orch-test/gl-test-project/-/merge_requests/2`), 리뷰어 세 코멘트(OpenAI·Codex·Claude) 게시, 이전 MR에 "후속 PR #2이 만들어졌습니다" 알림 게시, `74.revise.json`(`parent 73, depth 1`). 즉 GitLab에서도 revise 전체 흐름(권한 판정 → 새 작업 → 새 MR → 리뷰 → 이전 MR 알림)이 동작한다.
+관찰(작은 결함): 알림 문장 "후속 PR #2이 만들어졌습니다"의 `#2`는 GitHub에서는 PR 링크가 되지만 GitLab에서는 `#`이 이슈 참조라 MR 링크가 되지 않는다(MR은 `!2`). PR/MR 용어도 제공자에 맞추면 좋다(MR 본문의 "Draft PR입니다", "이 PR을 병합하지 않습니다" 포함). 기능에는 영향 없음, 후보 개선.
+못 본 것: Reporter(20)·Guest(10) 거절(해당 계정 필요).
