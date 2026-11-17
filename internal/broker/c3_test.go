@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -49,6 +50,93 @@ type c3GL struct {
 	mrUndraft   bool                                              // M1 fix 2b: the create answer says draft:false
 	override    func(w http.ResponseWriter, r *http.Request) bool // W3d-1 M3: answer a request itself (true = handled)
 	mrCreateSrc int64                                             // final review: the create answer names this source_project_id
+	keyTaken    bool                                              // docs/48: POST /projects/:id/deploy_keys answers 400 (the key is on another project)
+	instKeys    []fakeKey                                         // docs/48: the instance deploy keys (admin GET /deploy_keys)
+	projKeys    []fakeKey                                         // docs/48: the keys enabled on project 21
+}
+
+// fakeKey is one deploy key of the fake GitLab (docs/48).
+type fakeKey struct {
+	ID         int64
+	Title, Key string
+	CanPush    bool
+}
+
+func (k fakeKey) json() string {
+	return fmt.Sprintf(`{"id":%d,"title":%q,"key":%q,"fingerprint_sha256":"SHA256:fake","created_at":"2026-11-17T00:00:00Z","can_push":%v}`, k.ID, k.Title, k.Key, k.CanPush)
+}
+
+// keyPage answers one page of keys like GitLab (per_page, page; default 20, 1).
+func keyPage(w http.ResponseWriter, r *http.Request, keys []fakeKey) {
+	per, page := 20, 1
+	fmt.Sscanf(r.URL.Query().Get("per_page"), "%d", &per)
+	fmt.Sscanf(r.URL.Query().Get("page"), "%d", &page)
+	var parts []string
+	for i := (page - 1) * per; i >= 0 && i < len(keys) && i < page*per; i++ {
+		parts = append(parts, keys[i].json())
+	}
+	fmt.Fprint(w, "["+strings.Join(parts, ",")+"]")
+}
+
+var (
+	fakeEnableRE = regexp.MustCompile(`^/api/v4/projects/21/deploy_keys/([0-9]+)/enable$`)
+	fakeKeyRE    = regexp.MustCompile(`^/api/v4/projects/21/deploy_keys/([0-9]+)$`)
+)
+
+// serveKeys answers the docs/48 shared key endpoints. Called with f.mu held.
+func (f *c3GL) serveKeys(w http.ResponseWriter, r *http.Request, b []byte) bool {
+	p := r.URL.EscapedPath()
+	find := func(keys []fakeKey, id string) int {
+		for i, k := range keys {
+			if fmt.Sprint(k.ID) == id {
+				return i
+			}
+		}
+		return -1
+	}
+	switch {
+	case r.Method == "GET" && p == "/api/v4/deploy_keys":
+		keyPage(w, r, f.instKeys)
+	case r.Method == "GET" && p == "/api/v4/projects/21/deploy_keys":
+		keyPage(w, r, f.projKeys)
+	case r.Method == "POST" && fakeEnableRE.MatchString(p):
+		i := find(f.instKeys, fakeEnableRE.FindStringSubmatch(p)[1])
+		if i < 0 {
+			w.WriteHeader(404)
+			return true
+		}
+		k := f.instKeys[i]
+		k.CanPush = false
+		if find(f.projKeys, fmt.Sprint(k.ID)) < 0 {
+			f.projKeys = append(f.projKeys, k)
+		}
+		w.WriteHeader(201)
+		fmt.Fprint(w, k.json())
+	case r.Method == "PUT" && fakeKeyRE.MatchString(p):
+		i := find(f.projKeys, fakeKeyRE.FindStringSubmatch(p)[1])
+		var body struct {
+			CanPush *bool `json:"can_push"`
+		}
+		if i < 0 || json.Unmarshal(b, &body) != nil {
+			w.WriteHeader(404)
+			return true
+		}
+		if body.CanPush != nil {
+			f.projKeys[i].CanPush = *body.CanPush
+		}
+		fmt.Fprint(w, f.projKeys[i].json())
+	case r.Method == "DELETE" && fakeKeyRE.MatchString(p):
+		i := find(f.projKeys, fakeKeyRE.FindStringSubmatch(p)[1])
+		if i < 0 {
+			w.WriteHeader(404)
+			return true
+		}
+		f.projKeys = append(f.projKeys[:i], f.projKeys[i+1:]...)
+		w.WriteHeader(204)
+	default:
+		return false
+	}
+	return true
 }
 
 // fakeMR is one merge request of the fake GitLab (W3d-1).
@@ -250,11 +338,15 @@ func (f *c3GL) serve(w http.ResponseWriter, r *http.Request) {
 		f.posted = true
 		w.WriteHeader(201)
 		fmt.Fprint(w, `{"name":"main"}`)
+	case r.Method == "POST" && strings.HasSuffix(p, "/deploy_keys") && f.keyTaken:
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"message":{"deploy_key.fingerprint_sha256":["has already been taken `+c3Canary+`-REFLECT"]}}`)
 	case r.Method == "POST" && strings.HasSuffix(p, "/deploy_keys"):
 		w.WriteHeader(201)
 		fmt.Fprint(w, `{"id":5}`)
 	case (r.Method == "GET" || r.Method == "POST") && strings.HasPrefix(p, "/api/v4/projects/") && strings.HasSuffix(p, "/merge_requests") && strings.Count(p, "/") == 5:
 		f.serveMRs(w, r, b)
+	case f.serveKeys(w, r, b):
 	default:
 		w.WriteHeader(404)
 	}
