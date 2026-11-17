@@ -54,6 +54,7 @@ type c3GL struct {
 	keyTaken    bool                                              // docs/48: POST /projects/:id/deploy_keys answers 400 (the key is on another project)
 	instKeys    []fakeKey                                         // docs/48: the instance deploy keys (admin GET /deploy_keys)
 	projKeys    []fakeKey                                         // docs/48: the keys enabled on project 21
+	members     map[int64]string                                  // docs/50: raw answer of GET /projects/21/members/all/{user_id} (absent = 404)
 }
 
 // fakeKey is one deploy key of the fake GitLab (docs/48).
@@ -80,6 +81,7 @@ func keyPage(w http.ResponseWriter, r *http.Request, keys []fakeKey) {
 }
 
 var (
+	fakeMemberRE = regexp.MustCompile(`^/api/v4/projects/21/members/all/([0-9]+)$`)
 	fakeEnableRE = regexp.MustCompile(`^/api/v4/projects/21/deploy_keys/([0-9]+)/enable$`)
 	fakeKeyRE    = regexp.MustCompile(`^/api/v4/projects/21/deploy_keys/([0-9]+)$`)
 )
@@ -355,6 +357,16 @@ func (f *c3GL) serve(w http.ResponseWriter, r *http.Request) {
 	case (r.Method == "GET" || r.Method == "POST") && strings.HasPrefix(p, "/api/v4/projects/") && strings.HasSuffix(p, "/merge_requests") && strings.Count(p, "/") == 5:
 		f.serveMRs(w, r, b)
 	case f.serveKeys(w, r, b):
+	case r.Method == "GET" && fakeMemberRE.MatchString(p):
+		var id int64
+		fmt.Sscanf(fakeMemberRE.FindStringSubmatch(p)[1], "%d", &id)
+		raw, ok := f.members[id]
+		if !ok {
+			w.WriteHeader(404)
+			fmt.Fprint(w, `{"message":"404 Not found"}`)
+			return
+		}
+		fmt.Fprint(w, raw)
 	default:
 		w.WriteHeader(404)
 	}
