@@ -295,18 +295,25 @@ test('task detail: links, approval box, hostile fields, error reason as text', (
   for (const e of allElements(h)) assert.doesNotMatch(e.className, /alert|onerror/);
 });
 
-test('task detail: long prompt and report are bounded with "더 보기"', async () => {
+test('task detail: long prompt is two lines plus "전체 보기"; the report is bounded', async () => {
   const data = fx('events.json');
   data.task.prompt = Array.from({ length: 1000 }, (_, i) => 'line ' + i).join('\n');
   const root = renderTask(data, {});
-  const blocks = byClass(root, 'block');
-  const promptBlock = blocks[0];
-  const shownLines = () => promptBlock.children.filter((c) => c.tagName === 'DIV').length;
-  assert.equal(shownLines(), 40);
-  const more = byClass(promptBlock, 'more')[0];
-  assert.match(text(more), /960개 남음/);
-  more.listeners.click[0]();
-  assert.equal(shownLines(), 80);
+  // docs/51 D-5: the page keeps a short head of the request, clamped to two lines
+  const req = byClass(root, 'ui-req')[0];
+  assert.match(req.className, /\bui-clamp-2\b/);
+  assert.equal(text(req), 'line 0\nline 1\nline 2');
+  const full = buttons(root).find((b) => text(b) === '전체 보기');
+  assert.ok(full, 'a long request offers the whole text');
+  full.listeners.click[0]({ currentTarget: full });
+  const dlg = doc.body.children[doc.body.children.length - 1];
+  const box = byClass(dlg, 'ui-fulltext')[0];
+  assert.equal(text(box), data.task.prompt, 'the dialog has every line, as text');
+  assert.ok(box.childNodes.every((c) => c.nodeType === 3));
+  buttons(dlg).find((b) => text(b) === '닫기').listeners.click[0]();
+  assert.ok(!doc.body.children.includes(dlg), 'closed');
+  // a short request has no button
+  assert.equal(buttons(renderTask(fx('events.json'), {})).find((b) => text(b) === '전체 보기'), undefined);
 
   // report: loaded on demand, shown as text, never as markup
   const ctx = fakeCtx({

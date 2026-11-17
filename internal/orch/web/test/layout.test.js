@@ -45,6 +45,9 @@ test('TestTasksListIsOneHeadingAndCardReady', () => {
   const table = findAll(root, (e) => e.tagName === 'TABLE')[0];
   assert.match(table.className, /\bttable\b/, 'the narrow-screen card layout hooks on .ttable');
   const heads = findAll(table, (e) => e.tagName === 'TH').map((th) => th.textContent);
+  // docs/51 D-4: five columns by role (시도 is on the task page only)
+  assert.deepEqual(heads, ['번호', '상태', '저장소', '요청', '갱신']);
+  assert.match(table.className, /\bui-table\b/);
   const rows = findAll(table, (e) => e.tagName === 'TR' && e.parentNode.tagName === 'TBODY');
   assert.equal(rows.length, tasks.length);
   for (const tr of rows) {
@@ -52,11 +55,10 @@ test('TestTasksListIsOneHeadingAndCardReady', () => {
     assert.equal(cells.length, heads.length);
     // each cell is labelled with its column name so a card can show it
     cells.forEach((td, i) => assert.equal(td.getAttribute('data-label'), heads[i]));
-    // the request text is shown in the card (only time and attempts are dropped on a phone)
+    // the request text is shown in the card (only the time is dropped on a phone)
     const req = cells[heads.indexOf('요청')];
     assert.doesNotMatch(req.className, /\bhide-m\b/);
     assert.match(cells[heads.indexOf('갱신')].className, /\bhide-m\b/);
-    assert.match(cells[heads.indexOf('시도')].className, /\bhide-m\b/);
   }
 });
 
