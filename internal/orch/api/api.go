@@ -285,6 +285,9 @@ type handler struct {
 	syncMu         sync.Mutex
 	syncing        map[string]bool
 	syncFn         func(ctx context.Context, o reposync.Options) reposync.Result
+	// repair is the steps provider's repair half (docs/47, repair.go; nil:
+	// every repair endpoint answers policy_off).
+	repair repairService
 }
 
 func newHandler(st *store.Store, m *machine.Machine, allowed []string, gateHome string) (*handler, error) {
