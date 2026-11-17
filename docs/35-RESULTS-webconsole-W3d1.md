@@ -794,3 +794,22 @@ GitLab 제공자(`example-group-gitlab`)에 새 시험 프로젝트를 콘솔로
 
 ### 서버 반영: GitLab 공용 배포 키 폴백 (2026-11-17 17:42 KST)
 broker만 교체(실행 중 작업 0개 확인 후): `7ab5d22b…` → `93a865f3…`, 백업 `/root/backup-gk26/`(`orch-broker.before`, `registry.json.before`, `broker.json.before`), 등록부 sha `ca783d58` 불변, orchd·정책·설정 불변, broker·orchd active, API 200, 콘솔 200. 되돌리기: 백업 `orch-broker.before`를 `/usr/local/bin/orch-broker`로 복원하고 broker 재시작. 아직 못 본 것: 새 GitLab 프로젝트 생성이 실제로 끝까지 가는지(사용자가 콘솔에서 생성).
+
+### GitLab 웹 주소 고정 구현 (impl/glweb)
+계획 `docs/49`대로 구현(로컬 브랜치 `impl/glweb`, 병합·서버 반영 전). 실제 GitLab에는 아무것도 돌려 보지 않았다(모든 시험은 저장소 안의 모의 GitLab·모의 GitHub).
+바뀐 것:
+- `broker.json` 선택 항목 `gitlab_web_urls`(`Config.GitLabWebURLs`, `config.go`): `{제공자 id: "http(s)://호스트[:포트]"}`. 직접 토큰을 읽어 중복 키·`gitlab_web_urls` 키 두 번·문자열 아닌 값을 거부, 키는 `registrymsg.ValidProviderID`, 값은 인쇄 가능한 ASCII(공백 없음)·200바이트 이하·`url.Parse` 결과의 `scheme://host`가 입력과 정확히 같아야 함(경로·끝 `/`·쿼리·빈 `?`·조각·사용자 정보·대문자 스킴 거부)·빈 포트(`host:`) 거부, 최대 20개. 잘못되면 고정 문장 오류로 시작(`-check` 포함) 거부, 값은 오류에 나오지 않는다. 쓴 그대로 보관(호스트 소문자화 없음). 주소 정책·DNS 조회 없음.
+- `GitLabAPI.webBase`(기본 `base`). 비교 두 곳만 `webBase`: `RepoWebURLOK`(MR 만들기 전 프로젝트 `web_url`), `mrResult`(만들기·`FindOpenMR` 응답의 MR `web_url`). 요청 주소 `do()`의 `a.base`는 그대로. 비교는 여전히 `glWebURLIs` 정확 일치·`printable`.
+- 연결: 서버가 GitLab 클라이언트를 만드는 두 곳(`GitLabAPIFor`, 그리고 `create_mr`·`review_mr`가 쓰는 `repoProviderForEntry`)이 새 `gitLabAPIForEntry`를 거쳐 그 제공자 id의 값을 넣는다. `newGitLabAPI`/`NewGitLabAPI` 시그니처 불변(공개 `NewGitLabAPI`는 서버 설정이 없으니 기본값). 등록부에 없는 id·GitHub id의 값은 쓰이지 않는다. 등록부·서명·웹·GitHub 코드 변경 없음.
+- 기존 시험 1곳 수정: `TestProductionCannotEnableSeams`의 `newGitLabAPI` 호출 허용 목록을 `provider.go|GitLabAPIFor`·`provider_iface.go|repoProviderForEntry` 두 줄에서 `provider.go|gitLabAPIForEntry` 한 줄로 바꿨다(서버 쪽 호출 지점이 둘에서 하나로 줄어든 것이며 완화가 아니다).
+- 모의 GitLab(`c3GL`): MR 응답 `web_url`도 `webBase`를 따르고(기존엔 항상 요청 호스트), `mrWebBase`로 MR 응답만 따로 조작할 수 있다. 기존 시험은 모두 그대로 통과.
+시험:
+- `glweb_config_test.go` `TestConfigGitLabWebURLs`: 없음·빈 맵·null·LAN 주소·루프백(정책상 막힐 주소도 설정은 통과 = 정책 검사 안 함)·IPv6·200바이트·20개 통과; 경로·끝 `/`·사용자 정보·쿼리·빈 쿼리·조각·`ftp://`·대문자 스킴·스킴 없음·호스트 없음·빈 문자열·201바이트·제어 문자·공백·비 ASCII·빈/잘못된 포트·잘못된/빈 제공자 id·21개·숫자 값·배열·맵 안 중복 키·최상위 키 중복 거부, 오류에 값이 안 나옴. `TestConfigGitLabWebURLsLoadIsOffline`: 읽을 때 HTTP 요청 0.
+- `glweb_test.go`: 설정 없으면 다른 호스트 `web_url`은 `bad_url`(요청 1건, MR 0); 설정 있으면 MR 생성·URL이 고정 주소 기준·재사용(`FindOpenMR`)도 같은 기준·이름 조회 0회; 고정 주소가 있으면 등록 주소 기준 `web_url`은 거절; 접두사만 같은 주소(`:10`)·포트 없음·다른 스킴·다른 호스트·대소문자 다름·긴 경로·`@` 속임은 `bad_url`(MR 0); MR 생성 응답·열린 MR 목록의 `web_url`이 고정 주소와 다르면 `bad_url`; 연결 수를 세는 실제 리스너를 고정 주소로 두고 생성·재사용 전 과정에서 연결 0(요청 5건은 모두 등록 주소로); GitHub·설정 없는 GitLab·등록 안 된 id 영향 없음(GitHub id에 값이 있어도 GitHub 검사 그대로); `GitLabAPIFor`가 같은 값을 갖고 `base`는 불변.
+- `cmd/orch-broker` `TestCheckGitLabWebURLs`: 올바른 값은 `-check` 통과, 잘못된 값은 거부, 출력에 값 없음.
+게이트: `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...`(+`GOOS=linux`) 통과, `go test ./internal/broker -count=1 -race -timeout 30m` 통과, `go test ./cmd/... -count=1` 통과.
+판단한 것·불확실한 점:
+- 옛 broker.json `gitlab` 단일 GitLab 경로(`GitLabClient.webURLOK`, 제공자 id 없음)는 이 설정과 무관해 건드리지 않았다(그 경로는 여전히 `base_url` 접두사 기준).
+- 최상위 `gitlab_web_urls` 키가 두 번 나오는 것도 거부한다(계획은 맵 안 중복만 명시; 마지막 값이 조용히 이기는 것을 막는 같은 취지).
+- 값의 호스트 대소문자는 바꾸지 않으므로, 실제 GitLab의 `web_url` 표기와 글자 그대로 같게 적어야 한다(예 `http://192.168.0.100:18082`).
+- 실서버(`example-group-gitlab`)에서 이 값으로 MR이 실제로 만들어지는지는 아직 모른다(`broker.json` 편집·반영은 컨트롤러가 사용자 승인 후).

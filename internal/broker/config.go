@@ -17,6 +17,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"aigate/internal/registrymsg"
 )
 
 // Config is /etc/orch-broker/broker.json (shape fixed by decision D2).
@@ -32,7 +34,10 @@ type Config struct {
 	GitLab       GitLabConfig `json:"gitlab"`
 	// PRCommands (docs/45) is optional: absent, nobody may command a PR.
 	PRCommands *PRCommandsConfig `json:"pr_commands,omitempty"`
-	uids       []uint32          // allow_uids resolved at start
+	// GitLabWebURLs (docs/49) is optional: per GitLab provider id, the web
+	// root its web_url values are compared against instead of base_url.
+	GitLabWebURLs GitLabWebURLs `json:"gitlab_web_urls,omitempty"`
+	uids          []uint32      // allow_uids resolved at start
 }
 
 // OpenAIConfig names the model and its price; both are required.
@@ -143,6 +148,9 @@ func LoadConfigOpts(path string, o LoadOptions) (Config, error) {
 		if errors.Is(err, errBadLimit) {
 			return Config{}, errBadLimit
 		}
+		if errors.Is(err, errBadGitLabWebURLs) {
+			return Config{}, errBadGitLabWebURLs
+		}
 		return Config{}, errConfigFormat // not wrapped: json errors can quote values
 	}
 	if _, err := dec.Token(); err != io.EOF {
@@ -226,6 +234,9 @@ func (c *Config) validate(lookup func(string) (uint32, error)) error {
 		if !cleanAbs(r) {
 			return errors.New("repo_roots는 정리된 절대 경로여야 합니다")
 		}
+	}
+	if !c.GitLabWebURLs.valid() {
+		return errBadGitLabWebURLs
 	}
 	return c.GitLab.validate()
 }
@@ -414,4 +425,82 @@ func (o *OpenAIConfig) UnmarshalJSON(b []byte) error {
 		o.MaxInputBytes = *a.MaxInputBytes
 	}
 	return nil
+}
+
+// ---------- gitlab_web_urls (docs/49) ----------
+
+const (
+	maxGitLabWebURLs   = 20
+	maxGitLabWebURLLen = 200
+)
+
+var errBadGitLabWebURLs = errors.New("gitlab_web_urls 설정이 올바르지 않습니다(제공자 id → http(s)://주소[:포트], 경로·끝 '/' 없음, 200바이트 이하, 20개 이하, 중복 없음)")
+
+// GitLabWebURLs maps a GitLab provider id to the web root (scheme://host[:port])
+// that GitLab writes in its web_url values when its external_url differs from
+// the registered base URL. The value is only compared, exactly as written:
+// it is never dialed, resolved or checked against the address policy.
+type GitLabWebURLs map[string]string
+
+// UnmarshalJSON refuses duplicate keys (encoding/json would keep the last
+// one silently), a second gitlab_web_urls key and non-string values. null is
+// no pins. The shape of keys and values is checked by valid.
+func (g *GitLabWebURLs) UnmarshalJSON(b []byte) error {
+	if *g != nil {
+		return errBadGitLabWebURLs // the key appeared twice
+	}
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return errBadGitLabWebURLs
+	}
+	out := GitLabWebURLs{}
+	for dec.More() {
+		kt, err := dec.Token()
+		key, isStr := kt.(string)
+		if err != nil || !isStr {
+			return errBadGitLabWebURLs
+		}
+		vt, err := dec.Token()
+		val, isStr := vt.(string)
+		if _, dup := out[key]; err != nil || !isStr || dup {
+			return errBadGitLabWebURLs
+		}
+		out[key] = val
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+		return errBadGitLabWebURLs
+	}
+	*g = out
+	return nil
+}
+
+// valid: at most maxGitLabWebURLs entries, each key a provider id and each
+// value a web root.
+func (g GitLabWebURLs) valid() bool {
+	if len(g) > maxGitLabWebURLs {
+		return false
+	}
+	for id, v := range g {
+		if !registrymsg.ValidProviderID(id) || !validWebRoot(v) {
+			return false
+		}
+	}
+	return true
+}
+
+// validWebRoot: printable ASCII, at most maxGitLabWebURLLen bytes, exactly
+// "http(s)://host[:port]" (no path, trailing '/', query, fragment or user
+// information; the string must be what scheme and host rebuild).
+func validWebRoot(v string) bool {
+	if v == "" || len(v) > maxGitLabWebURLLen || !printableASCII(v) {
+		return false
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Scheme+"://"+u.Host != v {
+		return false
+	}
+	return !strings.HasSuffix(u.Host, ":")
 }

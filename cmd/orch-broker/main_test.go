@@ -575,3 +575,34 @@ func TestCheckValidatesGitHubProviders(t *testing.T) {
 		t.Fatalf("-check connected %d times", hits.Load())
 	}
 }
+
+// docs/49: a bad gitlab_web_urls refuses -check (and start: both go through
+// LoadConfig); a good one passes without any connection to the pinned root.
+func TestCheckGitLabWebURLs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		v  any
+		ok bool
+	}{
+		"good":       {map[string]any{"example-group-gitlab": "http://192.168.0.100:18082"}, true},
+		"path":       {map[string]any{"gl": "http://lan.example/x"}, false},
+		"bad id":     {map[string]any{"Bad_ID": "http://lan.example"}, false},
+		"not a map":  {"http://lan.example", false},
+		"empty url":  {map[string]any{"gl": ""}, false},
+		"ftp scheme": {map[string]any{"gl": "ftp://lan.example"}, false},
+	} {
+		cfg, state, _, _, _ := checkEnv(t)
+		b, _ := os.ReadFile(cfg)
+		var m map[string]any
+		json.Unmarshal(b, &m)
+		m["gitlab_web_urls"] = tc.v
+		b, _ = json.Marshal(m)
+		os.WriteFile(cfg, b, 0o644)
+		var out bytes.Buffer
+		if rc := checkConfig(cfg, state, trustForTest(filepath.Dir(cfg)), &out); (rc == 0) != tc.ok {
+			t.Errorf("%s: rc=%d %s", name, rc, out.String())
+		}
+		if strings.Contains(out.String(), "lan.example") {
+			t.Errorf("%s: output echoes the value: %q", name, out.String())
+		}
+	}
+}
