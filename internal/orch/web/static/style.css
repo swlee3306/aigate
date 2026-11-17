@@ -11,6 +11,7 @@
   --banner-text: #c3dcff; --btn-hover: #243434; --btn-pressed: #2a4a3a; --on-accent: #04120a; --accent-hover: #6fe0a0;
   --code-text: #cfe6e2; --add-bg: rgba(79,207,134,.16); --add-text: #c6f3d9; --del-bg: rgba(255,143,134,.14); --del-text: #ffd0cb;
   --step-on: #1f3a2d; --node-bg: #111a1a; --node-ok: #0f2018; --node-bad: #1f1211; --node-link: #3d5252; --menu-shadow: rgba(0, 0, 0, .55);
+  --flow-light: rgba(255, 255, 255, .28); --skel-light: rgba(255, 255, 255, .06); --scrim: rgba(0, 0, 0, .6);
   /* docs/51 D-2 spacing: a 4px grid */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
   /* off-grid half steps kept from before the grid (spN + 2px), so phase 1 changes nothing on screen;
@@ -462,3 +463,107 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 /* docs/47: the repair instruction counter over the limit */
 #repair-prompt-count[data-over="true"] { color: var(--red); }
 [data-section="repair"] { margin-bottom: 12px; }
+
+/* ---- docs/51 phase 1: shared ui- layout and components (ui.js) ---- */
+/* own prefix only (grep -n "\.ui-"): nothing here restyles an existing class; screens adopt these in later phases */
+.ui-page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-3) var(--sp-4); margin: 0 0 var(--sp-5); }
+.ui-page-head h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
+.ui-page-head .ui-sub { margin: var(--sp-1) 0 0; color: var(--muted); }
+.ui-page-head > .ui-actions { margin-left: auto; }
+.ui-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); }
+.ui-toolbar > .ui-toolbar-end { margin-left: auto; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.ui-panel { background: var(--raised); border-radius: var(--r-md); padding: var(--sp-4); min-width: 0; }
+.ui-section { margin-top: var(--sp-5); min-width: 0; }
+.ui-section:first-child { margin-top: 0; }
+.ui-section > h2 { margin: 0 0 var(--sp-3); font-size: var(--fs-md); font-weight: 600; color: var(--muted); }
+.ui-kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); margin: 0; }
+.ui-kv > dt { color: var(--muted); }
+.ui-kv > dd { margin: 0; min-width: 0; overflow-wrap: break-word; }
+.ui-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.ui-actions > .ui-danger, .ui-actions > .ui-end { margin-left: auto; }
+.btn.ui-danger { color: var(--red); }
+.ui-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.ui-table th, .ui-table td { padding: var(--sp-3) var(--sp-4); text-align: left; vertical-align: middle; min-width: 0; overflow-wrap: break-word; }
+.ui-table th { font-size: var(--fs-xs); white-space: nowrap; }
+.ui-table .ui-col-id { width: 72px; }
+.ui-table .ui-col-state { width: 128px; }
+.ui-table .ui-col-meta { width: 96px; text-align: right; }
+.ui-time, .ui-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ui-code { display: block; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-sm); }
+.ui-code-wrap { font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; min-width: 0; }
+.ui-clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: break-word; min-width: 0; }
+@media (max-width: 760px) {
+  .ui-page-head { margin-bottom: var(--sp-4); }
+  .ui-page-head > .ui-actions { margin-left: 0; width: 100%; }
+  .ui-toolbar > .ui-toolbar-end { margin-left: 0; width: 100%; }
+  .ui-table thead { display: none; }
+  .ui-table, .ui-table tbody, .ui-table tr, .ui-table td { display: block; width: auto; }
+  .ui-table tr { padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); }
+  .ui-table td { padding: var(--sp-1) 0; border: 0; }
+  .ui-table .ui-col-meta { text-align: left; }
+}
+
+/* progress bar (D-7): the fill keeps its element across updates and slides to the new width */
+.ui-bar { height: 8px; border-radius: var(--r-sm); background: var(--raised-2); overflow: hidden; }
+.ui-bar-f { height: 100%; border-radius: var(--r-sm); background: var(--accent); min-width: 4px; }
+.ui-bar-f[data-empty="true"] { min-width: 0; }
+.ui-fill { position: relative; overflow: hidden; transition: width .4s var(--ease); }
+/* running: a slow band of light flows over the fill; waiting: a slow pulse */
+.ui-fill[data-state="running"]::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--flow-light), transparent); transform: translateX(-100%); animation: ui-flow 1.6s linear infinite; }
+.ui-fill[data-state="waiting"] { animation: ui-pulse 2s ease-in-out infinite; }
+@keyframes ui-flow { to { transform: translateX(100%); } }
+@keyframes ui-pulse { 50% { opacity: .5; } }
+
+/* skeleton (D-6): grey lines with a slow passing light */
+.ui-skel-group { display: grid; gap: var(--sp-2); }
+.ui-skel { display: block; height: 12px; border-radius: var(--r-sm); background: var(--raised-2) linear-gradient(90deg, transparent, var(--skel-light), transparent) no-repeat; background-size: 40% 100%; background-position: -40% 0; animation: ui-shimmer 1.4s ease-in-out infinite; }
+.ui-skel-w1 { width: 92%; } .ui-skel-w2 { width: 76%; } .ui-skel-w3 { width: 54%; }
+@keyframes ui-shimmer { to { background-position: 140% 0; } }
+/* a list's first paint: rows rise 8px and fade in, at most 8 staggered (D-6) */
+.ui-enter > * { animation: ui-rise var(--t-base) var(--ease) both; }
+.ui-enter > :nth-child(2) { animation-delay: 30ms; } .ui-enter > :nth-child(3) { animation-delay: 60ms; } .ui-enter > :nth-child(4) { animation-delay: 90ms; }
+.ui-enter > :nth-child(5) { animation-delay: 120ms; } .ui-enter > :nth-child(6) { animation-delay: 150ms; } .ui-enter > :nth-child(7) { animation-delay: 180ms; }
+.ui-enter > :nth-child(n+8) { animation-delay: 210ms; }
+@keyframes ui-rise { from { opacity: 0; transform: translateY(8px); } }
+
+/* dialog (D-8): native <dialog> with showModal(), or the role=dialog fallback inside .ui-dialog-backdrop */
+.ui-dialog { padding: 0; border: 0; border-radius: var(--r-lg); background: var(--surface); color: var(--text); width: min(560px, calc(100vw - 32px)); max-height: min(85vh, 880px); box-shadow: 0 24px 64px var(--menu-shadow); overflow: hidden; }
+.ui-dialog-sm { width: min(440px, calc(100vw - 32px)); } .ui-dialog-lg { width: min(720px, calc(100vw - 32px)); }
+.ui-dialog[open], .ui-dialog.is-fallback { display: flex; flex-direction: column; animation: ui-dialog-in var(--t-base) var(--ease); }
+.ui-dialog::backdrop { background: var(--scrim); }
+.ui-dialog-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: var(--scrim); }
+.ui-dialog-box { display: flex; flex-direction: column; min-height: 0; max-height: inherit; width: 100%; }
+.ui-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5) var(--sp-3); }
+.ui-dialog-title { margin: 0; font-size: var(--fs-lg); font-weight: 600; color: var(--text); overflow-wrap: break-word; min-width: 0; }
+.ui-dialog-x { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: 20px; cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.ui-dialog-x:hover { background: var(--raised-2); color: var(--text); }
+.ui-dialog-body { padding: 0 var(--sp-5) var(--sp-4); overflow: auto; min-height: 0; overflow-wrap: break-word; }
+.ui-dialog-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-3) var(--sp-5) var(--sp-4); border-top: 1px solid var(--line); }
+@keyframes ui-dialog-in { from { opacity: 0; transform: scale(.98); } }
+@media (pointer: coarse) { .ui-dialog-x { width: 44px; height: 44px; } }
+/* phones: a sheet that rises from the bottom edge */
+@media (max-width: 639px) {
+  .ui-dialog, .ui-dialog-sm, .ui-dialog-lg { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; max-height: 90vh; padding-bottom: env(safe-area-inset-bottom); }
+  .ui-dialog-backdrop { place-items: end stretch; }
+  .ui-dialog[open], .ui-dialog.is-fallback { animation-name: ui-sheet-in; }
+  .ui-dialog-foot > .btn { flex: 1 1 auto; }
+}
+@keyframes ui-sheet-in { from { transform: translateY(24px); opacity: 0; } }
+
+/* pager (D-9) */
+.ui-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin-top: var(--sp-4); }
+.ui-pager-count { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.ui-pager-btns { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.ui-pager-btn { min-width: 32px; height: 32px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.ui-pager-btn:hover:not([disabled]) { background: var(--raised-2); color: var(--text); }
+.ui-pager-btn[aria-current="page"] { background: var(--raised-2); color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.ui-pager-btn[disabled] { color: var(--faint); opacity: .5; cursor: not-allowed; }
+.ui-pager-gap { min-width: 24px; text-align: center; color: var(--faint); }
+@media (max-width: 760px), (pointer: coarse) { .ui-pager-btn { min-width: 44px; height: 44px; } }
+
+/* reduced motion (D-6/D-7): every ui- movement stops; a bar jumps straight to its width */
+@media (prefers-reduced-motion: reduce) {
+  .ui-fill, .ui-fill[data-state="waiting"], .ui-fill[data-state="running"]::after, .ui-skel, .ui-enter > *, .ui-dialog, .ui-dialog[open], .ui-dialog.is-fallback, .ui-dialog-x, .ui-pager-btn { transition: none; animation: none; }
+  .ui-fill[data-state="running"]::after { display: none; }
+}
+/* ---- end docs/51 phase 1 ---- */
