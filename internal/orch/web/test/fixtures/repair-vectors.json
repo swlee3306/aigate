@@ -1,0 +1,232 @@
+{
+  "good": [
+    {
+      "name": "repair_task",
+      "subject": "my-app",
+      "fields": {
+        "base": "0123456789abcdef0123456789abcdef01234567",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "41"
+      },
+      "canonical": "{\"action\":\"repair_task\",\"fields\":{\"base\":\"0123456789abcdef0123456789abcdef01234567\",\"prompt_sha256\":\"295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057\",\"task\":\"41\"},\"subject\":\"my-app\"}",
+      "change": "5d5a63193b263aca99d2d524c5c0f80c6bbecd61739222a212fde4737aa4e3d8"
+    },
+    {
+      "name": "repair_task largest task",
+      "subject": "a",
+      "fields": {
+        "base": "0123456789abcdef0123456789abcdef01234567",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "999999999"
+      },
+      "canonical": "{\"action\":\"repair_task\",\"fields\":{\"base\":\"0123456789abcdef0123456789abcdef01234567\",\"prompt_sha256\":\"295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057\",\"task\":\"999999999\"},\"subject\":\"a\"}",
+      "change": "94b2e67ebe6cbdc36e28ea8a836f944143810e9dab7b48422d0a20a021b5c658"
+    },
+    {
+      "name": "repair_task task 1",
+      "subject": "calc-lib",
+      "fields": {
+        "base": "ffffffffffffffffffffffffffffffffffffffff",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "1"
+      },
+      "canonical": "{\"action\":\"repair_task\",\"fields\":{\"base\":\"ffffffffffffffffffffffffffffffffffffffff\",\"prompt_sha256\":\"295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057\",\"task\":\"1\"},\"subject\":\"calc-lib\"}",
+      "change": "20c8a126419aaa65c02f24f87a1c1bce5141a63800b4149e2ba01a28c0b44e08"
+    }
+  ],
+  "messages": [
+    {
+      "name": "repair_task",
+      "subject": "my-app",
+      "change": "5d5a63193b263aca99d2d524c5c0f80c6bbecd61739222a212fde4737aa4e3d8",
+      "request": "00112233445566778899aabbccddeeff",
+      "issued": "2026-11-17T10:04:05Z",
+      "text": "aigate-registry-v1\naction: repair_task\nsubject: my-app\nchange: 5d5a63193b263aca99d2d524c5c0f80c6bbecd61739222a212fde4737aa4e3d8\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-17T10:04:05Z\n",
+      "digest": "f84e292677e0f46089b2e9e00cd8084f55762c47d17b1b08e35bf3c547b29b8f"
+    },
+    {
+      "name": "repair_task largest task",
+      "subject": "a",
+      "change": "94b2e67ebe6cbdc36e28ea8a836f944143810e9dab7b48422d0a20a021b5c658",
+      "request": "00112233445566778899aabbccddeeff",
+      "issued": "2026-11-17T10:04:05Z",
+      "text": "aigate-registry-v1\naction: repair_task\nsubject: a\nchange: 94b2e67ebe6cbdc36e28ea8a836f944143810e9dab7b48422d0a20a021b5c658\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-17T10:04:05Z\n",
+      "digest": "ed1f07c75b934ddfcf02a2c57c4fe2b87f76ad461869d1f0bbd1f778468b0f3d"
+    },
+    {
+      "name": "repair_task task 1",
+      "subject": "calc-lib",
+      "change": "20c8a126419aaa65c02f24f87a1c1bce5141a63800b4149e2ba01a28c0b44e08",
+      "request": "00112233445566778899aabbccddeeff",
+      "issued": "2026-11-17T10:04:05Z",
+      "text": "aigate-registry-v1\naction: repair_task\nsubject: calc-lib\nchange: 20c8a126419aaa65c02f24f87a1c1bce5141a63800b4149e2ba01a28c0b44e08\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-17T10:04:05Z\n",
+      "digest": "216772f9979a158ba7903118aeac5320b2e8761625e96368b8f6820f3cad7ac2"
+    }
+  ],
+  "prompts": [
+    {
+      "prompt": "calc/core.py에 max_of를 되살리세요.",
+      "sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+      "ok": true
+    },
+    {
+      "prompt": "fix the import in calc/__init__.py",
+      "sha256": "7dc9cb690ce13fcb30987ee5e7567569faf4548bb0d1a16af82793db78628d3a",
+      "ok": true
+    },
+    {
+      "prompt": "이모지 🔧 포함",
+      "sha256": "da86cc5fa42c231fb041a74b2511823734af205f678d8f1491959880bd74da5f",
+      "ok": true
+    },
+    {
+      "prompt": "a",
+      "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      "ok": true
+    },
+    {
+      "prompt": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+      "sha256": "1c070f9baf16da06ec7746d8fba6ae031a6a26582c4c0a04178894ee3aa45e0e",
+      "ok": true
+    },
+    {
+      "prompt": "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+      "sha256": "62a170376c0bdb552ce926dceeaa8700ccdb050d14523f8cf13496669f648ece",
+      "ok": false
+    },
+    {
+      "prompt": " lead",
+      "sha256": "e3e3c40cda282470d6ebacec8197e0c06c4334759eb8d5f8616be371fc1772bd",
+      "ok": false
+    },
+    {
+      "prompt": "two\nlines",
+      "sha256": "edc8c1284585d703bec48f34f842bd911200142ddd602264c77df65168abae1d",
+      "ok": false
+    },
+    {
+      "prompt": "tab\there",
+      "sha256": "5b8765931ded06ac39c11c47f83f7457636af4780d72900c1a0131f4ccb96c85",
+      "ok": false
+    }
+  ],
+  "refused": [
+    {
+      "name": "task zero",
+      "subject": "my-app",
+      "fields": {
+        "base": "0123456789abcdef0123456789abcdef01234567",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "0"
+      }
+    },
+    {
+      "name": "task leading zero",
+      "subject": "my-app",
+      "fields": {
+        "base": "0123456789abcdef0123456789abcdef01234567",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "041"
+      }
+    },
+    {
+      "name": "task ten digits",
+      "subject": "my-app",
+      "fields": {
+        "base": "0123456789abcdef0123456789abcdef01234567",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "1234567890"
+      }
+    },
+    {
+      "name": "task number",
+      "subject": "my-app",
+      "fields": {
+        "base": "0123456789abcdef0123456789abcdef01234567",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": true
+      }
+    },
+    {
+      "name": "base short",
+      "subject": "my-app",
+      "fields": {
+        "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "41"
+      }
+    },
+    {
+      "name": "base upper",
+      "subject": "my-app",
+      "fields": {
+        "base": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "41"
+      }
+    },
+    {
+      "name": "base ref",
+      "subject": "my-app",
+      "fields": {
+        "base": "main",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "41"
+      }
+    },
+    {
+      "name": "hash upper",
+      "subject": "my-app",
+      "fields": {
+        "base": "0123456789abcdef0123456789abcdef01234567",
+        "prompt_sha256": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "task": "41"
+      }
+    },
+    {
+      "name": "prompt instead of hash",
+      "subject": "my-app",
+      "fields": {
+        "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "prompt": "fix",
+        "task": "41"
+      }
+    },
+    {
+      "name": "extra field",
+      "subject": "my-app",
+      "fields": {
+        "base": "0123456789abcdef0123456789abcdef01234567",
+        "prompt": "fix",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "41"
+      }
+    },
+    {
+      "name": "missing base",
+      "subject": "my-app",
+      "fields": {
+        "prompt_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "task": "41"
+      }
+    },
+    {
+      "name": "subject upper",
+      "subject": "My-App",
+      "fields": {
+        "base": "0123456789abcdef0123456789abcdef01234567",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "41"
+      }
+    },
+    {
+      "name": "subject underscore",
+      "subject": "a_b",
+      "fields": {
+        "base": "0123456789abcdef0123456789abcdef01234567",
+        "prompt_sha256": "295fc2a458d5d03aed662bc30836f72ecfb6d7b1a9b15c9eca1a8da3da3a5057",
+        "task": "41"
+      }
+    }
+  ]
+}

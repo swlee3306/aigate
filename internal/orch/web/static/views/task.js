@@ -10,6 +10,7 @@ import {
 } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
+import { makeRepair, repairBlock, repairPanel, repairShown } from './repair.js';
 
 const POLL_MS = 10000;
 export const MIN_BAR_PCT = 2; // every stage stays visible
@@ -217,11 +218,13 @@ const DIAG_CONFIDENCE = { low: '낮음', medium: '보통', high: '높음' };
 export const DIAG_TITLE = '실패 원인 진단 (참고용, 틀릴 수 있음)';
 export const DIAG_NO_EVIDENCE = '근거를 확인하지 못함';
 export const DIAG_FOOT = '복구는 아직 자동으로 하지 않습니다. 위 방법으로 직접 고친 뒤 작업을 다시 제출하세요';
+// docs/47: the foot when the repair button shows under the box.
+export const DIAG_FOOT_REPAIR = '아래 단추로 서명한 복구 작업을 만들거나, 직접 고친 뒤 다시 제출하세요';
 
 // diagnosisBlock: shown only for a failed task with a usable diagnosis. Every
 // value is sanitized text; the confidence only picks one of three fixed words
 // (anything else, or a missing evidence, reads 낮음). No action button.
-export function diagnosisBlock(t, dg) {
+export function diagnosisBlock(t, dg, repairable) {
   if (!t || t.state !== 'failed' || !isObj(dg) || typeof dg.cause !== 'string' || typeof dg.proposal !== 'string') return null;
   const cause = inline(dg.cause, 300);
   const proposal = inline(dg.proposal, 400);
@@ -237,7 +240,7 @@ export function diagnosisBlock(t, dg) {
       el('dt', {}, '복구 방법'), el('dd', {}, proposal),
       el('dt', {}, '신뢰도'), el('dd', {}, conf),
     ]),
-    el('p', { class: 'note' }, DIAG_FOOT),
+    el('p', { class: 'note' }, repairable ? DIAG_FOOT_REPAIR : DIAG_FOOT),
   ]);
 }
 
@@ -391,12 +394,15 @@ export function renderTask(data, extras) {
     ])
     : null;
 
-  const main = el('div', { class: ['panel', 'canvas'] }, [
+  // docs/47: the repair form or confirmation takes the place of the task
+  const repairing = extras.repair && typeof extras.repair.isOpen === 'function' && extras.repair.isOpen();
+  const main = repairing ? repairPanel(extras.repair) : el('div', { class: ['panel', 'canvas'] }, [
     el('h1', { id: 'h-task' }, [id ? '작업 #' + id : '작업', ' ', stateChip(t.state)]),
     el('p', { class: 'lead' }, [inline(t.repo, 80), ' · ', inline(t.base, 60)]),
     approval,
     renderProgress(currentProgress(data, extras.now)),
-    diagnosisBlock(t, extras.diagnosis),
+    diagnosisBlock(t, extras.diagnosis, repairShown(t, extras.diagnosis, extras.repairStatus)),
+    repairBlock(t, extras.diagnosis, extras.repairStatus, extras.onRepairOpen),
     actions,
     ...actionNodes.filter((n) => n.tagName !== 'BUTTON'),
     act.msg ? el('p', { class: ['note', act.msg.kind === 'ok' ? 'ok' : 'err'], role: act.msg.kind === 'ok' ? 'status' : 'alert', 'data-focus-key': 'act-msg' }, act.msg.text) : null,
@@ -433,11 +439,33 @@ export function taskView(ctx) {
     ctx.root.append(errorPane({ status: 404 }, '#/tasks', '← 작업 목록'));
     return;
   }
-  const st = { data: null, approval: null, diagnosis: null, report: { status: 'idle' }, act: { open: null, busy: false, msg: null }, mr: { busy: false, msg: null } };
+  const st = { data: null, approval: null, diagnosis: null, repairStatus: null, report: { status: 'idle' }, act: { open: null, busy: false, msg: null }, mr: { busy: false, msg: null } };
+  // docs/47: the repair flow; after its apply the task and the repair status are read again
+  const repair = makeRepair(ctx, id, {
+    onChange: () => paint(),
+    onDone: async () => {
+      st.repairStatus = null;
+      try {
+        const r = await fetchData();
+        if (ctx.signal && ctx.signal.aborted) return;
+        st.data = r.data;
+        st.approval = r.approval;
+        st.diagnosis = r.diagnosis;
+        st.repairStatus = r.repairStatus;
+        last = keyOf(r);
+      } catch { /* the next poll shows it */ }
+      paint();
+    },
+  });
+  const openRepair = () => {
+    const t = st.data && st.data.task;
+    if (t && repairShown(t, st.diagnosis, st.repairStatus)) repair.open(t, st.diagnosis);
+  };
   const paint = () => replaceContent(ctx.root, renderTask(st.data, {
     report: st.report, approval: st.approval, now: new Date(), onLoadReport: loadReport,
     act: st.act, onOpen: openConfirm, onClose: closeConfirm, onRun: runAction,
     mr: st.mr, onRetryMR: retryMR, diagnosis: st.diagnosis,
+    repairStatus: st.repairStatus, onRepairOpen: openRepair, repair,
   }));
   async function loadReport() {
     st.report = { status: 'loading' };
@@ -470,12 +498,19 @@ export function taskView(ctx) {
         diagnosis = await ctx.get('/api/v1/tasks/' + id + '/diagnosis', { polling: true });
       } catch { diagnosis = null; }
     }
-    return { data, approval, diagnosis };
+    // docs/47: whether the repair button shows, asked once per diagnosis (not polled)
+    let repairStatus = st.repairStatus;
+    if (diagnosis && repairStatus === null) {
+      try {
+        repairStatus = await ctx.get('/api/v1/tasks/' + id + '/repair', { polling: true });
+      } catch { repairStatus = null; }
+    }
+    return { data, approval, diagnosis, repairStatus: diagnosis ? repairStatus : null };
   }
   let last = '';
-  const keyOf = ({ data, approval, diagnosis }) => {
+  const keyOf = ({ data, approval, diagnosis, repairStatus }) => {
     const live = data && Array.isArray(data.steps) && data.steps.length && RUNNING.has(data.steps[data.steps.length - 1].state);
-    return JSON.stringify([data, approval, diagnosis, live ? Math.floor(Date.now() / POLL_MS) : 0]);
+    return JSON.stringify([data, approval, diagnosis, repairStatus, live ? Math.floor(Date.now() / POLL_MS) : 0]);
   };
 
   // cancel / retry: ask first (nothing is sent), then ONE request; the busy
@@ -513,6 +548,7 @@ export function taskView(ctx) {
         st.data = r.data;
         st.approval = r.approval;
         st.diagnosis = r.diagnosis;
+        st.repairStatus = r.repairStatus;
         last = keyOf(r);
       } catch { /* the next poll shows the failure */ }
     }
@@ -544,6 +580,7 @@ export function taskView(ctx) {
         st.data = r.data;
         st.approval = r.approval;
         st.diagnosis = r.diagnosis;
+        st.repairStatus = r.repairStatus;
         last = keyOf(r);
       } catch { /* the next poll shows the failure */ }
     }
@@ -557,10 +594,13 @@ export function taskView(ctx) {
       if (ctx.signal && ctx.signal.aborted) return;
       const key = keyOf(r);
       if (st.data && key === last) return;
+      // the repair form or confirmation stays as it is while it is open
+      if (repair.isOpen()) return;
       last = key;
       st.data = r.data;
       st.approval = r.approval;
       st.diagnosis = r.diagnosis;
+      st.repairStatus = r.repairStatus;
       // The flag went away while the confirmation was open (the task moved
       // on): the confirmation disappears, so forget it too; otherwise it would
       // pop up again if the flag came back later.
