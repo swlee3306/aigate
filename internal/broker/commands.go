@@ -54,6 +54,12 @@ type PRCommandsConfig struct {
 	// ReviseAuthors (docs/46 V-D2) may write `/orch revise`; independent of
 	// Authors (which only counts for `/orch review`). Empty: revise is off.
 	ReviseAuthors []string `json:"revise_authors"`
+	// GitLabMemberReviewMinLevel and GitLabMemberReviseMinLevel (docs/50 M-D1):
+	// on a GitLab provider, an author not in the list above whose access to the
+	// project (members/all: inherited group members count) is at least this
+	// GitLab level may also write that command. 0 (or absent): off.
+	GitLabMemberReviewMinLevel int `json:"gitlab_member_review_min_level"`
+	GitLabMemberReviseMinLevel int `json:"gitlab_member_revise_min_level"`
 }
 
 // gitlabUserRE: a GitLab username (letters, digits, '_', '.', '-'; at most
@@ -68,14 +74,23 @@ func validCommandAuthor(s string) bool {
 
 var errBadPRCommands = errors.New("pr_commands 설정이 올바르지 않습니다(authors와 revise_authors는 GitHub/GitLab 로그인 목록, list_per_hour는 양수)")
 
-// UnmarshalJSON is strict and presence-aware: only authors, list_per_hour
-// and revise_authors; list_per_hour absent takes the default, 0 or negative is
-// refused; every author has the login shape and appears once in its list.
+var errBadMemberLevel = errors.New("pr_commands의 gitlab_member_review_min_level과 gitlab_member_revise_min_level은 0(꺼짐) 또는 GitLab 권한 값 10, 20, 30, 40, 50 중 하나여야 합니다")
+
+// gitLabAccessLevels are the GitLab access levels a member rule may require
+// (Guest, Reporter, Developer, Maintainer, Owner); 0 switches the rule off.
+var gitLabAccessLevels = map[int]bool{0: true, 10: true, 20: true, 30: true, 40: true, 50: true}
+
+// UnmarshalJSON is strict and presence-aware: only authors, list_per_hour,
+// revise_authors and the two member levels; list_per_hour absent takes the
+// default, 0 or negative is refused; every author has the login shape and
+// appears once in its list; a member level is 0 or a GitLab access level.
 func (p *PRCommandsConfig) UnmarshalJSON(b []byte) error {
 	var a struct {
 		Authors       []string `json:"authors"`
 		ListPerHour   *int     `json:"list_per_hour"`
 		ReviseAuthors []string `json:"revise_authors"`
+		ReviewLevel   *int     `json:"gitlab_member_review_min_level"`
+		ReviseLevel   *int     `json:"gitlab_member_revise_min_level"`
 	}
 	if err := strictDecode(b, &a); err != nil {
 		return errConfigFormat
@@ -92,6 +107,18 @@ func (p *PRCommandsConfig) UnmarshalJSON(b []byte) error {
 	}
 	p.Authors = append([]string{}, a.Authors...)
 	p.ReviseAuthors = append([]string{}, a.ReviseAuthors...)
+	for _, lv := range []struct {
+		in  *int
+		out *int
+	}{{a.ReviewLevel, &p.GitLabMemberReviewMinLevel}, {a.ReviseLevel, &p.GitLabMemberReviseMinLevel}} {
+		if lv.in == nil {
+			continue
+		}
+		if !gitLabAccessLevels[*lv.in] {
+			return errBadMemberLevel
+		}
+		*lv.out = *lv.in
+	}
 	return nil
 }
 
@@ -145,9 +172,12 @@ func authorIn(list []string, author string) bool {
 	return false
 }
 
-// commandsInert: nobody may command (no section, or both lists empty).
+// commandsInert: nobody may command (no section, or both lists empty and both
+// member rules off; docs/50 M-D1).
 func (c Config) commandsInert() bool {
-	return c.PRCommands == nil || (len(c.PRCommands.Authors) == 0 && len(c.PRCommands.ReviseAuthors) == 0)
+	p := c.PRCommands
+	return p == nil || (len(p.Authors) == 0 && len(p.ReviseAuthors) == 0 &&
+		p.GitLabMemberReviewMinLevel == 0 && p.GitLabMemberReviseMinLevel == 0)
 }
 
 // ---------- the grammar (C-D1) ----------
@@ -369,6 +399,7 @@ func (s *Server) listCommandsHandler(ctx context.Context, raw json.RawMessage) (
 	out := []PRCommand{}
 	sort.SliceStable(comments, func(i, j int) bool { return comments[i].ID > comments[j].ID })
 	seen := map[int64]bool{}
+	mc := s.newMemberCheck(tgt.rp, tgt.repo)
 	for _, c := range comments {
 		if len(out) == maxListedCommands {
 			break
@@ -380,9 +411,9 @@ func (s *Server) listCommandsHandler(ctx context.Context, raw json.RawMessage) (
 		pc, ok := findPRCommand(c.Body)
 		switch {
 		case !ok:
-		case pc.kind == cmdKindReview && s.Config.commandAuthorAllowed(c.Author):
+		case pc.kind == cmdKindReview && (s.Config.commandAuthorAllowed(c.Author) || mc.allowed(ctx, c, cmdKindReview)):
 			out = append(out, PRCommand{CommentID: c.ID, Author: c.Author, Reviewer: pc.reviewer, Command: cmdKindReview})
-		case pc.kind == cmdKindRevise && s.Config.reviseAuthorAllowed(c.Author) && !LooksLikeSecret(pc.instruction):
+		case pc.kind == cmdKindRevise && (s.Config.reviseAuthorAllowed(c.Author) || mc.allowed(ctx, c, cmdKindRevise)) && !LooksLikeSecret(pc.instruction):
 			// docs/46 V-D2: only a revise author's instruction, only after the
 			// secret scan; a secret-looking one is skipped (not in the answer).
 			out = append(out, PRCommand{CommentID: c.ID, Author: c.Author, Command: cmdKindRevise, Instruction: pc.instruction})
@@ -395,11 +426,13 @@ func (s *Server) listCommandsHandler(ctx context.Context, raw json.RawMessage) (
 // ---------- the provider read ----------
 
 // prComment is one comment as list_commands reads it. Body never leaves the
-// broker.
+// broker. AuthorID is the GitLab author.id (docs/50 M-D4; 0 for GitHub or
+// when GitLab names none): only the member rule reads it.
 type prComment struct {
-	ID     int64
-	Author string
-	Body   string
+	ID       int64
+	Author   string
+	Body     string
+	AuthorID int64
 }
 
 // commandProvider is the comment read list_commands needs: the same GET as
@@ -463,6 +496,7 @@ func (a *GitLabAPI) CommandComments(ctx context.Context, repo RepoInfo, iid int6
 			Body   *string `json:"body"`
 			System *bool   `json:"system"`
 			Author *struct {
+				ID       *int64  `json:"id"`
 				Username *string `json:"username"`
 			} `json:"author"`
 		}
@@ -473,7 +507,11 @@ func (a *GitLabAPI) CommandComments(ctx context.Context, repo RepoInfo, iid int6
 			if c.ID == nil || c.Body == nil || c.Author == nil || c.Author.Username == nil || (c.System != nil && *c.System) {
 				continue // system notes and unattributed notes are never commands
 			}
-			out = append(out, prComment{ID: *c.ID, Author: *c.Author.Username, Body: *c.Body})
+			pc := prComment{ID: *c.ID, Author: *c.Author.Username, Body: *c.Body}
+			if c.Author.ID != nil && *c.Author.ID > 0 {
+				pc.AuthorID = *c.Author.ID // absent: the member rule does not apply
+			}
+			out = append(out, pc)
 		}
 		if len(list) < apiPerPage {
 			return out, nil
