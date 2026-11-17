@@ -74,6 +74,7 @@ export class Document extends EventTarget {
 
 export function installDocument() {
   const d = new Document();
+  d.body = d.createElement('body'); // ui.js dialogs attach here, outside a view's root
   globalThis.document = d;
   return d;
 }

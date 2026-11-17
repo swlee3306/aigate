@@ -216,6 +216,69 @@ export function openDialog(opts) {
   return api;
 }
 
+// --- full text in a dialog (D-5) ------------------------------------------
+
+export const FULLTEXT_MAX = 20000;
+
+// copyText writes text to the clipboard. Without a clipboard (or when the
+// browser refuses) it selects target's text instead, so Cmd/Ctrl+C still
+// works. Resolves to true when the clipboard took it.
+export async function copyText(text, target) {
+  const c = globalThis.navigator && globalThis.navigator.clipboard;
+  try {
+    if (!c || typeof c.writeText !== 'function') throw new Error('no clipboard');
+    await c.writeText(text);
+    return true;
+  } catch {
+    const sel = typeof globalThis.getSelection === 'function' ? globalThis.getSelection() : null;
+    const d = doc();
+    if (sel && target && d && typeof d.createRange === 'function') {
+      try {
+        const r = d.createRange();
+        r.selectNodeContents(target);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      } catch { /* nothing selectable: the status line still says what happened */ }
+    }
+    return false;
+  }
+}
+
+// openTextDialog shows a long value in full (docs/51 D-5): text that the page
+// cut to two lines or one, with a copy button. text must already be sanitized
+// (sanitize() with keepNewline); it is capped at FULLTEXT_MAX and only ever
+// placed as a text node. opts: {title, text, code (monospace, wraps
+// anywhere), returnFocusTo}. Returns openDialog's handle.
+export function openTextDialog(opts) {
+  opts = opts || {};
+  const all = typeof opts.text === 'string' ? opts.text : '';
+  const cut = all.length > FULLTEXT_MAX;
+  const shown = cut ? all.slice(0, FULLTEXT_MAX) : all;
+  const box = el('div', { class: opts.code ? ['ui-fulltext', 'ui-code-wrap'] : 'ui-fulltext', tabindex: '0' }, shown);
+  const status = el('p', { class: 'ui-copy-status', role: 'status' });
+  const copy = el('button', {
+    type: 'button', class: 'btn',
+    on: {
+      click: async () => {
+        const ok = await copyText(shown, box);
+        while (status.firstChild) status.removeChild(status.firstChild);
+        status.append(ok ? '복사했습니다' : '복사하지 못했습니다. 글을 선택해 두었으니 직접 복사하세요');
+      },
+    },
+  }, '복사');
+  return openDialog({
+    title: opts.title,
+    size: 'md',
+    returnFocusTo: opts.returnFocusTo,
+    body: el('div', { class: 'ui-fulltext-wrap' }, [
+      box,
+      cut ? el('p', { class: 'note' }, '너무 길어 처음 ' + FULLTEXT_MAX + '자까지만 보여 줍니다.') : null,
+      el('div', { class: 'ui-actions' }, [copy, status]),
+    ]),
+    actions: [{ label: '닫기', kind: 'primary' }],
+  });
+}
+
 // --- pagination (D-9) -----------------------------------------------------
 
 export const PAGE_SIZE = 20;
