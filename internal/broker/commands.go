@@ -29,6 +29,9 @@ import (
 // nobody can command and the op answers an empty list without any provider
 // call. No model, no budget, no write: the review itself goes through
 // review_mr / post_review with the optional `request` field (C-D3).
+// docs/50: on GitLab, an author outside those lists may also command when
+// pr_commands.gitlab_member_{review,revise}_min_level is set and GitLab says,
+// live, that the author is a project member at or above it (gitlab_member.go).
 //
 // docs/46 (V-D1, V-D2): `/orch revise <instruction>` is the one exception to
 // "no comment text leaves": for an author in pr_commands.revise_authors (a
