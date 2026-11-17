@@ -31,6 +31,7 @@ type cmdComment struct {
 type cmdEnv struct {
 	*revEnv
 	ghC, glC []cmdComment
+	glIDs    map[string]int64 // docs/50: GitLab note author -> author.id (absent: no id in the note)
 }
 
 // newCmd: revEnv with pr_commands.authors (nil: no section at all).
@@ -73,7 +74,7 @@ func (c *cmdEnv) serve(w http.ResponseWriter, r *http.Request, gitlab bool) {
 		return
 	}
 	c.mu.Lock()
-	list := c.ghC
+	list, ids := c.ghC, c.glIDs
 	if gitlab {
 		list = c.glC
 	}
@@ -82,7 +83,11 @@ func (c *cmdEnv) serve(w http.ResponseWriter, r *http.Request, gitlab bool) {
 	for _, cm := range list {
 		var m map[string]any
 		if gitlab {
-			m = map[string]any{"id": cm.id, "body": cm.body, "system": cm.system, "author": map[string]any{"username": cm.author}}
+			au := map[string]any{"username": cm.author}
+			if id, ok := ids[cm.author]; ok {
+				au["id"] = id
+			}
+			m = map[string]any{"id": cm.id, "body": cm.body, "system": cm.system, "author": au}
 		} else {
 			m = map[string]any{"id": cm.id, "body": cm.body, "user": map[string]any{"login": cm.author, "type": "User"}}
 		}

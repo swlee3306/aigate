@@ -45,7 +45,9 @@ import (
 // There is no DELETE, no PUT/PATCH, no project/group update, no merge and no
 // token endpoint anywhere in this file. (docs/48 adds gitlabSharedKeyRows in
 // gitlab_shared_key.go: list the instance deploy keys, enable one on a project
-// and set its can_push there; that PUT row is the GitLab client's only PUT.)
+// and set its can_push there; that PUT row is the GitLab client's only PUT.
+// docs/50 adds gitlabMemberRows in gitlab_member.go: read ONE member of a
+// project by numeric ids.)
 //
 // Why the repository files API and not POST .../repository/commits: the
 // official Commits API page says nothing about an EMPTY repository, and a
@@ -430,6 +432,7 @@ func allowed(method, path string, q url.Values) bool {
 	}
 	rows := append(append([]allowEntry(nil), allowlist...), gitlabDeleteRows...)
 	rows = append(rows, gitlabSharedKeyRows...)
+	rows = append(rows, gitlabMemberRows...)
 	for _, e := range append(rows, gitlabMRRows...) {
 		if e.method != method || !e.path.MatchString(path) {
 			continue
