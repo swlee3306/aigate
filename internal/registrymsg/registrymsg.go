@@ -46,6 +46,11 @@ const (
 	ActionDeleteRemoteRepo = "delete_remote_repo"
 	ActionRemoveDeployKey  = "remove_deploy_key"
 	ActionClearOrphan      = "clear_orphan"
+
+	// docs/47 (R-D2): authorise ONE repair task on a red base. Subject: the
+	// registry project id of the task's repository. Nothing in the registry
+	// changes; the broker only verifies and spends the signature (repair.go).
+	ActionRepairTask = "repair_task"
 )
 
 var (
@@ -129,6 +134,8 @@ var schema = map[string]map[string]fieldKind{
 	ActionDeleteRemoteRepo: {"remote_path": kindString, "remote_id": kindString, "confirm_name": kindString, "also_local": kindBool},
 	ActionRemoveDeployKey:  {"remote_path": kindString},
 	ActionClearOrphan:      {"project": kindString},
+	// docs/47 (R-D2): all three fields are strings (repair.go).
+	ActionRepairTask: {"task": kindString, "base": kindString, "prompt_sha256": kindString},
 }
 
 // optionalFields lists, per action, fields a change MAY carry on top of its
@@ -152,7 +159,7 @@ var emptyOK = map[string]map[string]bool{
 func isNewAction(action string) bool {
 	switch action {
 	case ActionSetProvider, ActionDeleteProvider, ActionCreateGroup, ActionCreateProject, ActionLinkProject, ActionAttachRemote,
-		ActionRemoveProject, ActionDeleteRemoteRepo, ActionRemoveDeployKey, ActionClearOrphan:
+		ActionRemoveProject, ActionDeleteRemoteRepo, ActionRemoveDeployKey, ActionClearOrphan, ActionRepairTask:
 		return true
 	}
 	return false
@@ -216,6 +223,8 @@ func validateNewField(action, name, s string) error {
 		ok = ValidConfirmName(s)
 	case ActionClearOrphan + ".project":
 		ok = ValidOrphanProject(s)
+	case ActionRepairTask + ".task", ActionRepairTask + ".base", ActionRepairTask + ".prompt_sha256":
+		ok = validRepairField(name, s)
 	}
 	if !ok {
 		return errors.New("registrymsg: bad " + name)

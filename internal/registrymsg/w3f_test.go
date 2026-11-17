@@ -285,9 +285,10 @@ func TestExistingActionsUnchangedByW3f(t *testing.T) {
 			t.Errorf("register_project accepted %s", extra)
 		}
 	}
-	// the action set is exactly the earlier ten plus the four new ones
-	if len(schema) != 14 {
-		t.Errorf("schema has %d actions, want 14", len(schema))
+	// the action set is exactly the earlier ten plus the four new ones, plus
+	// docs/47's repair_task
+	if len(schema) != 15 {
+		t.Errorf("schema has %d actions, want 15", len(schema))
 	}
 	// the signing package knows the same new constants (no drift)
 	for name, pair := range map[string][2]string{
