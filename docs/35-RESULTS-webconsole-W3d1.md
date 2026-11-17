@@ -818,3 +818,19 @@ broker만 교체(실행 중 작업 0개 확인 후): `7ab5d22b…` → `93a865f3
 실서버 작업 72에서 MR이 `bad_url`로 막혔다(GitLab `external_url` `http://192.168.0.100:18082` ≠ 등록 주소 `http://100.64.0.10:18082`, 서버는 LAN 주소에 닿지 않음). 안전장치는 그대로 두고 운영자 고정 설정으로 해결(`docs/49`, 병합 `b0bce78`).
 반영(실행 중 작업 0개 확인 후): broker `93a865f3…` → `0453e4e8…`, `/etc/orch-broker/broker.json`에 `"gitlab_web_urls": {"example-group-gitlab": "http://192.168.0.100:18082"}` 한 항목만 추가(나머지 키·소유자 `root:root`·권한 644 유지), 백업 `/root/backup-gw27/`(`orch-broker.before`, `broker.json.before`). 후보 파일을 새 바이너리의 `-check`로 먼저 검증: **서비스 사용자(`orch-broker`)로 실행해야 통과**하고 `root`로 실행하면 "OpenAI 키 파일의 소유자를 신뢰할 수 없습니다"로 실패한다(키 파일 소유자 신뢰 검사; 반영 문제가 아니라 점검 실행 사용자 문제, 서비스 단위는 `User=orch-broker`). 등록부 sha `a306f89f`·정책·orchd 불변, broker·orchd active, API 200, 콘솔 200. 되돌리기: `broker.json.before`와 `orch-broker.before`를 복원하고 broker 재시작.
 아직 못 본 것: 새 작업의 MR이 실제 GitLab에서 만들어지는지(MR 링크는 LAN 주소로 나온다).
+
+### GitLab 구성원 명령 허용 구현 (impl/glmember)
+계획 `docs/50`대로 구현(로컬 브랜치 `impl/glmember`, 병합·서버 반영 전). 실제 GitLab에는 아무것도 돌려 보지 않았다(모든 시험은 저장소 안의 모의 GitLab·모의 GitHub). `broker.json` 실제 편집도 하지 않았다.
+바뀐 것:
+- 설정(`commands.go` `PRCommandsConfig`): 선택 항목 `pr_commands.gitlab_member_review_min_level`, `gitlab_member_revise_min_level`(정수). 없음·`null`·0은 꺼짐, 허용 값 `10/20/30/40/50`, 그 밖(25·-1·60·문자열·소수)은 고정 문장 오류(값 미포함)로 시작 거부. `commandsInert`는 두 값 중 하나라도 켜져 있으면 비활성이 아니다.
+- 코멘트 읽기: GitLab `CommandComments`가 `author.id`도 읽어 `prComment.AuthorID`에 담는다(없거나 양수가 아니면 0 = 구성원 규칙 미적용, 코멘트 자체는 그대로 명시 목록 판정). GitHub는 항상 0.
+- 판정(`listCommandsHandler` + `gitlab_member.go`의 `memberCheck`): 명령 줄이 문법에 맞을 때만, 명시 목록(`authors`/`revise_authors`)에 없을 때만, 그 명령 종류의 값이 켜져 있고 제공자가 `memberAccessProvider`(GitLab만)이고 작성자 id가 양수일 때 `GET /api/v4/projects/{liveID}/members/all/{user_id}`. 200이고 `id`가 같고 `username`이 코멘트 작성자와 대소문자 무시로 같고 `state`가 `active`이고 `access_level` ≥ 최소 값이면 허용. 404·`active` 아님은 구성원 아님, 그 밖의 오류·모양 이상(필드 누락, id 다름, 배열, 문자열 권한 등)은 그 코멘트만 건너뛰고 고정 문장 로그 한 줄(사용자·id·권한 없음). revise는 그 뒤 기존 비밀 검사. 한 호출 안에서 작성자 id별 조회 1번(결과 재사용, 호출 밖 저장 없음), 조회 10번 넘으면 조회가 필요한 남은 코멘트는 건너뜀.
+- 허용 API: 새 표 `gitlabMemberRows` 한 줄 `GET projects/{id}/members/all/{user_id}`(둘 다 `reID`, 쿼리 없음), `allowed`가 함께 본다. 기존 표 불변.
+- 모의 GitLab(`c3GL.members`)과 `list_commands` 시험 도구(`cmdEnv.glIDs`)에 구성원 응답·노트 작성자 id를 더했다. 기존 시험은 수정 없이 통과.
+시험(`glmember_test.go`): 설정 표(허용·거부 값, 값만 켜져도 비활성 아님, 오류에 값 없음); (a) Developer·Maintainer·Owner 허용, Reporter·Guest 제외, 작성자 대소문자 차이 허용; (b) review 40·revise 30 각각 적용; (c)(d) 404·`blocked`·`deactivated`·다른 id·다른 username 제외; (e) 5xx·JSON 아님·권한 없음·배열·문자열 권한·username 없음은 그 코멘트만 제외, 응답 정상, 로그 고정 문장 6줄; (f) 명시 목록 작성자는 조회 0건; (g) 같은 작성자 명령 4개에 조회 1번, 다음 호출은 다시 조회, 11명 중 10번에서 멈춤(명시 작성자는 계속 허용); (h) 문법 아님·코드 펜스·인용·시스템 노트·id 0/음수/없음은 조회 0건; (i) 구성원이어도 비밀 모양 지시문 제외; (j) 규칙 꺼짐이면 조회 0건; (k) GitHub는 영향 없고 GitLab 요청 0건, `GitHubAPI`는 인터페이스 미구현; 누출(응답·로그에 id·권한·다른 작성자·코멘트 글 없음); `MemberAccess` 입력 거부(liveID 없음·user id 0/음수는 요청 0건); 허용 표 정확히 1줄 + 목록 경로·쿼리·끝 `/`·`..`·경로 이름·그룹 경로·쓰기 메서드 거절.
+게이트: `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...`(+`GOOS=linux`) 통과, `go test ./internal/broker -count=1 -race -timeout 30m` 통과, `go test ./cmd/... -count=1` 통과. 허용 표를 못 박는 기존 시험(`TestGitLabSharedKeyRowsExact`, `TestDoRefusesOffListRequests`, `TestEveryGitLabRequestIsAllowlisted` 등)은 수정 없이 통과(새 줄은 별도 표라 기존 표 길이 불변).
+판단한 것·불확실한 점:
+- `state`가 `active`가 아닌 응답은 오류가 아니라 "구성원 아님"으로 보고 로그를 남기지 않는다. id 불일치·필드 누락은 모양 이상(로그 한 줄).
+- 조회 실패(오류)도 조회 횟수 10번에 포함되고, 같은 호출 안에서는 그 작성자를 다시 조회하지 않는다.
+- revise는 계획 순서대로 작성자 판정(조회) 뒤에 비밀 검사를 하므로, 비밀 모양 지시문도 조회는 1번 일어날 수 있다(결과는 제외).
+- 실제 GitLab 19의 `members/all/{user_id}` 응답 모양(`id`, `username`, `state`, `access_level`)은 공식 문서 기준 가정이며 실서버로 확인하지 않았다. 토큰 계정이 그 프로젝트 구성원을 읽을 권한이 없으면 모두 "허용 안 함"이 된다.
