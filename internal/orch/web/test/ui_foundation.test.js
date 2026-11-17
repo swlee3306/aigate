@@ -475,6 +475,9 @@ test('TestRenderPager', () => {
   assert.ok(btns.every((b) => b.getAttribute('data-focus-key')), 'focus survives a repaint');
   assert.deepEqual(btns.filter((b) => b.getAttribute('aria-current') === 'page').map(text), ['2']);
   assert.ok(btns.every((b) => !b.hasAttribute('disabled')), 'page 2 of 4: every end works');
+  // phones: « ‹ 2 / 4쪽 › » on one row instead of the numbers
+  assert.equal(text(byCls(nav, 'ui-pager-pos')[0]), '2 / 4쪽');
+  assert.match(CSS, /@media \(max-width: 760px\) \{ \.ui-pager-btns > \.ui-pager-btn:not\(\.ui-pager-end\), \.ui-pager-gap \{ display: none; \} \.ui-pager-pos \{ display: inline; \} \}/);
   for (const b of btns) fire(b, 'click', {});
   assert.deepEqual(asked, [1, 1, 1, 3, 4, 3, 4], 'the current page asks nothing');
   // first and last page: ends disabled

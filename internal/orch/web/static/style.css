@@ -559,7 +559,9 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-pager-btn[aria-current="page"] { background: var(--raised-2); color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
 .ui-pager-btn[disabled] { color: var(--faint); opacity: .5; cursor: not-allowed; }
 .ui-pager-gap { min-width: 24px; text-align: center; color: var(--faint); }
+.ui-pager-pos { display: none; padding: 0 var(--sp-2); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 760px), (pointer: coarse) { .ui-pager-btn { min-width: 44px; height: 44px; } }
+@media (max-width: 760px) { .ui-pager-btns > .ui-pager-btn:not(.ui-pager-end), .ui-pager-gap { display: none; } .ui-pager-pos { display: inline; } }
 
 /* reduced motion (D-6/D-7): every ui- movement stops; a bar jumps straight to its width */
 @media (prefers-reduced-motion: reduce) {

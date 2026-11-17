@@ -288,6 +288,8 @@ export function renderPager(st) {
       end('«', 1, '첫 쪽', 'pg-first', page === 1),
       end('‹', page - 1, '이전 쪽', 'pg-prev', page === 1),
       ...nums,
+      // phones show this instead of the numbers (style.css): five 44px targets fit on one row
+      el('span', { class: 'ui-pager-pos' }, page + ' / ' + pages + '쪽'),
       end('›', page + 1, '다음 쪽', 'pg-next', page === pages),
       end('»', pages, '마지막 쪽', 'pg-last', page === pages),
     ]),
