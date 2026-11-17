@@ -315,7 +315,10 @@ func TestEveryGitLabRequestIsAllowlisted(t *testing.T) {
 	for _, rq := range []struct{ m, p string }{
 		{"DELETE", "/api/v4/groups/team"}, {"PUT", "/api/v4/projects/21"}, {"PATCH", "/api/v4/projects/21"},
 		{"POST", "/api/v4/projects/21/merge_requests/1/merge"}, {"GET", "/api/v4/user"}, {"POST", "/api/v4/projects/21/access_tokens"},
-		{"POST", "/api/v4/projects/21/repository/commits"}, {"POST", "/api/v4/projects/21/deploy_keys/5/enable"},
+		{"POST", "/api/v4/projects/21/repository/commits"},
+		// docs/48: POST .../deploy_keys/{key_id}/enable is a gitlabSharedKeyRows row
+		// now (pinned by TestGitLabSharedKeyRowsExact); its neighbours stay refused
+		{"POST", "/api/v4/projects/21/deploy_keys/5/disable"}, {"PUT", "/api/v4/deploy_keys/5"},
 	} {
 		if _, err := papi.do(context.Background(), rq.m, rq.p, nil, nil, 200); ErrCode(err) != CodeNotAllowlisted {
 			t.Errorf("%s %s: %v", rq.m, rq.p, err)
