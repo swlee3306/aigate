@@ -813,3 +813,8 @@ broker만 교체(실행 중 작업 0개 확인 후): `7ab5d22b…` → `93a865f3
 - 최상위 `gitlab_web_urls` 키가 두 번 나오는 것도 거부한다(계획은 맵 안 중복만 명시; 마지막 값이 조용히 이기는 것을 막는 같은 취지).
 - 값의 호스트 대소문자는 바꾸지 않으므로, 실제 GitLab의 `web_url` 표기와 글자 그대로 같게 적어야 한다(예 `http://192.168.0.100:18082`).
 - 실서버(`example-group-gitlab`)에서 이 값으로 MR이 실제로 만들어지는지는 아직 모른다(`broker.json` 편집·반영은 컨트롤러가 사용자 승인 후).
+
+### 서버 반영: GitLab 웹 주소 고정 (2026-11-17 22:28 KST)
+실서버 작업 72에서 MR이 `bad_url`로 막혔다(GitLab `external_url` `http://192.168.0.100:18082` ≠ 등록 주소 `http://100.64.0.10:18082`, 서버는 LAN 주소에 닿지 않음). 안전장치는 그대로 두고 운영자 고정 설정으로 해결(`docs/49`, 병합 `b0bce78`).
+반영(실행 중 작업 0개 확인 후): broker `93a865f3…` → `0453e4e8…`, `/etc/orch-broker/broker.json`에 `"gitlab_web_urls": {"example-group-gitlab": "http://192.168.0.100:18082"}` 한 항목만 추가(나머지 키·소유자 `root:root`·권한 644 유지), 백업 `/root/backup-gw27/`(`orch-broker.before`, `broker.json.before`). 후보 파일을 새 바이너리의 `-check`로 먼저 검증: **서비스 사용자(`orch-broker`)로 실행해야 통과**하고 `root`로 실행하면 "OpenAI 키 파일의 소유자를 신뢰할 수 없습니다"로 실패한다(키 파일 소유자 신뢰 검사; 반영 문제가 아니라 점검 실행 사용자 문제, 서비스 단위는 `User=orch-broker`). 등록부 sha `a306f89f`·정책·orchd 불변, broker·orchd active, API 200, 콘솔 200. 되돌리기: `broker.json.before`와 `orch-broker.before`를 복원하고 broker 재시작.
+아직 못 본 것: 새 작업의 MR이 실제 GitLab에서 만들어지는지(MR 링크는 LAN 주소로 나온다).
