@@ -10,6 +10,7 @@ import {
 } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
+import { progressBar, holdBars } from '../ui.js';
 import { makeRepair, repairBlock, repairPanel, repairShown } from './repair.js';
 
 const POLL_MS = 10000;
@@ -77,12 +78,12 @@ export function renderTimeline(steps, opts) {
     const last = i === list.length - 1;
     const live = last && lastLive;
     const waiting = last && lastWait;
-    const fill = el('div', { class: 'bar-f' });
-    fill.style.width = widths[i] + '%'; // CSSOM: CSP forbids style attributes
+    // ui.js bar with the old class names (same look); its key lets a repaint slide it to the new width
+    const bar = progressBar(widths[i], { trackClass: 'bar-t', fillClass: 'bar-f', state: live ? 'running' : waiting ? 'waiting' : null, key: i + '-' + (known ? s.state : 'x') });
     const who = actorText(s.actor);
     return el('li', { class: 'bar-r', 'data-step': known ? s.state : '?' }, [
       el('span', {}, label),
-      el('div', { class: 'bar-t', 'aria-hidden': 'true' }, fill),
+      bar,
       el('span', { class: 'mono' }, live ? '진행 중 · ' + formatSeconds(secs[i]) : waiting ? '대기 중' : formatSeconds(secs[i])),
       who ? el('span', { class: 'bar-who' }, '처리: ' + who) : null,
     ]);
@@ -461,12 +462,20 @@ export function taskView(ctx) {
     const t = st.data && st.data.task;
     if (t && repairShown(t, st.diagnosis, st.repairStatus)) repair.open(t, st.diagnosis);
   };
-  const paint = () => replaceContent(ctx.root, renderTask(st.data, {
-    report: st.report, approval: st.approval, now: new Date(), onLoadReport: loadReport,
-    act: st.act, onOpen: openConfirm, onClose: closeConfirm, onRun: runAction,
-    mr: st.mr, onRetryMR: retryMR, diagnosis: st.diagnosis,
-    repairStatus: st.repairStatus, onRepairOpen: openRepair, repair,
-  }));
+  // the time bars start at their previous widths and slide to the new ones once mounted (docs/51 D-7)
+  let barsBefore = null;
+  const paint = () => {
+    const node = renderTask(st.data, {
+      report: st.report, approval: st.approval, now: new Date(), onLoadReport: loadReport,
+      act: st.act, onOpen: openConfirm, onClose: closeConfirm, onRun: runAction,
+      mr: st.mr, onRetryMR: retryMR, diagnosis: st.diagnosis,
+      repairStatus: st.repairStatus, onRepairOpen: openRepair, repair,
+    });
+    const bars = holdBars(node, barsBefore);
+    barsBefore = bars.widths;
+    replaceContent(ctx.root, node);
+    bars.play();
+  };
   async function loadReport() {
     st.report = { status: 'loading' };
     paint();
