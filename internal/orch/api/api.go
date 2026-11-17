@@ -474,17 +474,12 @@ func (h *handler) submit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, bad("JSON 뒤에 불필요한 데이터가 있습니다"))
 		return
 	}
-	t, err := h.validate(req)
+	t, release, err := h.admitSubmit(req)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	// A task must never be created on a path whose removal is under way (W3f).
-	if !h.guard.enterSubmit(t.Repo) {
-		writeErr(w, errRepoBeingRemoved)
-		return
-	}
-	defer h.guard.leaveSubmit(t.Repo)
+	defer release()
 	if key == "" {
 		h.createAndRespond(w, r, t)
 		return
@@ -603,6 +598,22 @@ func (h *handler) respondTask(w http.ResponseWriter, r *http.Request, id int64, 
 		w.Header().Set("Idempotent-Replay", "true")
 	}
 	writeJSON(w, status, viewOf(got))
+}
+
+// admitSubmit is the one admission check of every new task, POST /tasks and
+// the internal submitter (docs/46: a `/orch revise` comment) alike: validate,
+// then the removal guard (a task must never be created on a path whose
+// removal is under way, W3f). On success the caller must call release once
+// the task is created (or not); the queue limits follow in createTask.
+func (h *handler) admitSubmit(req submitRequest) (store.Task, func(), error) {
+	t, err := h.validate(req)
+	if err != nil {
+		return t, nil, err
+	}
+	if !h.guard.enterSubmit(t.Repo) {
+		return store.Task{}, nil, errRepoBeingRemoved
+	}
+	return t, func() { h.guard.leaveSubmit(t.Repo) }, nil
 }
 
 // validate checks a submit request and returns the task to store. Repo is

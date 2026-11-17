@@ -252,6 +252,11 @@ func (v *vmFlags) provider(st *store.Store, dbPath string) (api.StepProvider, er
 		// docs/45: `/orch review` PR comments, only when the allowlist also
 		// names pr_commands (checked every round; run by main's poller).
 		cfg.Commands = bmr
+		// docs/46: `/orch revise` (when the allowlist names pr_revise,
+		// pr_commands and draft_pr) posts its fixed notices through the
+		// broker; the new task itself goes through the API's submit path
+		// (api.NewDaemon calls SetSubmitter).
+		cfg.Notice = bmr
 		// W3d-1: a Draft MR/PR only when draft_pr is allowed: the policy's
 		// allowlist (cfg.Policy) or, without a policy file, --publish-allow.
 		cfg.MRAllow = policy.NewAllowlist(splitList(v.PublishAllow)...)

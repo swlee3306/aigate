@@ -46,6 +46,8 @@ var defaultTimeouts = map[string]time.Duration{
 	"diagnose_base": 73 * time.Second,
 	// docs/45: the broker's 30 s plus a margin.
 	"list_commands": 33 * time.Second,
+	// docs/46: the broker's 30 s plus a margin.
+	"post_notice": 33 * time.Second,
 }
 
 // OpError is a failed call. Code is the broker's registered code (a short

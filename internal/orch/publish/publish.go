@@ -52,6 +52,10 @@ const (
 	// lets orchd poll its Draft PRs for `/orch review` comments (with
 	// ai_review). Off unless the allowlist names it.
 	KindPRCommands = "pr_commands"
+	// KindPRRevise (docs/46) is not executed by the Publisher either: it lets
+	// orchd turn a `/orch revise` comment into a new task (with pr_commands
+	// and draft_pr). Off unless the allowlist names it.
+	KindPRRevise = "pr_revise"
 )
 
 // ErrNeedsApproval is matched (errors.Is) by every *NeedsApprovalError.

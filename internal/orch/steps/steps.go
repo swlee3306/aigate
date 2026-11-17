@@ -161,6 +161,10 @@ type Config struct {
 	// review` comments of the created Draft PRs (docs/45), only when the
 	// allowlist names pr_commands and ai_review (and draft_pr). Nil: never.
 	Commands CommandLister
+	// Notice, when set, posts the fixed follow-up notices of a `/orch revise`
+	// on the parent PR (docs/46): "started" when the new task is created and
+	// "pr" when its Draft PR is. Best effort. Nil: never.
+	Notice Noticer
 }
 
 // DefaultConfig returns a Config with the documented defaults.
@@ -190,6 +194,13 @@ type Provider struct {
 	diagnoses sync.WaitGroup
 	// cmdInterval is the PR command poll period (cmdPollInterval; tests shorten it).
 	cmdInterval time.Duration
+	// docs/46: the API's internal submit and cancel (SetSubmitter), the
+	// notice time limit (noticeHookTimeout; tests shorten it) and the PR
+	// notice goroutines (tests wait for them).
+	submitMu      sync.Mutex
+	submitter     submitFuncs
+	noticeTimeout time.Duration
+	notices       sync.WaitGroup
 }
 
 // NewProvider validates cfg and fills the defaults.

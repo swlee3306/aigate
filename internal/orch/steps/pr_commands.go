@@ -30,6 +30,10 @@ import (
 // head (reviewer choice, switches, policy, diff collection all unchanged),
 // with the comment id as the review's "request" (one comment per request).
 //
+// docs/46: `/orch revise <instruction>` (pr_revise.go) shares the poller, the
+// state file and the ledger record; it needs pr_revise, pr_commands and
+// draft_pr (not ai_review), and a review command needs what it needed before.
+//
 // Limits: only when the allowlist names pr_commands AND ai_review (and
 // draft_pr, as for every AI review); the 10 newest tasks with a created PR
 // updated in the last 3 days; 3 accepted commands per PR per hour (counted
@@ -63,12 +67,24 @@ const (
 // CommandsFileSuffix names a task's command state next to its report.
 const CommandsFileSuffix = ".commands.json"
 
-// PRCommand is one `/orch review` the broker found. Reviewer "" means the
-// policy's whole reviewer list.
+// PRCommand is one command the broker found. Command is "review" (Reviewer
+// "" means the policy's whole reviewer list) or, docs/46, "revise" with the
+// Instruction (the only comment text orchd ever receives; it goes into the new
+// task's prompt and nowhere else) and Head, the PR's live head the broker
+// answered ("" when it sent none).
 type PRCommand struct {
-	CommentID int64
-	Reviewer  string
+	CommentID   int64
+	Reviewer    string
+	Command     string
+	Instruction string
+	Head        string
 }
+
+// The command kinds (docs/45, docs/46).
+const (
+	cmdReview = "review"
+	cmdRevise = "revise"
+)
 
 // CommandLister asks the broker for the commands on a task's PR. code is ""
 // on success, "pr_closed" when the PR is no longer open, else a fixed code.
@@ -89,7 +105,7 @@ func (p *Provider) prCommandsAllowed() bool {
 // RunCommandPoller polls every cmdPollInterval until ctx ends (orchd runs it
 // for the daemon's lifetime). Nothing happens without Commands and Review.
 func (p *Provider) RunCommandPoller(ctx context.Context) {
-	if p.cfg.Commands == nil || p.cfg.Review == nil {
+	if p.cfg.Commands == nil {
 		return
 	}
 	iv := p.cmdInterval
@@ -115,7 +131,7 @@ func (p *Provider) pollCommands(ctx context.Context) {
 			log.Printf("orchd: pr commands: round failed")
 		}
 	}()
-	if p.cfg.Commands == nil || p.cfg.Review == nil || !p.prCommandsAllowed() {
+	if p.cfg.Commands == nil || (!p.reviewCommandsOn() && !p.reviseCommandsOn()) {
 		return
 	}
 	for _, t := range p.commandTasks(ctx) {
@@ -202,6 +218,15 @@ func (p *Provider) handleCommand(ctx context.Context, t store.Task, c PRCommand)
 			return true // handled before (also before a restart)
 		}
 	}
+	if c.Command == cmdRevise {
+		if !p.reviseCommandsOn() {
+			return true // docs/46 V-D3: policy off is silent (no record)
+		}
+		return p.handleRevise(ctx, t, c, st)
+	}
+	if !p.reviewCommandsOn() {
+		return true // only revise is on: a review command is not acted on
+	}
 	code := CommandAccepted
 	reviewers := p.reviewers()
 	if c.Reviewer != "" {
@@ -220,7 +245,7 @@ func (p *Provider) handleCommand(ctx context.Context, t store.Task, c PRCommand)
 		code = CommandFailed
 	}
 	if code == CommandAccepted {
-		n, err := p.acceptedLastHour(t.ID)
+		n, err := p.acceptedLastHour(t.ID, cmdReview)
 		switch {
 		case err != nil:
 			code = CommandFailed
@@ -272,9 +297,10 @@ func (p *Provider) recordCommand(id int64, c PRCommand, code string) error {
 	return err
 }
 
-// acceptedLastHour counts the task's accepted pr_command events of the last
-// hour in the ledger.
-func (p *Provider) acceptedLastHour(id int64) (int, error) {
+// acceptedLastHour counts the task's accepted pr_command events of command
+// (review or revise; a record without "command" is a review, docs/45) of the
+// last hour in the ledger.
+func (p *Provider) acceptedLastHour(id int64, command string) (int, error) {
 	home, err := gate.Home(p.cfg.GateHome)
 	if err != nil {
 		return 0, err
@@ -287,6 +313,9 @@ func (p *Provider) acceptedLastHour(id int64) (int, error) {
 	n := 0
 	for _, e := range evs {
 		if e.Type != "pr_command" || e.Payload["code"] != CommandAccepted {
+			continue
+		}
+		if c, ok := e.Payload["command"].(string); (ok && c != command) || (!ok && command != cmdReview) {
 			continue
 		}
 		if task, ok := e.Payload["task"].(json.Number); !ok || task.String() != strconv.FormatInt(id, 10) {
@@ -408,10 +437,13 @@ func (b *BrokerMR) ListCommands(ctx context.Context, t store.Task) ([]PRCommand,
 	}
 	var r struct {
 		Commands *[]struct {
-			CommentID *int64  `json:"comment_id"`
-			Author    *string `json:"author"`
-			Reviewer  *string `json:"reviewer"`
+			CommentID   *int64  `json:"comment_id"`
+			Author      *string `json:"author"`
+			Reviewer    *string `json:"reviewer"`
+			Command     *string `json:"command"`     // docs/46; absent (an older broker): review
+			Instruction *string `json:"instruction"` // docs/46: revise only
 		} `json:"commands"`
+		Head *string `json:"head"` // docs/46; absent from an older broker
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -420,6 +452,13 @@ func (b *BrokerMR) ListCommands(ctx context.Context, t store.Task) ([]PRCommand,
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, mrCodeUpstream
+	}
+	head := ""
+	if r.Head != nil {
+		if !headRe.MatchString(*r.Head) {
+			return nil, mrCodeUpstream
+		}
+		head = *r.Head
 	}
 	out := []PRCommand{}
 	seen := map[int64]bool{}
@@ -433,8 +472,19 @@ func (b *BrokerMR) ListCommands(ctx context.Context, t store.Task) ([]PRCommand,
 		default:
 			return nil, mrCodeUpstream
 		}
+		pc := PRCommand{CommentID: *c.CommentID, Reviewer: *c.Reviewer, Command: cmdReview, Head: head}
+		if c.Command != nil {
+			pc.Command = *c.Command
+		}
+		switch {
+		case pc.Command == cmdReview && c.Instruction == nil:
+		case pc.Command == cmdRevise && c.Instruction != nil && *c.Reviewer == "" && validInstruction(*c.Instruction):
+			pc.Instruction = *c.Instruction
+		default:
+			return nil, mrCodeUpstream
+		}
 		seen[*c.CommentID] = true
-		out = append(out, PRCommand{CommentID: *c.CommentID, Reviewer: *c.Reviewer})
+		out = append(out, pc)
 	}
 	return out, ""
 }

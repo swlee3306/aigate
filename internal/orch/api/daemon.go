@@ -267,6 +267,13 @@ func NewDaemon(cfg Config, st *store.Store, p StepProvider) (*Daemon, error) {
 	if h.auth == nil {
 		h.auth = &StoreAuthenticator{St: st, IdleTTL: h.sessionTTL}
 	}
+	// docs/46: the provider may create tasks itself (a `/orch revise` PR
+	// comment) through the same admission and queue limits as POST /tasks.
+	if ss, ok := p.(interface {
+		SetSubmitter(func(context.Context, store.Task) (int64, string), func(context.Context, int64) error)
+	}); ok {
+		ss.SetSubmitter(h.submitInternal, h.cancelInternal)
+	}
 	log.Printf("orchd: socket uids allowed: %v", sortedUIDs(h.socketUIDs))
 	return &Daemon{cfg: cfg, st: st, m: m, handler: h, ready: make(chan struct{}),
 		httpBind: bind, allowedHosts: hosts,
