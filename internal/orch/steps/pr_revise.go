@@ -216,10 +216,11 @@ func (p *Provider) createRevise(ctx context.Context, t store.Task, c PRCommand, 
 	}
 	err := p.saveRevise(id, reviseLink{Parent: t.ID, Depth: depth})
 	if err == nil {
-		err = p.recordRevise(t.ID, c.CommentID, CommandAccepted, id)
+		if err = p.recordRevise(t.ID, c.CommentID, CommandAccepted, id); err != nil {
+			_ = os.Remove(RevisePath(p.cfg.ReportDir, id)) // the link this call wrote
+		}
 	}
 	if err != nil {
-		_ = os.Remove(RevisePath(p.cfg.ReportDir, id))
 		if cerr := f.cancel(ctx, id); cerr != nil {
 			log.Printf("orchd: pr command revise task %d: new task %d not cancelled", t.ID, id)
 		}
