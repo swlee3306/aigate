@@ -56,6 +56,10 @@ const (
 	// orchd turn a `/orch revise` comment into a new task (with pr_commands
 	// and draft_pr). Off unless the allowlist names it.
 	KindPRRevise = "pr_revise"
+	// KindBaseRepair (docs/47) is not executed by the Publisher either: it
+	// lets a person start a signed repair task for a red base. Off unless
+	// the allowlist names it.
+	KindBaseRepair = "base_repair"
 )
 
 // ErrNeedsApproval is matched (errors.Is) by every *NeedsApprovalError.
