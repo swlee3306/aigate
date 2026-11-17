@@ -102,7 +102,22 @@ func (s *Server) GitLabAPIFor(providerID string) (*GitLabAPI, error) {
 	if !ok {
 		return nil, ErrProviderUnknown
 	}
-	return newGitLabAPI(p, s.Tokens, s.apiSeams)
+	return s.gitLabAPIForEntry(p)
+}
+
+// gitLabAPIForEntry is the one place the server builds a GitLab client: the
+// web root of broker.json's gitlab_web_urls for this provider id (docs/49),
+// when present, replaces the base URL in the web_url comparisons. Requests
+// still go only to the base URL; the pinned value is never dialed or resolved.
+func (s *Server) gitLabAPIForEntry(p Provider) (*GitLabAPI, error) {
+	a, err := newGitLabAPI(p, s.Tokens, s.apiSeams)
+	if err != nil {
+		return nil, err
+	}
+	if wb, ok := s.Config.GitLabWebURLs[p.ID]; ok {
+		a.webBase = wb
+	}
+	return a, nil
 }
 
 // validateProviderEntry is what a set_provider handler calls before storing

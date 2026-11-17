@@ -482,7 +482,8 @@ func (sm *apiSeams) strictHTTP() bool { return sm == nil || (sm.policy == nil &&
 // GitLabAPI is the client of one provider. Safe for concurrent use. It holds
 // no token: the value is read from the token store for every request.
 type GitLabAPI struct {
-	base     string
+	base     string // every request goes here (and only here)
+	webBase  string // docs/49: the root web_url values are compared against (default base; never dialed)
 	tokenRef string
 	tokens   *TokenStore
 	policy   ipPolicy
@@ -521,7 +522,7 @@ func newGitLabAPI(p Provider, tokens *TokenStore, sm *apiSeams) (*GitLabAPI, err
 	if err := validateProviderURL(p.BaseURL, a.policy, sm.strictHTTP()); err != nil {
 		return nil, err
 	}
-	a.base = p.BaseURL
+	a.base, a.webBase = p.BaseURL, p.BaseURL
 	dialer := &net.Dialer{
 		Timeout: conn,
 		// Second layer: whatever address the connection really goes to is
@@ -1132,12 +1133,13 @@ func mrProjectRef(repo RepoInfo) (string, bool) {
 }
 
 // mrResult checks iid and web_url: the URL must be the merge request page of
-// this project under this provider's base URL (ErrBadURL otherwise).
+// this project under this provider's web root (the base URL unless
+// gitlab_web_urls pins another one; ErrBadURL otherwise).
 func (a *GitLabAPI) mrResult(m glMRJSON, repo RepoInfo) (MR, error) {
 	if m.IID == nil || *m.IID <= 0 || m.WebURL == nil {
 		return MR{}, badResponse()
 	}
-	if !glWebURLIs(*m.WebURL, a.base+"/"+repo.Path+"/-/merge_requests/"+strconv.FormatInt(*m.IID, 10)) {
+	if !glWebURLIs(*m.WebURL, a.webBase+"/"+repo.Path+"/-/merge_requests/"+strconv.FormatInt(*m.IID, 10)) {
 		return MR{}, ErrBadURL
 	}
 	return MR{IID: *m.IID, WebURL: *m.WebURL}, nil
@@ -1147,11 +1149,12 @@ func (a *GitLabAPI) mrResult(m glMRJSON, repo RepoInfo) (MR, error) {
 // the registered base URL; GitLab paths are compared as written).
 func glWebURLIs(u, want string) bool { return u == want && printable(u) }
 
-// RepoWebURLOK: the project's web_url is exactly <base_url>/<path>. A GitLab
-// whose external_url differs from the registered base URL fails here, before
-// any merge request is created.
+// RepoWebURLOK: the project's web_url is exactly <web root>/<path>, the web
+// root being the registered base URL unless broker.json's gitlab_web_urls pins
+// another one for this provider (docs/49). A GitLab whose external_url differs
+// from that root fails here, before any merge request is created.
 func (a *GitLabAPI) RepoWebURLOK(webURL, path string) bool {
-	return glWebURLIs(webURL, a.base+"/"+path)
+	return glWebURLIs(webURL, a.webBase+"/"+path)
 }
 
 // FindOpenMR finds the open merge request of repo from branch into base.

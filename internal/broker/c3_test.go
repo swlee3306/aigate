@@ -46,6 +46,7 @@ type c3GL struct {
 	mrs         []fakeMR                                          // W3d-1: merge requests (GET/POST /projects/:id/merge_requests)
 	mrProj      string                                            // the project path the merge requests belong to ("" = team/exist)
 	webBase     string                                            // M1 fix 1: web root in the project answer's web_url ("" = http://<host the client used>)
+	mrWebBase   string                                            // docs/49: web root of the merge request answers only ("" = webBase, then http://<host>)
 	mrNoFilter  bool                                              // M1 fix 2a: GET merge_requests ignores every filter (returns all)
 	mrUndraft   bool                                              // M1 fix 2b: the create answer says draft:false
 	override    func(w http.ResponseWriter, r *http.Request) bool // W3d-1 M3: answer a request itself (true = handled)
@@ -158,6 +159,13 @@ func (f *c3GL) serveMRs(w http.ResponseWriter, r *http.Request, b []byte) {
 	if proj == "" {
 		proj = "team/exist"
 	}
+	wb := f.mrWebBase
+	if wb == "" {
+		wb = f.webBase
+	}
+	if wb == "" {
+		wb = "http://" + r.Host
+	}
 	js := func(m fakeMR) string {
 		ids := ""
 		if !m.NoProjIDs {
@@ -172,7 +180,7 @@ func (f *c3GL) serveMRs(w http.ResponseWriter, r *http.Request, b []byte) {
 			ids = fmt.Sprintf(`,"source_project_id":%d,"target_project_id":%d`, src, dst)
 		}
 		return fmt.Sprintf(`{"iid":%d,"web_url":%q,"state":%q,"source_branch":%q,"target_branch":%q,"draft":%v,"title":%q%s}`,
-			m.IID, "http://"+r.Host+"/"+proj+"/-/merge_requests/"+fmt.Sprint(m.IID), m.State, m.Source, m.Target, m.Draft, m.Title, ids)
+			m.IID, wb+"/"+proj+"/-/merge_requests/"+fmt.Sprint(m.IID), m.State, m.Source, m.Target, m.Draft, m.Title, ids)
 	}
 	if r.Method == "GET" {
 		q := r.URL.Query()

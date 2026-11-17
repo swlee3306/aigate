@@ -263,7 +263,7 @@ func (s *Server) RepoProviderFor(providerID string) (RepoProvider, error) {
 func (s *Server) repoProviderForEntry(p Provider) (RepoProvider, error) {
 	switch p.Kind {
 	case "gitlab":
-		a, err := newGitLabAPI(p, s.Tokens, s.apiSeams)
+		a, err := s.gitLabAPIForEntry(p)
 		if err != nil {
 			return nil, err
 		}
