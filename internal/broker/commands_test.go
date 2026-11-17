@@ -144,7 +144,7 @@ func TestCommandGrammar(t *testing.T) {
 		{"/orch review!", "", false},
 		{"please /orch review", "", false},
 		{"/orch review, thanks", "", false},
-		{"/orch revise fix it", "", false},
+		{"/orch revise fix it", "", false}, // a revise (docs/46), not a review: findCommand is review-only
 		{"/orch merge", "", false},
 		{"`/orch review`", "", false},
 		{"> /orch review", "", false},
