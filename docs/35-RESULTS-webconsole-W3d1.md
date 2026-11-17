@@ -750,3 +750,11 @@ orchd만 교체(실행 중 작업 0개 확인 후): `a03bced7…` → `ba6d2ccb�
 
 ### 실서버 확인: 시험 출력이 진단 근거로 (2026-11-17)
 base `1169863`(작업 66·67과 같은 base)에서 사용자가 작업 68을 제출 → `failed`. 보고서 `base_not_green`에 ` | 출력 끝: … FAILED test_app.py::test_greeting - AssertionError: assert 'bye' == 'hello' 1 failed in 0.03s`가 붙음. 진단(작업 66의 진단과 비교): 원인 "테스트에서 'hello'를 기대했으나 greeting 함수가 'bye'를 반환하고 있어서 AssertionError가 발생했습니다", 근거 `FAILED test_app.py::test_greeting - AssertionError: assert 'bye' == 'hello'`(시험 출력에서 그대로 인용, 브로커 검증 통과), 제안 "app.py 파일에서 greeting 함수가 'hello'를 반환하도록 코드를 수정하세요", 신뢰도 high. 이전(작업 66)은 같은 base에서 옛 커밋 제목을 근거로 원인을 잘못 설명했다.
+
+### 자동 복구 전체 흐름 실서버 확인 (2026-11-17)
+`repair-test` main에 새 빨간 base D(`ec9fb21`, `greeting`이 "bye"를 돌려줘 시험이 단언으로 실패)를 올린 뒤:
+1. 사용자가 작업 69 제출 → `verification_incomplete`로 실패.
+2. 진단(시험 출력 근거) 제안 문장 그대로("app.py에서 greeting 함수의 반환값을 'bye'에서 'hello'로 수정") 패스키 서명 → 복구 작업 70 → `done`/`ok`, 위반 0, 승인 불필요(보호 파일 아님), 변경 `app.py` +1 −1.
+3. Draft PR #3: 본문에 "복구 작업: 작업 69의 빨간 base를 고칩니다", 충돌 없음(`CLEAN`). 사용자가 Ready로 바꿔 병합 → main `f6ff1059`.
+4. 사용자가 새 작업 71 제출(base `f6ff1059`) → `done`/`ok`, 위반 0, unit·compile의 **base·head 모두 통과**(`base_not_green` 없음), PR #4.
+즉 실패 → 진단 → 서명 복구 → PR 병합 → main 초록 복귀 → 다음 작업 정상 처리까지 실서버에서 증명됐다. 시험 저장소 정리: 열린 PR #4(작업 71)는 닫아도 된다.
