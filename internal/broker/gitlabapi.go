@@ -43,7 +43,9 @@ import (
 // (/merge_requests/{iid}...) is read, edited, approved, merged or closed.
 //
 // There is no DELETE, no PUT/PATCH, no project/group update, no merge and no
-// token endpoint anywhere in this file.
+// token endpoint anywhere in this file. (docs/48 adds gitlabSharedKeyRows in
+// gitlab_shared_key.go: list the instance deploy keys, enable one on a project
+// and set its can_push there; that PUT row is the GitLab client's only PUT.)
 //
 // Why the repository files API and not POST .../repository/commits: the
 // official Commits API page says nothing about an EMPTY repository, and a
@@ -427,6 +429,7 @@ func allowed(method, path string, q url.Values) bool {
 		}
 	}
 	rows := append(append([]allowEntry(nil), allowlist...), gitlabDeleteRows...)
+	rows = append(rows, gitlabSharedKeyRows...)
 	for _, e := range append(rows, gitlabMRRows...) {
 		if e.method != method || !e.path.MatchString(path) {
 			continue
@@ -1075,6 +1078,11 @@ func (a *GitLabAPI) AddDeployKey(ctx context.Context, projectID int64, title, ke
 	body := map[string]any{"title": title, "key": key, "can_push": canPush}
 	raw, err := a.do(ctx, http.MethodPost, "/api/v4/projects/"+ids+"/deploy_keys", nil, postJSON(body), http.StatusCreated)
 	if err != nil {
+		// docs/48: the shared key may already be registered on another
+		// project; only a 400/422 refusal may start the fallback
+		if st := ErrStatus(err); ErrCode(err) == CodeGitLabRefused && (st == http.StatusBadRequest || st == http.StatusUnprocessableEntity) {
+			return a.sharedKeyFallback(ctx, ids, key, canPush, err)
+		}
 		return err
 	}
 	var r struct {

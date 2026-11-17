@@ -245,7 +245,10 @@ func TestDoRefusesOffListRequests(t *testing.T) {
 		{"GET", "/api/v4/projects", ""},
 		{"GET", "/api/v4/projects/21", ""},
 		{"POST", "/api/v4/projects/21/repository/commits", ""},
-		{"POST", "/api/v4/projects/21/deploy_keys/1/enable", ""},
+		// docs/48: POST .../deploy_keys/{key_id}/enable is a gitlabSharedKeyRows
+		// row now; with a query, or switched off, it is still refused
+		{"POST", "/api/v4/projects/21/deploy_keys/1/enable", "x=1"},
+		{"POST", "/api/v4/projects/21/deploy_keys/1/disable", ""},
 		{"POST", "/api/v4/projects/21/protected_branches/main", ""},
 		{"GET", "/api/v4/projects/21/protected_branches", ""},
 		{"GET", "/api/v4/groups", "owned=true"},
