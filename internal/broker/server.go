@@ -158,8 +158,11 @@ var defaultOpTimeouts = map[string]time.Duration{
 	// docs/45: list_commands reads the repository, the PR list and the
 	// comment pages (no model, no write).
 	"list_commands": 30 * time.Second,
-	"status":        5 * time.Second,
-	"tokens":        5 * time.Second,
+	// docs/46: post_notice reads the repository, the PR list and the comment
+	// pages, then posts one comment (no model).
+	"post_notice": 30 * time.Second,
+	"status":      5 * time.Second,
+	"tokens":      5 * time.Second,
 
 	// A `timeout` reply to a write op means the outcome is unknown: the
 	// handler may still complete. Re-read `projects` before retrying.
@@ -210,6 +213,8 @@ type State struct {
 	Diagnose *HourlyLimiter
 	// ListCommands caps list_commands (docs/45, pr_commands.list_per_hour, default 1200).
 	ListCommands *HourlyLimiter
+	// PostNotice caps post_notice (docs/46, limits.post_notice_per_hour, default 120).
+	PostNotice *HourlyLimiter
 
 	// Broker-wide caps of the W3c writes (D9; per-actor limits live in orchd).
 	CreateProject *HourlyLimiter
@@ -268,6 +273,7 @@ type Server struct {
 	// markers differ by reviewer, so a CLI reviewer's post_review never waits
 	// for review_mr's model call).
 	reviewLocks map[string]chan struct{}
+	noticeLock  chan struct{} // docs/46: serialises post_notice check+post
 
 	delLimitMu sync.Mutex // check-then-consume of the two remote-delete caps
 
@@ -327,6 +333,7 @@ func New(cfg Config, o Options) (*Server, error) {
 		mrLock:  make(chan struct{}, 1),
 		reviewLocks: map[string]chan struct{}{reviewerOpenAI: make(chan struct{}, 1),
 			reviewerClaude: make(chan struct{}, 1), reviewerCodex: make(chan struct{}, 1)},
+		noticeLock: make(chan struct{}, 1),
 		Tokens:     toks,
 		keyOwnerOK: o.KeyOwnerOK,
 		Registry:   reg,
@@ -341,6 +348,7 @@ func New(cfg Config, o Options) (*Server, error) {
 			Diagnose: NewHourlyLimiter(cfg.Limits.DiagnosePerHour, o.Clock),
 
 			ListCommands: NewHourlyLimiter(cfg.listCommandsLimit(), o.Clock),
+			PostNotice:   NewHourlyLimiter(cfg.Limits.PostNoticePerHour, o.Clock),
 
 			CreateProject: NewHourlyLimiter(maxCreateProjectPerHour, o.Clock),
 			CreateGroup:   NewHourlyLimiter(maxCreateGroupPerHour, o.Clock),
@@ -373,6 +381,8 @@ func New(cfg Config, o Options) (*Server, error) {
 		"diagnose_base": s.diagnoseBaseHandler,
 		// docs/45: PR comment commands (reads only; the text stays here).
 		"list_commands": s.listCommandsHandler,
+		// docs/46: the fixed follow-up notice on a revised PR.
+		"post_notice": s.postNoticeHandler,
 
 		"projects":         s.projectsHandler,
 		"register_project": s.registerProjectHandler,

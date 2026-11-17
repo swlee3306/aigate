@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"aigate/internal/registrymsg"
 )
@@ -27,6 +29,13 @@ import (
 // nobody can command and the op answers an empty list without any provider
 // call. No model, no budget, no write: the review itself goes through
 // review_mr / post_review with the optional `request` field (C-D3).
+//
+// docs/46 (V-D1, V-D2): `/orch revise <instruction>` is the one exception to
+// "no comment text leaves": for an author in pr_commands.revise_authors (a
+// list independent of authors) the instruction (one line, 1..800 runes, no
+// control or format character) is returned after the secret scan, and only in
+// the answer (never a log line or an error). Every command carries its kind
+// ("review" or "revise") and the answer carries the PR's live head.
 
 const (
 	// maxListedCommands is the most commands one answer carries (newest first).
@@ -42,6 +51,9 @@ const (
 type PRCommandsConfig struct {
 	Authors     []string `json:"authors"`
 	ListPerHour int      `json:"list_per_hour"`
+	// ReviseAuthors (docs/46 V-D2) may write `/orch revise`; independent of
+	// Authors (which only counts for `/orch review`). Empty: revise is off.
+	ReviseAuthors []string `json:"revise_authors"`
 }
 
 // gitlabUserRE: a GitLab username (letters, digits, '_', '.', '-'; at most
@@ -54,15 +66,16 @@ func validCommandAuthor(s string) bool {
 	return registrymsg.ValidGitHubLogin(s) || (gitlabUserRE.MatchString(s) && !strings.HasSuffix(s, "."))
 }
 
-var errBadPRCommands = errors.New("pr_commands 설정이 올바르지 않습니다(authors는 GitHub/GitLab 로그인 목록, list_per_hour는 양수)")
+var errBadPRCommands = errors.New("pr_commands 설정이 올바르지 않습니다(authors와 revise_authors는 GitHub/GitLab 로그인 목록, list_per_hour는 양수)")
 
-// UnmarshalJSON is strict and presence-aware: only authors and list_per_hour;
-// list_per_hour absent takes the default, 0 or negative is refused; every
-// author has the login shape and appears once.
+// UnmarshalJSON is strict and presence-aware: only authors, list_per_hour
+// and revise_authors; list_per_hour absent takes the default, 0 or negative is
+// refused; every author has the login shape and appears once in its list.
 func (p *PRCommandsConfig) UnmarshalJSON(b []byte) error {
 	var a struct {
-		Authors     []string `json:"authors"`
-		ListPerHour *int     `json:"list_per_hour"`
+		Authors       []string `json:"authors"`
+		ListPerHour   *int     `json:"list_per_hour"`
+		ReviseAuthors []string `json:"revise_authors"`
 	}
 	if err := strictDecode(b, &a); err != nil {
 		return errConfigFormat
@@ -74,19 +87,29 @@ func (p *PRCommandsConfig) UnmarshalJSON(b []byte) error {
 		}
 		p.ListPerHour = *a.ListPerHour
 	}
-	if len(a.Authors) > maxPRCommandAuthors {
+	if !authorListOK(a.Authors) || !authorListOK(a.ReviseAuthors) {
 		return errBadPRCommands
 	}
+	p.Authors = append([]string{}, a.Authors...)
+	p.ReviseAuthors = append([]string{}, a.ReviseAuthors...)
+	return nil
+}
+
+// authorListOK: at most maxPRCommandAuthors logins of the login shape, each
+// once (case-insensitive).
+func authorListOK(list []string) bool {
+	if len(list) > maxPRCommandAuthors {
+		return false
+	}
 	seen := map[string]bool{}
-	for _, au := range a.Authors {
+	for _, au := range list {
 		k := strings.ToLower(au)
 		if !validCommandAuthor(au) || seen[k] {
-			return errBadPRCommands
+			return false
 		}
 		seen[k] = true
 	}
-	p.Authors = append([]string{}, a.Authors...)
-	return nil
+	return true
 }
 
 // listCommandsLimit is the hourly cap of list_commands.
@@ -101,10 +124,20 @@ func (c Config) listCommandsLimit() int {
 // compared without case (GitHub and GitLab logins are unique regardless of
 // case); both sides have the ASCII login shape.
 func (c Config) commandAuthorAllowed(author string) bool {
-	if c.PRCommands == nil || !validCommandAuthor(author) {
+	return c.PRCommands != nil && authorIn(c.PRCommands.Authors, author)
+}
+
+// reviseAuthorAllowed: the author is in pr_commands.revise_authors (docs/46
+// V-D2; pr_commands.authors does not count for revise).
+func (c Config) reviseAuthorAllowed(author string) bool {
+	return c.PRCommands != nil && authorIn(c.PRCommands.ReviseAuthors, author)
+}
+
+func authorIn(list []string, author string) bool {
+	if !validCommandAuthor(author) {
 		return false
 	}
-	for _, a := range c.PRCommands.Authors {
+	for _, a := range list {
 		if strings.EqualFold(a, author) {
 			return true
 		}
@@ -112,23 +145,69 @@ func (c Config) commandAuthorAllowed(author string) bool {
 	return false
 }
 
+// commandsInert: nobody may command (no section, or both lists empty).
+func (c Config) commandsInert() bool {
+	return c.PRCommands == nil || (len(c.PRCommands.Authors) == 0 && len(c.PRCommands.ReviseAuthors) == 0)
+}
+
 // ---------- the grammar (C-D1) ----------
 
 // Command reviewers: "" means the policy's whole list (orchd decides).
 var commandReviewers = map[string]bool{"": true, reviewerOpenAI: true, reviewerClaude: true, reviewerCodex: true}
 
+// The two command kinds (docs/45, docs/46).
+const (
+	cmdKindReview = "review"
+	cmdKindRevise = "revise"
+)
+
+// maxInstructionRunes bounds a revise instruction (docs/46 V-D1).
+const maxInstructionRunes = 800
+
+// prCmd is one parsed command line: the kind, the reviewer (review) or the
+// instruction (revise).
+type prCmd struct {
+	kind        string
+	reviewer    string
+	instruction string
+}
+
 // parseCommandLine: the whole line (leading and trailing spaces and tabs
-// allowed) is exactly "/orch review" or "/orch review <reviewer>".
-func parseCommandLine(line string) (string, bool) {
+// allowed) is exactly "/orch review", "/orch review <reviewer>" or (docs/46)
+// "/orch revise <instruction>" with a valid instruction.
+func parseCommandLine(line string) (prCmd, bool) {
 	l := strings.Trim(line, " \t")
 	if l == "/orch review" {
-		return "", true
+		return prCmd{kind: cmdKindReview}, true
 	}
-	r, ok := strings.CutPrefix(l, "/orch review ")
-	if !ok || r == "" || !commandReviewers[r] {
-		return "", false
+	if r, ok := strings.CutPrefix(l, "/orch review "); ok {
+		if r == "" || !commandReviewers[r] {
+			return prCmd{}, false
+		}
+		return prCmd{kind: cmdKindReview, reviewer: r}, true
 	}
-	return r, true
+	if r, ok := strings.CutPrefix(l, "/orch revise "); ok {
+		in := strings.TrimSpace(r)
+		if !validInstruction(in) {
+			return prCmd{}, false
+		}
+		return prCmd{kind: cmdKindRevise, instruction: in}, true
+	}
+	return prCmd{}, false
+}
+
+// validInstruction (docs/46 V-D1): 1..800 runes of valid UTF-8 without any
+// control or format character and without a line or paragraph separator.
+func validInstruction(s string) bool {
+	if s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > maxInstructionRunes {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029 {
+			return false
+		}
+	}
+	return true
 }
 
 // indentedCode: the line starts with a tab or four or more spaces, which markdown
@@ -155,10 +234,20 @@ func fenceOf(line string) (byte, int) {
 	return l[0], n
 }
 
-// findCommand returns the reviewer of the FIRST command line of body that is
-// outside a fenced code block and is not a quote line. found is false when
-// there is none.
+// findCommand returns the reviewer when the FIRST command line of body is a
+// review command (see findPRCommand).
 func findCommand(body string) (reviewer string, found bool) {
+	c, ok := findPRCommand(body)
+	if !ok || c.kind != cmdKindReview {
+		return "", false
+	}
+	return c.reviewer, true
+}
+
+// findPRCommand returns the FIRST command line of body (review or revise)
+// that is outside a fenced code block, not indented code and not a quote
+// line. found is false when there is none.
+func findPRCommand(body string) (cmd prCmd, found bool) {
 	var fence byte
 	fenceLen := 0
 	for _, line := range strings.Split(body, "\n") {
@@ -178,18 +267,20 @@ func findCommand(body string) (reviewer string, found bool) {
 		if indentedCode(line) {
 			continue // four spaces or a tab: an indented code block in markdown
 		}
-		if r, ok := parseCommandLine(line); ok {
-			return r, true
+		if c, ok := parseCommandLine(line); ok {
+			return c, true
 		}
 	}
-	return "", false
+	return prCmd{}, false
 }
 
-// isOrchComment: a comment orch posted (the review marker on its first line).
-// orch never writes a command line, and its own comments are skipped anyway.
+// isOrchComment: a comment orch posted (the review or, docs/46, the notice
+// marker on its first line). orch never writes a command line, and its own
+// comments are skipped anyway.
 func isOrchComment(body string) bool {
 	first, _, _ := strings.Cut(body, "\n")
-	return strings.HasPrefix(strings.TrimSuffix(first, "\r"), "<!-- orch-ai-review ")
+	first = strings.TrimSuffix(first, "\r")
+	return strings.HasPrefix(first, "<!-- orch-ai-review ") || strings.HasPrefix(first, noticeMarkerPrefix)
 }
 
 // ---------- the op ----------
@@ -203,11 +294,15 @@ type listCommandsArgs struct {
 
 var listCommandsKeys = []string{"repo", "task", "iid", "head"}
 
-// PRCommand is one recognised command (the whole answer: no comment text).
+// PRCommand is one recognised command (the whole answer: no comment text
+// other than, for a revise command of a revise author, the instruction after
+// the secret scan; docs/46 V-D2). A review command has no instruction field.
 type PRCommand struct {
-	CommentID int64  `json:"comment_id"`
-	Author    string `json:"author"`
-	Reviewer  string `json:"reviewer"`
+	CommentID   int64  `json:"comment_id"`
+	Author      string `json:"author"`
+	Reviewer    string `json:"reviewer"`
+	Command     string `json:"command"`
+	Instruction string `json:"instruction,omitempty"`
 }
 
 func decodeListCommandsArgs(raw json.RawMessage) (listCommandsArgs, bool) {
@@ -241,7 +336,7 @@ func (s *Server) listCommandsHandler(ctx context.Context, raw json.RawMessage) (
 		return fail("bad_request")
 	}
 	empty := map[string]any{"commands": []PRCommand{}}
-	if s.Config.PRCommands == nil || len(s.Config.PRCommands.Authors) == 0 {
+	if s.Config.commandsInert() {
 		return empty, nil // feature inert: nobody may command, nothing is read
 	}
 	if !s.State.ListCommands.Allow() {
@@ -278,15 +373,23 @@ func (s *Server) listCommandsHandler(ctx context.Context, raw json.RawMessage) (
 		if len(out) == maxListedCommands {
 			break
 		}
-		if c.ID <= 0 || seen[c.ID] || isOrchComment(c.Body) || !s.Config.commandAuthorAllowed(c.Author) {
+		if c.ID <= 0 || seen[c.ID] || isOrchComment(c.Body) {
 			continue
 		}
 		seen[c.ID] = true
-		if r, ok := findCommand(c.Body); ok {
-			out = append(out, PRCommand{CommentID: c.ID, Author: c.Author, Reviewer: r})
+		pc, ok := findPRCommand(c.Body)
+		switch {
+		case !ok:
+		case pc.kind == cmdKindReview && s.Config.commandAuthorAllowed(c.Author):
+			out = append(out, PRCommand{CommentID: c.ID, Author: c.Author, Reviewer: pc.reviewer, Command: cmdKindReview})
+		case pc.kind == cmdKindRevise && s.Config.reviseAuthorAllowed(c.Author) && !LooksLikeSecret(pc.instruction):
+			// docs/46 V-D2: only a revise author's instruction, only after the
+			// secret scan; a secret-looking one is skipped (not in the answer).
+			out = append(out, PRCommand{CommentID: c.ID, Author: c.Author, Command: cmdKindRevise, Instruction: pc.instruction})
 		}
 	}
-	return map[string]any{"commands": out}, nil
+	// docs/46: the PR's current head (checked equal to the request above).
+	return map[string]any{"commands": out, "head": st.Head}, nil
 }
 
 // ---------- the provider read ----------

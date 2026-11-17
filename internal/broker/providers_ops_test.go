@@ -455,6 +455,7 @@ func TestOpAllowlist(t *testing.T) {
 		"post_review":   true, // docs/39
 		"diagnose_base": true, // docs/43
 		"list_commands": true, // docs/45
+		"post_notice":   true, // docs/46
 		"disable_flag":  true} // docs/42
 	for op := range c.s.Handlers {
 		if !want[op] {
