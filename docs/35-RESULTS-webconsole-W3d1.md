@@ -639,3 +639,35 @@ GPU 서버(`gpu-server`, 192.168.1.129) 종료: 읽기 전용 확인(GPU 사용�
 ### 작은 정리 두 가지 서버 반영 (2026-11-17)
 사용자 요청("반영해줘")으로 broker와 orchd를 교체(`261a780`: impl/tidy 병합). 컨트롤러가 병합 결과를 직접 확인: gofmt 없음, go vet(darwin·linux), 웹 357, 전체 -race. 백업 `/root/backup-ty22/`(`orch-broker.before` `75213acf…`, `orchd.before` `830ee654…`), 진행 중 작업 없음에서 orchd 정지 → 교체 → broker 재시작 → orchd 시작. 새 sha broker `2dac9f19…`, orchd `20a54326…`, 두 서비스 `active`, 등록부 sha(`bce75b87`)·정책 해시(`1dbcad66…`) 전후 같음.
 실서버 확인: (1) 작업 50은 재시작 직후 `orchd: pr commands: task 50 repo not mapped, polling stopped` 한 줄 뒤 폴링이 멈췄고 상태 파일이 `{"processed":[],"closed":true,"reason":"repo_not_mapped"}`, 이후 `repo_not_mapped`·오류 로그 없음. (2) PR #7에 `/orch review claude` → `accepted`, `post_review ok 2.7s`. 게시된 Claude 코멘트 원문에 "조건을 &lt;= 에서 &lt; 로 바꿔도 테스트가 통과합니다"가 들어 있고, GitHub가 렌더링한 HTML에서 `&lt;`가 이스케이프된 채 남아 독자에게는 "조건을 <= 에서 < 로 바꿔도"로 보인다(렌더링된 HTML의 태그는 `h3, p, ul, li, code`뿐, 살아 있는 임의 태그 없음). 롤백: 백업 바이너리를 되돌리고 broker 먼저 재시작(옛 orchd는 새 형식의 상태 파일 `reason` 필드가 있으면 그 작업을 조용히 건너뜀).
+
+### PR 코멘트 명령 /orch revise 구현 (로컬 브랜치 impl/revise, 서버 반영 전)
+`46-PLAN-pr-commands-revise.md`의 V-D1~V-D7을 구현했다. 아직 어느 서버에도 반영하지 않았다.
+
+만든 것
+- broker `list_commands`(`internal/broker/commands.go`): 한 줄 `/orch revise <지시>`(앞 3칸까지 공백, 탭·4칸 들여쓰기·펜스·인용 제외, 첫 명령 줄만, 지시 1~800 룬·유효 UTF-8·제어/서식 문자와 U+2028/2029 없음, 걸리면 명령 아님이라 다음 줄을 계속 본다). 새 설정 `pr_commands.revise_authors`(로그인 형식·최대 50·대소문자 무시 중복 거부, `authors`와 독립: `authors`는 review만, `revise_authors`는 revise만). 두 목록이 모두 비면 이전처럼 제공자 호출 없이 빈 답. 응답의 각 명령에 `command`(`review`|`revise`), revise에만 `instruction`(브로커의 `LooksLikeSecret`에 걸리면 그 명령은 응답에서 빠짐), 응답 맨 위에 PR의 라이브 `head`. orch가 쓴 코멘트 판별에 알림 마커(`<!-- orch-notice `)도 넣었다.
+- broker `post_notice`(`internal/broker/notice.go`, 새 연산 하나): 인자 `{repo, task, iid, head, kind, ref}` 엄격, 제공자 연결 행만, 시간당 `limits.post_notice_per_hour`(기본 120), 부모 PR 라이브 확인(닫힘 `pr_closed`, 번호·head 불일치 `pr_mismatch`), 마커 `<!-- orch-notice task:{task} kind:{kind} ref:{ref} -->`로 중복 방지(`already_posted`), 본문은 마커와 고정 문장 한 줄뿐(`noCommandLines` 통과). 새 오류 코드·새 허용 API 행 없음(리뷰와 같은 PR 목록·코멘트 읽기·코멘트 쓰기).
+- orchd(`internal/orch/steps/pr_revise.go`): 정책에 `pr_revise`·`pr_commands`·`draft_pr`가 모두 있고 제출기가 연결됐을 때만. revise 명령이면 부모 작업의 repo·class·agent, base=응답 head(부모 `HeadSHA`와 다르거나 없으면 `head_changed`), 프롬프트 `Goal: <지시>`로 새 작업을 `system:pr_comment` 행위자로 만든다. 처리한 코멘트 id를 먼저 `<task>.commands.json`에 기록하고, 깊이(`<새 작업>.revise.json`, `{"parent":N,"depth":D}`, 0600 원자적 쓰기, 부모 파일이 없으면 깊이 0, 읽을 수 없으면 `failed`)가 3을 넘으면 `depth`, PR당 시간당 accepted revise 2회 넘으면 `rate_limited`(원장 시각, review 한도와 따로 셈; `command` 없는 옛 기록은 review로 셈). 원장 `pr_command`에는 `{task, command:"revise", comment_id, code[, new_task]}`만. 링크 파일이나 accepted 원장 기록을 못 쓰면 새 작업을 취소하고 `failed`. 만든 뒤 부모 PR에 started 알림, 새 작업의 PR이 `created`로 기록되면(`attemptMR`, 재시도 경로 포함) 링크가 있을 때 부모 PR에 pr 알림(새 PR 번호). 알림 결과는 로그 한 줄과 원장 `pr_notice {task, kind, ref, code}`뿐이고 작업·PR에 영향 없음.
+- 제출 경로 공유(`internal/orch/api`): `validate`와 삭제 중 경로 가드를 `admitSubmit` 한 함수로 묶어 HTTP 제출 핸들러와 내부 제출기(`internal_submit.go`의 `submitInternal`)가 같이 쓴다. 큐 한도는 원래부터 공유하던 `createTask`(행위자별·전체), 기록은 `onSubmitted`(task_submitted). `api.NewDaemon`이 끝에서 provider의 `SetSubmitter(submit, cancel)`를 부른다(`RetryMR`·`RecordSubmitted`와 같은 인터페이스 확인 방식, 가져오기 순환 없음). 거절은 `queue_full`·`invalid`(모든 4xx)·`failed`로만.
+- 정책 `pr_revise`(`policy.KnownKinds`, `publish.KindPRRevise`), broker 클라이언트 시간 `post_notice` 33초, `cmd/orchd/vm.go`에서 `cfg.Notice = bmr`.
+
+시험(새로 추가)
+- broker `revise_test.go`: `TestReviseGrammar`, `TestListCommandsReviseAuthorsAreSeparate`, `TestListCommandsReviseNeedsReviseAuthors`, `TestListCommandsReviseSecretSkipped`, `TestPRCommandsReviseAuthorsConfig`, `TestPostNoticeExactBodiesOnce`, `TestPostNoticePRChecks`, `TestPostNoticeStrictArgsAndLimit`. 고친 것: `commands_test.go`의 기대 응답에 `command`·`head`, `TestOpAllowlist`·`TestOpAllowlistIncludesOnlyNewOps`에 `post_notice` 하나만. 허용 API 표는 `TestGitHubReviewRowsExact`·`TestGitLabReviewRowsExact`가 그대로 통과.
+- orchd `pr_revise_test.go`: `TestPRReviseNothingWithoutPolicyKinds`, `TestPRReviseCreatesTheFollowUpTask`, `TestPRReviseRefusals`, `TestPRReviseDepthChain`, `TestPRReviseHourlyLimitPerPR`, `TestPRReviseLinkFailureCancelsTheTask`, `TestPRNoticeWhenTheFollowUpPRIsCreated`, `TestBrokerMRListCommandsRevise`, `TestBrokerMRPostNotice`; `TestBrokerMRListCommands`는 `command` 필드 기대로 고침. api `internal_submit_test.go`: `TestInternalSubmitUsesTheSubmitChecks`, `TestInternalCodeMapping`. policy `TestPRReviseKind`, cmd/orchd `TestStepsProviderTakesTheSubmitter`.
+- 누출 시험: 지시문에 표식 문자열을 넣고 broker 로그, orchd 로그, 원장 파일, 보고서 폴더의 모든 파일(상태·링크), 게이트 홈 전체, 알림 인자에 없음을 확인. 표식은 broker 응답의 `instruction`과 새 작업의 프롬프트에만 있다.
+- 변이 확인 5개(모두 잡힘): `authors`만 있는 작성자의 revise 인정 → 2개 실패, broker 비밀 검사 생략 → `TestListCommandsReviseSecretSkipped` 실패, 지시문을 로그 줄에 넣음 → `TestPRReviseCreatesTheFollowUpTask` 실패, 깊이 검사 생략 → 2개 실패, 내부 제출기가 `admitSubmit`을 건너뜀 → `TestInternalSubmitUsesTheSubmitChecks` 실패.
+
+정한 것(계획에 없던 작은 선택)
+- 알림은 부모 PR이 Draft가 아니어도 보낸다(사람이 ready로 바꿔도 orch의 PR; 번호·head 일치와 열림은 확인). `list_commands`는 이전처럼 Draft를 요구한다.
+- 정책이 꺼져 있을 때의 revise(또는 review만 꺼져 있을 때의 review) 명령은 처리 목록에도 넣지 않는다(계획의 "아무것도 안 함"). 그래서 나중에 정책을 켜면, 72시간 안·최신 5개 안에 남은 예전 revise 코멘트가 그때 처리될 수 있다.
+- 폴러는 이제 review 또는 revise 중 하나라도 켜져 있으면 돈다(revise는 `ai_review`가 필요 없음).
+- pr 알림은 부모 링크가 있고 Notice가 연결돼 있으면 정책과 무관하게 보낸다(이미 받아들인 revise의 결과 알림).
+- pr 알림 문장의 `#{ref}`는 계획대로다. GitLab에서는 `#N`이 이슈 링크가 된다.
+
+알려진 한계(계획 범위 밖, 그대로)
+- 새 작업의 프롬프트(지시문 포함)는 SQLite에 저장되고 콘솔·`orch` CLI의 작업 보기에 보인다. 또 기존 경로대로 `create_mr` 인자 `title_hint`·`summary`로 broker에 가지만, broker는 비밀 검사만 하고 PR 제목·본문에 넣지 않는다(W3d-1, 기존 `buildMRTitle`·`buildMRDescription` 시험). 이번 orchd 누출 시험은 그 broker 쪽을 다루지 않는다.
+
+확인하지 못한 것: 실서버에서의 실제 revise, 실제 후속 PR과 두 알림 코멘트(GitHub/GitLab 렌더링 포함), 부하 중 큐 동작, 실제 agent VM이 부모 head(`refs/orch/<task>/head`)를 base로 준비하는 과정(코드상 로컬 저장소에서 해석됨을 확인했을 뿐 실행해 보지 않음).
+
+켜는 법(서버): (1) 정책 허용 목록에 `pr_revise`를 더한다(`pr_commands`, `draft_pr`도 있어야 함), (2) `/etc/orch-broker/broker.json`의 `pr_commands`에 `revise_authors: ["<로그인>"]`을 더한다(없거나 비면 revise는 꺼짐; `authors`와 따로). 선택: `limits.post_notice_per_hour`.
+
+반영 순서(옛/새 섞임): **orchd 먼저, 그다음 broker.** 새 orchd + 옛 broker는 문제없다(응답에 `command`·`head`가 없으면 review로 읽고, revise는 나오지 않으며, `post_notice`는 `unknown_op`로 로그 한 줄). 옛 orchd + 새 broker는 옛 orchd의 엄격한 해석이 `command`·`head` 필드를 거부해 매 회차 `list_commands`가 `upstream_error`가 되고 `/orch review`가 멈춘다. 둘 다 바꾼 뒤 `revise_authors`와 `pr_revise`를 켠다. 되돌릴 때는 broker를 먼저 되돌린다(옛 broker + 새 orchd는 안전). 새 `<task>.revise.json` 파일은 옛 orchd가 읽지 않으므로 남아 있어도 무해하다.

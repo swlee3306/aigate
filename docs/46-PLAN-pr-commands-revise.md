@@ -1,5 +1,7 @@
 # PR 코멘트 명령 2단계: `/orch revise <지시>` — 계획
 
+상태: impl/revise 브랜치에 구현 완료, main 병합과 서버 반영 전
+
 사용자 결정(2026-11-17): 결과는 **새 PR, 이전 PR의 head에서 이어서** / 명령 권한은 **수정 전용 목록** / 새 PR이 만들어지면 이전 PR에 **고정 문장 알림 코멘트**를 남긴다. 전제: `45-PLAN-pr-commands-review.md`(`/orch review`, 서버 반영 완료: 폴러 `list_commands`, 상태 파일 `<task>.commands.json`, 작성자 목록, 요청 마커).
 
 ## 원칙(보안)
