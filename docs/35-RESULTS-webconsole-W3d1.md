@@ -744,3 +744,6 @@ docs/47의 R-D1~R-D10대로 구현했다. 빨간 base 때문에 `verification_in
 변경: `base_not_green`은 base의 출력 꼬리가 있으면 항상 ` | 출력 끝: …`을 붙인다(기존 정화·마스킹·1500바이트 상한 그대로, 규칙 이름·판정 불변). 진단 쪽(`diagnoseViolations`)은 이미 꼬리를 위반별 1.5 KiB·합계 4 KiB로 사실에 넣고 브로커가 evidence를 그 글에서 검증하므로 변경 없음, 진단 지시문(출력 먼저 읽기)도 그대로.
 시험: `TestBaseNotGreenDetailCarriesFailingOutput`(고치기 전 실패 확인: 실서버와 같은 문장 → 고친 뒤 통과). 전체 트리 `-race`·gofmt·go vet(+linux)·웹 365 통과.
 영향: 보고서(.json)의 `base_not_green` detail 문장이 길어진다(꼬리 포함); 복구 모드 완화와 게이트 판정은 그대로. 게이트는 orchd 안에서 `gate.Run`으로 직접 돌므로(steps.Config.Gate) 서버 반영은 orchd 교체만 필요하고(broker·정책·설정 불변) 아직 안 했다. 반영 뒤 확인 방법: base `1169863`에서 새 작업을 제출해 진단 근거가 `AssertionError: assert 'bye' == 'hello'`류 시험 출력인지 본다.
+
+### 서버 반영: base_not_green 출력 꼬리 (2026-11-17 16:12 KST)
+orchd만 교체(실행 중 작업 0개 확인 후): `a03bced7…` → `ba6d2ccb…`, 백업 `/root/backup-dg25/orchd.before`, 정책 해시 `2a98350f…` 불변, broker·정책·설정 불변, API 200·콘솔 200. 등록부 sha가 `bce75b87`에서 `d252f611`로 달라 보이는 것은 이번 반영과 무관하다(등록부 수정 시각 12:45, 사용자가 `repair-test` 프로젝트를 만든 시점). 되돌리기: 백업 orchd를 `/usr/local/lib/aigate/orchd`로 복원하고 orchd 재시작. 아직 못 본 것: 새 base에서의 실제 진단 문장(시험 출력 인용 여부).
