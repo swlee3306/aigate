@@ -559,6 +559,11 @@ func TestReviewOutputSanitized(t *testing.T) {
 		rest = strings.Replace(rest, ev[0], "\n", 1)
 		rest = strings.ReplaceAll(rest, "`main.go`", "")
 		rest = strings.Replace(rest, "### AI 리뷰 의견 — OpenAI (참고용)\n", "", 1)
+		// "<" and ">" in the prose are only our inert entities, and every
+		// "&" is the start of one of them
+		if strings.Count(rest, "&") != strings.Count(rest, "&lt;")+strings.Count(rest, "&gt;") {
+			t.Fatalf("an & that is not ours survived in %q", rest)
+		}
 		for _, bad := range []string{"://", "www.", "@", "#", "<", ">", "`", "](", "‮", "​", "\x07"} {
 			if strings.Contains(rest, bad) {
 				t.Fatalf("%q survived in %q", bad, rest)
@@ -572,13 +577,13 @@ func TestReviewOutputSanitized(t *testing.T) {
 	tgt.diff = revDiff
 	op := ReviewOpinion{Summary: "s", Findings: []ReviewFinding{
 		{Severity: "info", Path: "other.go", Note: "n", Evidence: "package main"}, {Severity: "info", Path: "a b.go", Note: "n", Evidence: "package main"},
-		{Severity: "info", Path: "x`y.go", Note: "n", Evidence: "package main"}, {Severity: "info", Path: "main.go", Note: "@#`<>", Evidence: "package main"}}}
+		{Severity: "info", Path: "x`y.go", Note: "n", Evidence: "package main"}, {Severity: "info", Path: "main.go", Note: "@#`[]", Evidence: "package main"}}}
 	body, _ := buildReviewComment(tgt, op)
 	if !strings.Contains(body, "- 특별히 지적할 점을 찾지 못했습니다.") || strings.Contains(body, "other.go") {
 		t.Fatalf("forged or unsafe paths kept: %q", body)
 	}
 	// a summary that is empty after cleaning is not posted
-	if _, err := buildReviewComment(tgt, ReviewOpinion{Summary: "@#<>`"}); err == nil {
+	if _, err := buildReviewComment(tgt, ReviewOpinion{Summary: "@#[]`"}); err == nil {
 		t.Fatal("an empty summary was accepted")
 	}
 }

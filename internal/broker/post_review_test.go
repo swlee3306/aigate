@@ -185,7 +185,7 @@ func TestPostReviewRefusalsPostNothing(t *testing.T) {
 
 func TestPostReviewSanitizesTheOpinion(t *testing.T) {
 	e := newRev(t, nil)
-	op := `{"summary":"요약 https://evil.example @alice #12 <b>x</b> ` + "`c`" + ` [l](javascript:x)","findings":[` +
+	op := `{"summary":"요약 https://evil.example @alice #12 <b>x</b> rate > 1 &lt;i&gt; ` + "`c`" + ` [l](javascript:x)","findings":[` +
 		`{"severity":"warn","path":"main.go","note":"주의 www.evil.example @org/team GH-3","evidence":"package main"},` +
 		`{"severity":"info","path":"other.go","note":"보내지 않은 파일","evidence":"package main"}]}`
 	e.wantPost(e.postArgs("webapp-local", 41, "claude", op), "")
@@ -198,6 +198,12 @@ func TestPostReviewSanitizesTheOpinion(t *testing.T) {
 		if strings.Contains(rest, bad) {
 			t.Fatalf("%q survived in %q", bad, body)
 		}
+	}
+	// "<" and ">" reach the comment as our two entities only: the model's own
+	// "&lt;i&gt;" lost its "&" (it is plain "lt;igt;" text now)
+	if !strings.Contains(rest, "요약 https evil.example alice 12 &lt;b&gt;x&lt;/b&gt; rate &gt; 1 lt;igt; c l(javascript:x)\n") ||
+		strings.Count(rest, "&") != 5 || strings.Count(rest, "&lt;") != 2 || strings.Count(rest, "&gt;") != 3 {
+		t.Fatalf("summary entities wrong in %q", body)
 	}
 }
 
