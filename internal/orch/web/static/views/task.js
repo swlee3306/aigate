@@ -5,12 +5,12 @@
 // failed task, the base failure diagnosis (GET /api/v1/tasks/{id}/diagnosis).
 
 import {
-  el, inline, stateChip, idOf, formatTime, formatSeconds, errorPane, errorText, textBlock, chunked,
+  el, inline, sanitize, clip, stateChip, idOf, formatTime, formatSeconds, errorPane, errorText, textBlock, chunked,
   STATE_LABELS, stateLabel, safeExternalHref, whyBox,
 } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
-import { progressBar, holdBars } from '../ui.js';
+import { progressBar, holdBars, openDialog, openTextDialog } from '../ui.js';
 import { makeRepair, repairBlock, repairPanel, repairShown } from './repair.js';
 
 const POLL_MS = 10000;
@@ -84,13 +84,13 @@ export function renderTimeline(steps, opts) {
     return el('li', { class: 'bar-r', 'data-step': known ? s.state : '?' }, [
       el('span', {}, label),
       bar,
-      el('span', { class: 'mono' }, live ? '진행 중 · ' + formatSeconds(secs[i]) : waiting ? '대기 중' : formatSeconds(secs[i])),
+      el('span', { class: ['mono', 'ui-num'] }, live ? '진행 중 · ' + formatSeconds(secs[i]) : waiting ? '대기 중' : formatSeconds(secs[i])),
       who ? el('span', { class: 'bar-who' }, '처리: ' + who) : null,
     ]);
   });
   const total = secs.reduce((a, b) => a + b, 0);
   return el('div', {}, [
-    el('ul', { class: 'bars', 'aria-label': '단계별 소요 시간' }, rows),
+    el('ul', { class: ['bars', 'ui-list'], 'aria-label': '단계별 소요 시간' }, rows),
     el('p', { class: 'note' }, '합계 ' + formatSeconds(total) + ' · 막대 길이는 전체 시간에 대한 비율입니다.'),
   ]);
 }
@@ -99,8 +99,8 @@ function renderSteps(steps) {
   const list = Array.isArray(steps) ? steps.filter((s) => s && typeof s === 'object') : [];
   const ol = el('ol', { class: 'rows', 'aria-label': '단계 기록' });
   chunked(ol, list, 30, (s) => el('li', {}, [
-    el('span', {}, [stateLabel(s.state) + ' ', el('small', { class: 'ell' }, inline(s.note, 160))]),
-    el('span', { class: 'mono' }, formatTime(s.at)),
+    el('span', { class: 'ui-step' }, [stateLabel(s.state) + ' ', el('small', { class: 'ell' }, inline(s.note, 160))]),
+    el('span', { class: ['mono', 'ui-time'] }, formatTime(s.at)),
   ]), '기록');
   return ol;
 }
@@ -114,7 +114,7 @@ function verifyBlock(v) {
     ['변경(head)', formatSeconds(v.head_sec)],
   ];
   if (num(v.base_cache_runs) > 0) rows.push(['base 캐시', num(v.base_cache_hits) + ' / ' + num(v.base_cache_runs) + ' 재사용']);
-  return el('dl', {}, rows.flatMap(([k, val]) => [el('dt', {}, k), el('dd', { class: 'mono' }, val)]));
+  return el('dl', { class: 'ui-kv' }, rows.flatMap(([k, val]) => [el('dt', {}, k), el('dd', { class: 'mono' }, val)]));
 }
 
 function reportBlock(rep, onLoadArg) {
@@ -208,7 +208,7 @@ function mrBlock(t, extras) {
         ? [el('p', { class: 'note', 'data-mr-code': 'switch' }, MR_SWITCH_TEXT), whyBox(MR_SWITCH_WHY, null, MR_SWITCH_TEXT)]
         : el('p', { class: 'note' }, '이 저장소는 병합 요청(MR/PR)을 만들지 않습니다');
   }
-  return el('div', { class: 'sec', 'data-section': 'mr' }, [el('h2', {}, '병합 요청'), body, msg]);
+  return el('div', { class: ['sec', 'ui-section'], 'data-section': 'mr' }, [el('h2', {}, '병합 요청'), body, msg]);
 }
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -233,7 +233,7 @@ export function diagnosisBlock(t, dg, repairable) {
   const ev = inline(typeof dg.evidence === 'string' ? dg.evidence : '', 120).trim();
   const known = Object.prototype.hasOwnProperty.call(DIAG_CONFIDENCE, dg.confidence);
   const conf = ev && known ? DIAG_CONFIDENCE[dg.confidence] : DIAG_CONFIDENCE.low;
-  return el('div', { class: 'sec', 'data-section': 'diagnosis' }, [
+  return el('div', { class: ['sec', 'ui-section'], 'data-section': 'diagnosis' }, [
     el('h2', {}, DIAG_TITLE),
     el('dl', {}, [
       el('dt', {}, '원인'), el('dd', {}, cause),
@@ -274,16 +274,18 @@ function renderProgress(p) {
   ]);
 }
 
-// Fixed confirmation texts (the impact of each action).
+// Fixed confirmation texts (the impact of each action). Cancel asks in a
+// dialog (docs/51 D-8); retry keeps its in-page confirmation.
 const CONFIRM = {
   cancel: {
     title: '이 작업을 취소할까요?',
     impact: (state) => (state === 'queued'
-      ? '대기 중인 작업이 취소됩니다. 취소는 되돌릴 수 없습니다.'
-      : '진행 중인 단계는 끝난 뒤 결과가 버려집니다. 취소는 되돌릴 수 없습니다.'),
-    run: '취소 실행',
+      ? '대기 중인 작업이 취소되며 되돌릴 수 없습니다.'
+      : '진행 중인 단계는 끝난 뒤 결과가 버려지며 되돌릴 수 없습니다.'),
+    run: '작업 취소',
     open: '작업 취소',
     key: 'act-cancel',
+    dialog: true,
   },
   retry: {
     title: '이 작업을 다시 시도할까요?',
@@ -319,7 +321,8 @@ export function actionAllowed(t, kind) {
 }
 
 // actionBlock: the cancel/retry buttons (by the server's exact-true flags)
-// and, instead of a button, its in-page confirmation. act: {open, busy, msg}.
+// and, for retry, instead of its button, its in-page confirmation (cancel
+// asks in a dialog, see taskView). act: {open, busy, msg}.
 // The "돌아가기" button shares the opener's focus key so focus lands on it
 // when the confirmation opens (replaceContent restores focus by key).
 function actionBlock(t, extras) {
@@ -328,7 +331,7 @@ function actionBlock(t, extras) {
   const out = [];
   for (const kind of kinds) {
     const c = CONFIRM[kind];
-    if (act.open === kind) {
+    if (act.open === kind && !c.dialog) {
       // Escape anywhere in the confirmation is "돌아가기" (nothing is sent).
       const onKey = (ev) => {
         if (!ev || ev.key !== 'Escape') return;
@@ -351,12 +354,34 @@ function actionBlock(t, extras) {
       ]));
     } else {
       out.push(el('button', {
-        type: 'button', class: 'btn', 'data-focus-key': c.key, 'aria-disabled': act.busy ? 'true' : 'false',
-        on: { click: () => extras.onOpen && extras.onOpen(kind) },
+        type: 'button', class: ['btn', c.dialog ? 'ui-danger' : null], 'data-focus-key': c.key, 'aria-disabled': act.busy ? 'true' : 'false',
+        'aria-haspopup': c.dialog ? 'dialog' : null,
+        on: { click: (ev) => extras.onOpen && extras.onOpen(kind, ev) },
       }, c.open));
     }
   }
   return out;
+}
+
+// The request shows two lines (docs/51 D-5); a longer one (over this many
+// characters or more than two lines) gets "전체 보기", the whole text in a
+// dialog. The page keeps at most REQUEST_SHOWN characters of it.
+export const REQUEST_FULL_AT = 100;
+const REQUEST_SHOWN = 600;
+
+export function requestBlock(prompt) {
+  if (typeof prompt !== 'string' || prompt === '') return el('p', { class: 'note' }, '(비어 있음)');
+  const full = sanitize(prompt, { keepNewline: true, keepTab: true });
+  const lines = full.split('\n');
+  const long = full.length > REQUEST_FULL_AT || lines.length > 2;
+  const shown = lines.slice(0, 3).join('\n');
+  return el('div', {}, [
+    el('p', { class: ['ui-req', 'ui-clamp-2'] }, shown.length > REQUEST_SHOWN ? clip(shown, REQUEST_SHOWN).text + '…' : shown),
+    long ? el('button', {
+      type: 'button', class: 'btn', 'data-focus-key': 'req-full', 'aria-haspopup': 'dialog',
+      on: { click: (ev) => openTextDialog({ title: '요청 내용', text: full, returnFocusTo: ev && ev.currentTarget }) },
+    }, '전체 보기') : null,
+  ]);
 }
 
 // renderTask: data is the events response {task, steps, verify}. extras:
@@ -371,11 +396,15 @@ export function renderTask(data, extras) {
 
   const act = extras.act && typeof extras.act === 'object' ? extras.act : {};
   const actionNodes = actionBlock(t, extras);
-  const actions = el('div', { class: 'filters' }, [
-    ...actionNodes.filter((n) => n.tagName === 'BUTTON'),
+  const actionBtns = actionNodes.filter((n) => n.tagName === 'BUTTON');
+  const isCancel = (n) => n.getAttribute('data-focus-key') === CONFIRM.cancel.key;
+  // one row on the body's left edge (D-4): the main action first, the danger action (cancel) last, pushed right
+  const actions = el('div', { class: 'ui-actions' }, [
+    ...actionBtns.filter((n) => !isCancel(n)),
     id && head ? el('a', { class: 'btn', href: '#/diff/' + id, 'data-focus-key': 'to-diff' }, '변경 내용(diff) 보기') : null,
     !head ? el('span', { class: 'note' }, 'head 커밋이 아직 없어 diff를 볼 수 없습니다.') : null,
     el('a', { class: 'btn', href: '#/tasks' }, '← 목록'),
+    ...actionBtns.filter(isCancel),
   ]);
 
   const approval = waiting
@@ -389,7 +418,7 @@ export function renderTask(data, extras) {
     : null;
 
   const reason = typeof t.error === 'string' && t.error
-    ? el('div', { class: 'sec' }, [
+    ? el('div', { class: ['sec', 'ui-section'] }, [
       el('h2', {}, t.state === 'failed' ? '실패 이유' : '오류'),
       textBlock(t.error, '실패 또는 오류 이유', { chunk: 40 }),
     ])
@@ -397,9 +426,11 @@ export function renderTask(data, extras) {
 
   // docs/47: the repair form or confirmation takes the place of the task
   const repairing = extras.repair && typeof extras.repair.isOpen === 'function' && extras.repair.isOpen();
-  const main = repairing ? repairPanel(extras.repair) : el('div', { class: ['panel', 'canvas'] }, [
-    el('h1', { id: 'h-task' }, [id ? '작업 #' + id : '작업', ' ', stateChip(t.state)]),
-    el('p', { class: 'lead' }, [inline(t.repo, 80), ' · ', inline(t.base, 60)]),
+  const main = repairing ? repairPanel(extras.repair) : el('div', { class: ['panel', 'canvas', 'ui-detail'] }, [
+    el('div', { class: 'ui-page-head' }, el('div', {}, [
+      el('h1', { id: 'h-task' }, [id ? '작업 #' + id : '작업', ' ', stateChip(t.state)]),
+      el('p', { class: 'ui-sub' }, [inline(t.repo, 80), ' · ', inline(t.base, 60)]),
+    ])),
     approval,
     renderProgress(currentProgress(data, extras.now)),
     diagnosisBlock(t, extras.diagnosis, repairShown(t, extras.diagnosis, extras.repairStatus)),
@@ -408,15 +439,14 @@ export function renderTask(data, extras) {
     ...actionNodes.filter((n) => n.tagName !== 'BUTTON'),
     act.msg ? el('p', { class: ['note', act.msg.kind === 'ok' ? 'ok' : 'err'], role: act.msg.kind === 'ok' ? 'status' : 'alert', 'data-focus-key': 'act-msg' }, act.msg.text) : null,
     mrBlock(t, extras),
-    el('div', { class: 'sec' }, [el('h2', {}, '시간 분포'), renderTimeline(data && data.steps, { now: extras.now })]),
+    el('div', { class: ['sec', 'ui-section'] }, [el('h2', {}, '시간 분포'), renderTimeline(data && data.steps, { now: extras.now })]),
     reason,
-    el('div', { class: 'sec' }, [el('h2', {}, '요청 내용'), textBlock(t.prompt, '요청 내용', { chunk: 40 })]),
-    el('div', { class: 'sec' }, [el('h2', {}, '검증 보고서'), reportBlock(extras.report, extras.onLoadReport)]),
+    el('div', { class: ['sec', 'ui-section'] }, [el('h2', {}, '요청 내용'), requestBlock(t.prompt)]),
+    el('div', { class: ['sec', 'ui-section'] }, [el('h2', {}, '검증 보고서'), reportBlock(extras.report, extras.onLoadReport)]),
   ]);
 
   const info = el('aside', { class: ['panel', 'insp'], 'aria-label': '작업 정보' }, [
-    el('h2', {}, '정보'),
-    el('dl', {}, [
+    el('div', { class: 'ui-section' }, [el('h2', {}, '정보'), el('dl', { class: 'ui-kv' }, [
       el('dt', {}, '종류'), el('dd', {}, inline(t.class, 40)),
       el('dt', {}, '에이전트'), el('dd', {}, inline(t.agent, 40)),
       el('dt', {}, '시도'), el('dd', {}, Number.isFinite(t.attempts) ? String(t.attempts) : '-'),
@@ -424,13 +454,13 @@ export function renderTask(data, extras) {
       el('dt', {}, '마지막 변경'), el('dd', { class: 'mono' }, typeof t.actor === 'string' && t.actor ? inline(t.actor, 80) : '-'),
       el('dt', {}, 'head'), el('dd', { class: 'mono' }, head || '-'),
       el('dt', {}, '판정'), el('dd', {}, t.verdict ? inline(t.verdict, 40) : '-'),
-      el('dt', {}, '만든 때'), el('dd', { class: 'mono' }, formatTime(t.created_at)),
-      el('dt', {}, '갱신'), el('dd', { class: 'mono' }, formatTime(t.updated_at)),
-    ]),
-    el('div', { class: 'sec' }, [el('h2', {}, '검증 시간 요약'), verifyBlock(data && data.verify)]),
-    el('div', { class: 'sec' }, [el('h2', {}, '단계 기록'), renderSteps(data && data.steps)]),
+      el('dt', {}, '만든 때'), el('dd', { class: ['mono', 'ui-time'] }, formatTime(t.created_at)),
+      el('dt', {}, '갱신'), el('dd', { class: ['mono', 'ui-time'] }, formatTime(t.updated_at)),
+    ])]),
+    el('div', { class: ['sec', 'ui-section'] }, [el('h2', {}, '검증 시간 요약'), verifyBlock(data && data.verify)]),
+    el('div', { class: ['sec', 'ui-section'] }, [el('h2', {}, '단계 기록'), renderSteps(data && data.steps)]),
   ]);
-  return el('div', { class: 'ws' }, [main, info]);
+  return el('div', { class: ['ws', 'ui-split'] }, [main, info]);
 }
 
 export function taskView(ctx) {
@@ -524,8 +554,47 @@ export function taskView(ctx) {
 
   // cancel / retry: ask first (nothing is sent), then ONE request; the busy
   // flag is set before the first await so a double click sends once.
-  function openConfirm(kind) {
+  // Cancel asks in a dialog (outside the repainted page, so a poll keeps it
+  // open); retry asks in the page.
+  let cancelDlg = null;
+  const byKey = (node, key) => {
+    if (!node || node.nodeType !== 1) return null;
+    if (node.getAttribute('data-focus-key') === key) return node;
+    for (const c of node.childNodes) {
+      const f = byKey(c, key);
+      if (f) return f;
+    }
+    return null;
+  };
+  function openCancelDialog(ev) {
+    if (cancelDlg) return;
+    const c = CONFIRM.cancel;
+    const t = st.data && st.data.task;
+    st.act = { open: 'cancel', busy: false, msg: null };
+    paint();
+    cancelDlg = openDialog({
+      title: c.title,
+      size: 'sm',
+      body: c.impact(t && t.state),
+      returnFocusTo: ev && ev.currentTarget,
+      actions: [{ label: '취소' }, { label: c.run, kind: 'danger', onClick: () => { runAction('cancel'); } }],
+      onClose: () => {
+        cancelDlg = null;
+        // closed without running (취소, ESC, backdrop, the flag went away): forget it
+        if (st.act.open === 'cancel' && !st.act.busy) st.act = { open: null, busy: false, msg: st.act.msg };
+        // the page may have been repainted while it was open: focus the opener as it is now
+        const opener = byKey(ctx.root, c.key);
+        if (opener && typeof opener.focus === 'function') opener.focus();
+      },
+    });
+  }
+  ctx.onLeave(() => { if (cancelDlg) cancelDlg.close('leave'); });
+  function openConfirm(kind, ev) {
     if (st.act.busy) return;
+    if (CONFIRM[kind] && CONFIRM[kind].dialog) {
+      openCancelDialog(ev);
+      return;
+    }
     st.act = { open: kind, busy: false, msg: null };
     paint();
   }
@@ -614,6 +683,7 @@ export function taskView(ctx) {
       // on): the confirmation disappears, so forget it too; otherwise it would
       // pop up again if the flag came back later.
       if (st.act.open && !st.act.busy && !actionAllowed(r.data && r.data.task, st.act.open)) {
+        if (cancelDlg) cancelDlg.close('gone');
         st.act = { open: null, busy: false, msg: st.act.msg };
       }
       paint();

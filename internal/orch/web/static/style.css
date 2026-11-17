@@ -565,7 +565,47 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 
 /* reduced motion (D-6/D-7): every ui- movement stops; a bar jumps straight to its width */
 @media (prefers-reduced-motion: reduce) {
-  .ui-fill, .ui-fill[data-state="waiting"], .ui-fill[data-state="running"]::after, .ui-skel, .ui-enter > *, .ui-dialog, .ui-dialog[open], .ui-dialog.is-fallback, .ui-dialog-x, .ui-pager-btn { transition: none; animation: none; }
+  .ui-fill, .ui-fill[data-state="waiting"], .ui-fill[data-state="running"]::after, .ui-skel, .ui-enter > *, .ui-dialog, .ui-dialog[open], .ui-dialog.is-fallback, .ui-dialog-x, .ui-pager-btn, .ui-cellbtn { transition: none; animation: none; }
   .ui-fill[data-state="running"]::after { display: none; }
 }
 /* ---- end docs/51 phase 1 ---- */
+
+/* ---- docs/51 phase 2: task list and task detail (impl/ui-tasks) ---- */
+/* task list: the table sits on the page surface (no card, no second title), so every state chip shows its box */
+.ui-list-page .ui-toolbar { margin-bottom: var(--sp-3); }
+.ui-table th.ui-col-repo { width: 22%; }
+.ui-table td.ui-col-state .chip::before { flex: none; }
+.ui-table td.ui-col-req { color: var(--muted); }
+.ui-table td.ui-col-meta { color: var(--muted); }
+.ui-table td .rowbtn { max-width: 100%; }
+/* a cut cell is a quiet button: the text keeps its look, a click shows all of it (D-5) */
+.ui-cellbtn { display: block; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: color var(--t-fast); }
+.ui-cellbtn:hover { color: var(--text); }
+.ui-cellbtn:hover > span { text-decoration: underline dotted; text-underline-offset: 4px; }
+/* the whole value in a dialog */
+.ui-fulltext { margin: 0; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: var(--bg); white-space: pre-wrap; overflow-wrap: break-word; min-width: 0; }
+.ui-fulltext-wrap > .ui-actions { margin-top: var(--sp-3); }
+.ui-copy-status { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+/* a one-sentence dialog body (the cancel confirmation) starts under the title, not 16px below it */
+.ui-dialog-body > p { margin: 0; }
+@media (max-width: 760px) {
+  /* phones: each row stays a card (number + state, then repository and request), on the grid */
+  .ttable.ui-table tr { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-3) 0; }
+  .ttable.ui-table td { padding: 0; }
+  .ttable.ui-table td.ui-col-repo, .ttable.ui-table td.ui-col-req { grid-column: 1 / -1; }
+  /* above the number button's card-wide hit area */
+  .ttable .ui-cellbtn { position: relative; z-index: 1; }
+}
+
+/* task detail: one left edge for the head, actions, bars and sections; 24px between sections (D-2) */
+.ws.ui-split { gap: var(--sp-4); }
+.ui-detail > .todo, .ui-detail > .progress, .ui-detail > .confirm, .ui-detail > .note { margin: 0 0 var(--sp-3); }
+.ui-detail > .ui-actions + .note, .ui-detail > .ui-actions + .confirm { margin-top: var(--sp-3); }
+.ui-actions > .note { margin: 0; }
+.ui-list { list-style: none; margin: 0; padding: 0; }
+.bar-r > .ui-num { text-align: right; }
+.rows li > .ui-step { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
+.rows li > .ui-time { flex: none; }
+.ui-req { margin: 0; white-space: pre-wrap; }
+.ui-req + .btn { margin-top: var(--sp-2); }
+/* ---- end docs/51 phase 2 ---- */
