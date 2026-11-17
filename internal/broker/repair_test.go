@@ -28,7 +28,9 @@ func repairFieldsB() map[string]any {
 func TestAuthorizeRepairSigned(t *testing.T) {
 	w := newWEnv(t)
 	before := w.regFile()
-	good := func() map[string]any { return w.signedArgs(w.alice, registrymsg.ActionRepairTask, "repo-a", repairFieldsB()) }
+	good := func() map[string]any {
+		return w.signedArgs(w.alice, registrymsg.ActionRepairTask, "repo-a", repairFieldsB())
+	}
 
 	// a valid signature: fixed answer, the request id is spent, the registry is unchanged
 	args := good()
