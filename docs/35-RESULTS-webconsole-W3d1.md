@@ -834,3 +834,7 @@ broker만 교체(실행 중 작업 0개 확인 후): `7ab5d22b…` → `93a865f3
 - 조회 실패(오류)도 조회 횟수 10번에 포함되고, 같은 호출 안에서는 그 작성자를 다시 조회하지 않는다.
 - revise는 계획 순서대로 작성자 판정(조회) 뒤에 비밀 검사를 하므로, 비밀 모양 지시문도 조회는 1번 일어날 수 있다(결과는 제외).
 - 실제 GitLab 19의 `members/all/{user_id}` 응답 모양(`id`, `username`, `state`, `access_level`)은 공식 문서 기준 가정이며 실서버로 확인하지 않았다. 토큰 계정이 그 프로젝트 구성원을 읽을 권한이 없으면 모두 "허용 안 함"이 된다.
+
+### 서버 반영: GitLab 구성원 명령 허용 (2026-11-17 23:06 KST)
+broker `0453e4e8…` → `81703fce…`(병합 `0bc509e`, docs/50), 실행 중 작업 0개 확인 후. `/etc/orch-broker/broker.json`의 `pr_commands`에 `gitlab_member_review_min_level: 30`, `gitlab_member_revise_min_level: 30` 두 항목만 추가(기존 `authors`·`revise_authors`·`list_per_hour`·`gitlab_web_urls` 유지, `root:root` 644 유지). 후보 파일을 새 바이너리 `-check`(서비스 사용자)로 먼저 검증. 백업 `/root/backup-gm28/`(`orch-broker.before`, `broker.json.before`), 등록부 sha `a306f89f`·정책·orchd 불변, broker·orchd active, API 200, 콘솔 200. 되돌리기: 백업 두 파일 복원 + broker 재시작(두 항목만 지워도 규칙이 꺼짐).
+아직 못 본 것: 실제 GitLab `members/all/{user_id}` 응답 모양(가정)과 Developer 이상 구성원의 `/orch review`·`/orch revise`, Reporter·Guest 거절.
