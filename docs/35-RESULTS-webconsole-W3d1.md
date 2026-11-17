@@ -572,3 +572,31 @@ docs/45 구현. 코멘트 원문은 브로커 밖으로 나가지 않고, orchd�
 운영 참고: 정책 허용 목록에 `pr_commands`를 더하면 정책 해시가 바뀌어, 그때 진행 중인 작업은 게시 단계에서 "정책이 바뀜" 승인 대기로 멈춘다(기존 동작). 명령은 최대 한 번 처리라서, 받아들인 직후 orchd가 재시작돼 리뷰가 취소되면 다시 실행하지 않는다(코멘트를 새로 달아야 함).
 
 반영 순서: **broker 먼저, 그다음 orchd, 마지막에 `broker.json`의 `pr_commands` 항목.** 옛 broker는 설정의 모르는 키를 거부하므로 새 broker 바이너리 전에 `pr_commands`를 넣으면 브로커가 시작하지 못한다. 섞인 상태: 옛 broker+새 orchd는 정책에 `pr_commands`가 있을 때만 주기마다 `unknown_op` 로그 한 줄(작업·자동 리뷰 영향 없음; 정책에 없으면 호출 자체가 없음), 요청 리뷰는 옛 broker가 `request`를 `bad_request`로 거부. 새 broker+옛 orchd는 `list_commands`를 아무도 부르지 않아 아무 일 없음(자동 리뷰 마커·본문 동일).
+
+### Claude CLI 리뷰어 프롬프트 수정 (로컬 브랜치 impl/claude-prompt, 서버 반영 전)
+무슨 일: 실서버에서 orchd → 에이전트 VM `review <task> claude`가 rc=1로 끝나 claude 리뷰가 `cli_failed`. Claude CLI 출력은 "API Error: … safeguards flagged this message … Details: [reasoning_extraction]". 원인은 공유 지시문(`reviewprompt.Critique`)의 분석 문단("write your analysis in \"analysis\" (it is never shown to anyone; it is where you work the change through) …")과 출력 모양의 `analysis` 키·설명 줄: 숨은 추론을 따로 써 달라는 요청으로 분류됐다.
+
+VM에서 실제 Claude CLI로 한 실험(같은 diff, `apply_discount` 사례):
+
+| 프롬프트 | 내용 | 결과 |
+|---|---|---|
+| 실제 orchd 프롬프트 | 분석 문단 + `analysis` 키 | 실패(rc=1, `[reasoning_extraction]`) |
+| A | 분석 관련 내용 전부 제거 | 통과 |
+| B | `analysis` 키 유지, 문구만 부드럽게 | 통과 |
+| C | `analysis` 키 없음, 같은 점검을 일반 점검 문장 하나로 | 통과, 한국어 리뷰 품질 좋음 |
+
+결정: CLI 리뷰어 프롬프트는 C를 따른다. OpenAI(gpt-4.1) 경로는 `analysis`가 필요하고 잘 동작하므로 그대로(`41` 끝의 추가 메모).
+
+바뀐 것
+- `internal/reviewprompt`: 지시문을 머리(역할·점검 목록·심각도·근거)·분석 문단·꼬리(시험됐다고 말하지 말 것, summary 규칙, "문제를 찾지 못했습니다" 규칙)로 나눔. `Critique`(OpenAI) = 머리+분석+꼬리로 **글자 그대로 이전과 같음**. 새 `CLICritique` = 머리+"For each changed function, check the input boundaries and which of them the tests assert, quoting the assert lines as evidence."+꼬리.
+- `internal/orch/steps/mr_review_cli.go`: `cliReviewPrompt`가 `CLICritique`를 쓰고, JSON 모양은 `{"summary": "...", "findings": [...]}`(`analysis` 키와 설명 줄 삭제). `parseCLIOpinion`: `analysis`는 선택(있으면 빈 문자열이 아닌 문자열이어야 하고 버림, 없어도 됨). 그 밖의 엄격함(정확한 키, 길이·개수 제한, 근거 규칙, JSON 객체 하나)은 그대로이고, `analysis`는 여전히 `post_review`·로그·원장에 가지 않는다.
+- broker(OpenAI 프롬프트·스키마·`review_mr` 해석)는 바뀌지 않음.
+
+시험
+- 새로: `reviewprompt.TestCritiqueUnchangedForOpenAI`(이전 지시문 원문과 전체 문자열 비교), `TestCLICritiqueIsCritiqueWithoutAnalysis`, `TestCLICritiqueAsksForNoHiddenReasoning`; `steps.TestCLIPromptAsksForNoHiddenReasoning`(원인 고정: "never shown to anyone", "work the change through", "write your analysis", `"analysis"` 없음), `TestCLIPromptIsTheVerifiedOne`(실험 C 프롬프트 `testdata/cli_review_prompt_vC.txt`와 바이트 단위로 같음).
+- 고침: `TestCLIPromptIsACritiqueNotASummary`(`CLICritique`·새 모양·점검 문장 확인), `TestExtractOpinion`(`analysis` 없음은 통과로 옮김, 있을 때의 빈 값·숫자·null 거부와 다른 키 거부는 유지), `TestCLIReviewFailuresPostNothing`(`no analysis`→`bad analysis`: 빈 analysis는 거부), `TestCLIReviewPostsTheExtractedOpinion`(프롬프트에 `CLICritique`), `TestCLIReviewAnalysisNeverLeaks`(설명만: 답에 analysis가 있어도 새지 않음).
+- 변이 확인 2개: CLI 프롬프트에 분석 문단을 되돌리면 5개 시험 실패, CLI `analysis`를 다시 필수로 하면 `TestExtractOpinion` 등 실패.
+
+확인하지 못한 것: 반영 후 실서버에서 orchd가 만든 프롬프트로 Claude CLI 리뷰가 게시되는 모습(실험 C는 같은 글을 손으로 넣어 본 것), Codex CLI가 새 프롬프트로 내는 리뷰 품질.
+
+반영: **orchd만** 다시 빌드·배포(프롬프트가 orchd에 컴파일돼 있음). broker는 바뀌지 않음. 옛 orchd와 새 broker의 조합 문제 없음(`post_review` 인자 동일).
