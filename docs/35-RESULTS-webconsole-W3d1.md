@@ -758,3 +758,30 @@ base `1169863`(작업 66·67과 같은 base)에서 사용자가 작업 68을 제
 3. Draft PR #3: 본문에 "복구 작업: 작업 69의 빨간 base를 고칩니다", 충돌 없음(`CLEAN`). 사용자가 Ready로 바꿔 병합 → main `f6ff1059`.
 4. 사용자가 새 작업 71 제출(base `f6ff1059`) → `done`/`ok`, 위반 0, unit·compile의 **base·head 모두 통과**(`base_not_green` 없음), PR #4.
 즉 실패 → 진단 → 서명 복구 → PR 병합 → main 초록 복귀 → 다음 작업 정상 처리까지 실서버에서 증명됐다. 시험 저장소 정리: 열린 PR #4(작업 71)는 닫아도 된다.
+
+### GitLab 공용 배포 키 폴백 구현 (impl/glkey)
+계획: docs/48(K-D1~K-D7). 브랜치 `impl/glkey`, main 병합·서버 반영 안 함. **실제 GitLab에는 아무것도 보내지 않았다**(모든 시험은 저장소 안의 모의 GitLab `c3GL`).
+변경:
+- `GitLabAPI.AddDeployKey`(internal/broker/gitlabapi.go): `POST /projects/{id}/deploy_keys`가 `gitlab_refused`이고 상태 400·422일 때만 `sharedKeyFallback`으로 간다(본문은 여전히 안 읽음). 그 밖의 오류는 그대로 반환.
+- 새 파일 internal/broker/gitlab_shared_key.go: (1) `GET /deploy_keys?per_page=100&page=N`(최대 10쪽, 100개 미만이면 중단; 10쪽째도 가득 차면 목록이 불완전하다고 보고 실패) → 키 종류·본문(`keyBody`, 주석 무시)이 같은 항목이 **정확히 하나**일 때만 진행, 아니면 원래 POST 오류 그대로; 목록 요청 실패(403·5xx 등)도 원래 오류. (2) `POST …/deploy_keys/{key_id}/enable`(201, 본문 없음). (3) `PUT …/deploy_keys/{key_id}` 본문 `{"can_push":<bool>}`(200, false도 항상 보냄). (4) 프로젝트 키 목록(`GET /projects/{id}/deploy_keys`, 기존 허용 줄, 최대 5쪽)에서 그 id가 정확히 하나이고 본문·`can_push`가 맞는지 확인, 아니면 `badResponse()`. 되돌리기 없음(K-D3). 키 목록 내용은 메모리 비교에만 쓰고 로그·반환 없음.
+- 허용 표: 새 표 `gitlabSharedKeyRows` 3줄(`GET deploy_keys` 쿼리 `per_page,page`, `POST projects/{id}/deploy_keys/{key_id}/enable`, `PUT projects/{id}/deploy_keys/{key_id}`)을 `allowed`가 함께 본다. 기존 표(`allowlist` 9줄, `gitlabDeleteRows`, `gitlabMRRows`, `gitlabReviewRows`)는 그대로. gitlabapi.go 머리 주석에 이 표를 적었다.
+- `create_project.go`·`link_project.go`·GitHub 경로 코드 변경 없음.
+시험(internal/broker/glkey_test.go, 모의 GitLab `c3GL` 확장: 400 거절, 인스턴스 키 목록 쪽 나눔, enable, PUT, 프로젝트 키 목록·삭제):
+- `TestGLSharedKeyFallbackCreateProject`(쓰기·읽기): 요청 순서·쿼리·본문 정확, enable·PUT 본문에 키 줄 없음, 등록부 행 생성, orphan 없음.
+- `TestGLSharedKeyFallbackLinkProject`: `link_project`도 같은 폴백으로 성공.
+- `TestGLSharedKeyMatching`: 주석만 다름·주석 없음은 일치; 본문 다름·종류 다름·0개·2개·id 0은 원래 오류로 `create_partial`(단계 `deploy_key`), 로그 `http_status=400`, enable·PUT 0회.
+- `TestGLSharedKeyListPaging`: 둘째 쪽 발견, 100개 꽉 찬 쪽 뒤 빈 쪽, 10쪽째 발견, 10쪽 넘으면 실패(목록 요청 정확히 10회).
+- `TestGLSharedKeyFailures`: 목록 403·500 → 원래 오류(400); enable 403, PUT 500 → 새 호출 상태가 로그에; PUT 무시·목록에 키 없음·다른 본문 → `create_partial`(상태 없는 로그).
+- `TestGLSharedKeyNoFallbackOnOtherErrors`: 401·403·404·409·429·500·502면 목록 요청 0회.
+- `TestGLSharedKeyNothingLeaks`: 응답·로그·등록부에 토큰·모의 응답 본문·다른 키 제목·본문·키 id 경로 없음.
+- `TestGLSharedKeyDetachTakesItOffThisProjectOnly`(K-D6): 켜진 공용 키가 프로젝트 목록에서 본문으로 하나로 판정되고 `DELETE /projects/21/deploy_keys/8`만 나감(전역 DELETE 0, 인스턴스 키 유지). 코드 변경 불필요.
+- `TestGitLabSharedKeyRowsExact`: 새 표 정확히 3줄, 기존 표 크기 그대로, 이웃 경로(`/deploy_keys/{id}` 전역 GET·PUT·DELETE·PATCH, `/disable`, 쿼리 붙은 enable·PUT, 경로 이름 프로젝트, `..` 등) 거절·네트워크 0.
+- `TestGitLabSharedKeySourceShape`: 새 파일의 `"PUT"` 리터럴 1개·`http.MethodPut` 1개, DELETE·PATCH·로그·직접 전송 없음.
+- 기존 시험 수정 2곳: `TestEveryGitLabRequestIsAllowlisted`, `TestDoRefusesOffListRequests`의 "거절돼야 할 요청" 목록에 있던 `POST …/deploy_keys/{id}/enable`(이제 허용 줄)을 `/disable`·전역 `PUT /deploy_keys/5`·쿼리 붙은 enable로 바꿨다.
+게이트: `gofmt -l internal cmd` 출력 없음, `go vet`(+`GOOS=linux`) 통과, `go test ./internal/broker -count=1 -race -timeout 30m` 통과, 나머지 `./internal/... ./cmd/...` 시험 통과.
+확실하지 않은 점·판단한 것:
+- **link_project에서 enable 뒤 실패**: enable(201)이 성공한 뒤 PUT이 4xx로 거절되면 그 상태가 그대로 반환된다(계획: 로그에 새 호출의 상태). `create_project`는 어차피 `create_partial`이지만, `link_project`는 `refusedBeforeWrite`가 400·401·403·404·422를 "아무것도 안 바뀜"으로 보므로 orphan 없이 `gitlab_refused`로 끝난다 — 실제로는 키가 그 프로젝트에 켜진(읽기 전용 기본값) 상태로 남는다. 확인 단계 불일치(`badResponse`, 상태 0)와 5xx는 `link_partial`로 정상 기록된다. 계획이 호출자 변경을 금지해(K-D3) 고치지 않았다; 필요하면 enable 이후 오류를 상태 없는 오류로 바꾸거나 link 쪽에서 구분하는 후속 작업이 필요하다.
+- K-D5가 허용한 고정 한 줄 로그("이미 있는 공용 배포 키를 이 프로젝트에 켰습니다")는 넣지 않았다(`GitLabAPI`에 로거가 없고 필수가 아님).
+- 인스턴스 목록의 한 항목이라도 `id`·`title`·`key`가 빠지면 기존 `decodeKeys` 규칙대로 그 쪽 전체를 못 쓰는 것으로 보고 폴백 실패(원래 오류)로 처리한다. 실제 GitLab 응답에는 모두 있다고 계획에 적혀 있다.
+- enable 응답 본문은 검사하지 않는다(상태 201만); 최종 확인은 프로젝트 키 목록으로 한다.
+- 키 목록은 기본(`apiPerPage`=100) 단위로 받고, 프로젝트 키 확인은 기존 `apiMaxPages`(5쪽)를 쓴다. 실제 GitLab 19.0.8에서 이 순서를 돌려 보지는 않았다(계획의 수동 시험 결과만 근거).
