@@ -838,3 +838,7 @@ broker만 교체(실행 중 작업 0개 확인 후): `7ab5d22b…` → `93a865f3
 ### 서버 반영: GitLab 구성원 명령 허용 (2026-11-17 23:06 KST)
 broker `0453e4e8…` → `81703fce…`(병합 `0bc509e`, docs/50), 실행 중 작업 0개 확인 후. `/etc/orch-broker/broker.json`의 `pr_commands`에 `gitlab_member_review_min_level: 30`, `gitlab_member_revise_min_level: 30` 두 항목만 추가(기존 `authors`·`revise_authors`·`list_per_hour`·`gitlab_web_urls` 유지, `root:root` 644 유지). 후보 파일을 새 바이너리 `-check`(서비스 사용자)로 먼저 검증. 백업 `/root/backup-gm28/`(`orch-broker.before`, `broker.json.before`), 등록부 sha `a306f89f`·정책·orchd 불변, broker·orchd active, API 200, 콘솔 200. 되돌리기: 백업 두 파일 복원 + broker 재시작(두 항목만 지워도 규칙이 꺼짐).
 아직 못 본 것: 실제 GitLab `members/all/{user_id}` 응답 모양(가정)과 Developer 이상 구성원의 `/orch review`·`/orch revise`, Reporter·Guest 거절.
+
+### 실서버 확인: GitLab 구성원의 `/orch review` (2026-11-17)
+`gl-test-project` MR !1(작업 73)에 `root` 계정이 코멘트 `/orch review`(id 799)를 달았다. `root`는 `broker.json`의 `authors`·`revise_authors`에 **없고**(확인함), GitLab `GET /projects/13/members/all/1`이 `200 {id:1, username:root, state:active, access_level:50}`을 준다(읽기로 직접 확인: 응답 모양이 가정과 같고 broker의 엄격 해석을 통과). 폴링 주기 안(약 1분)에 orchd가 `pr command review task 73 comment 799 reviewer all: accepted`를 기록하고 OpenAI·Claude·Codex 코멘트가 새 마커(`req:799`)로 MR에 올라왔다(코멘트 id 800~802). 원장 `pr_command` accepted(코멘트 id만, 작성자·글 없음). 즉 명시 목록에 없는 Owner(권한 50 ≥ 30)가 구성원 규칙으로 허용됐다.
+못 본 것: Reporter(20)·Guest(10) 거절(해당 계정 필요), `/orch revise` 실서버(GitLab), 구성원 조회 실패 시 로그.
