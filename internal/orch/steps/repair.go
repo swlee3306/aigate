@@ -58,7 +58,7 @@ const (
 	// repairPerHour caps started repairs per rolling hour (R-D1).
 	repairPerHour = 3
 	// repairGoalPrefix is the prompt prefix (the console's form).
-	repairGoalPrefix = "Goal: "
+	repairGoalPrefix   = "Goal: "
 	maxRepairLinkBytes = 4 << 10
 
 	// Repair codes (API answers and the repair ledger record).
