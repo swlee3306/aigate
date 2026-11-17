@@ -200,6 +200,9 @@ var defaultOpTimeouts = map[string]time.Duration{
 	"delete_remote_repo": 45 * time.Second,
 	"remove_deploy_key":  60 * time.Second,
 	"clear_orphan":       10 * time.Second,
+
+	// docs/47: signature check only (no provider call, no registry write).
+	"authorize_repair": 10 * time.Second,
 }
 
 // State is the broker's mutable limit state.
@@ -406,6 +409,9 @@ func New(cfg Config, o Options) (*Server, error) {
 		"delete_remote_repo": s.deleteRemoteRepoHandler,
 		"remove_deploy_key":  s.removeDeployKeyHandler,
 		"clear_orphan":       s.clearOrphanHandler,
+
+		// docs/47: verify and spend a signed repair_task (writes nothing).
+		"authorize_repair": s.authorizeRepairHandler,
 	}
 	return s, nil
 }
