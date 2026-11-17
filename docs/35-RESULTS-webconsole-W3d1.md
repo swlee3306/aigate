@@ -738,3 +738,9 @@ docs/47의 R-D1~R-D10대로 구현했다. 빨간 base 때문에 `verification_in
 - **`repair_head_failing`**: base `1169863`(`greeting`이 "bye"를 돌려줘 `test_greeting`이 단언으로 실패), 복구 67(지시문 "README.md에 한 줄만 추가"). 보고서 위반 `repair_head_failing`("head에서 실패하는 테스트가 남아 있습니다", ids `test_app::test_greeting`), verdict `behavior_failure`, `approvals: []`, 작업 `failed`. unit base·head 모두 failed 1, `base_not_green`은 위반으로 안 나옴(복구 모드 완화는 유지, head 실패만 잡음).
 - 관찰: 진단(1단계)은 base `1169863`에서도 옛 커밋(`57bef89`)의 이름 변경을 원인으로 설명했다(최근 커밋 제목만 근거로 삼는 한계, 지시문은 사람이 쓰므로 결과에는 영향 없음). 진단 품질 개선 후보: 실패한 시험 출력을 근거에 포함.
 - 남은 시험 저장소 상태: main `1169863`(빨강), 열린 복구 PR #1(작업 61), #2(작업 63). 병합은 사람이 한다. 복구 PR은 오래된 base 위에 있어 지금은 main과 충돌할 수 있으니 시험이 끝났다면 닫아도 된다.
+
+### 진단 근거에 시험 출력 포함 (2026-11-17, 로컬 main, 서버 반영 전)
+원인: 게이트의 `withCause`(internal/gate/exec.go)가 `base_not_green`에 출력 꼬리를 `hasCause`(결과 없음·오류·시간 초과·파싱 실패)일 때만 붙였다. 실서버 작업 66(base `1169863`)처럼 시험이 **실행되어 단언으로 실패**한 base(결과가 있고 오류가 없음)는 위반 문장이 `(rc=1, passed=0, failed=1)` 숫자뿐이라 진단 모델이 실패 출력을 못 보고 옛 커밋 제목(`57bef89 Rename greeting…`)을 근거로 골랐다.
+변경: `base_not_green`은 base의 출력 꼬리가 있으면 항상 ` | 출력 끝: …`을 붙인다(기존 정화·마스킹·1500바이트 상한 그대로, 규칙 이름·판정 불변). 진단 쪽(`diagnoseViolations`)은 이미 꼬리를 위반별 1.5 KiB·합계 4 KiB로 사실에 넣고 브로커가 evidence를 그 글에서 검증하므로 변경 없음, 진단 지시문(출력 먼저 읽기)도 그대로.
+시험: `TestBaseNotGreenDetailCarriesFailingOutput`(고치기 전 실패 확인: 실서버와 같은 문장 → 고친 뒤 통과). 전체 트리 `-race`·gofmt·go vet(+linux)·웹 365 통과.
+영향: 보고서(.json)의 `base_not_green` detail 문장이 길어진다(꼬리 포함); 복구 모드 완화와 게이트 판정은 그대로. 서버 반영은 orchd(게이트를 부르는 쪽, orch 바이너리가 게이트 포함이면 해당 바이너리)를 교체해야 하며 아직 안 했다. 반영 뒤 확인 방법: base `1169863`에서 새 작업을 제출해 진단 근거가 `AssertionError: assert 'bye' == 'hello'`류 시험 출력인지 본다.

@@ -127,7 +127,14 @@ func hasCause(i rules.RunInfo) bool {
 func withCause(v rules.Violation, base, head rules.RunInfo) rules.Violation {
 	side := head
 	switch v.Rule {
-	case "base_unreliable", "base_not_green":
+	case "base_not_green":
+		// The base ran and its tests failed: the printed failure (the
+		// assertion) is the cause, even though results exist.
+		if base.Tail != "" {
+			v.Detail += " | 출력 끝: " + base.Tail
+		}
+		return v
+	case "base_unreliable":
 		side = base
 	case "no_tests_ran", "parse_failed", "timeout", "setup_or_collection_error":
 	case "runner_error": // results exist but do not explain the exit status

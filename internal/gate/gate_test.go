@@ -1192,3 +1192,31 @@ func TestLedgerRunResultRules(t *testing.T) {
 		}
 	}
 }
+
+// A red base whose check ran and failed (results exist, no error) still shows
+// the printed output in base_not_green, so a diagnosis can read the failing
+// assertion instead of guessing from the history.
+func TestBaseNotGreenDetailCarriesFailingOutput(t *testing.T) {
+	e := setup(t)
+	write(t, e.repo, ".aigate.yml", "version: 1\nchecks:\n  - id: unit\n    adapter: exit-code\n    command: [\"sh\", \"-c\", \"echo \\\"FAILED test_app.py::test_greeting - AssertionError: assert 'bye' == 'hello'\\\" >&2; exit 1\"]\n    timeout: 20s\n")
+	c := commit(t, e.repo, "red base")
+	write(t, e.repo, "x.txt", "x")
+	commit(t, e.repo, "head")
+	r, err := Run(context.Background(), e.opts(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, v := range r.Violations {
+		if v.Rule != "base_not_green" {
+			continue
+		}
+		found = true
+		if !strings.Contains(v.Detail, " | 출력 끝: ") || !strings.Contains(v.Detail, "AssertionError: assert 'bye' == 'hello'") {
+			t.Errorf("base_not_green detail lacks the failing output: %q", v.Detail)
+		}
+	}
+	if !found {
+		t.Fatalf("no base_not_green in %s %+v", r.Category, r.Violations)
+	}
+}
