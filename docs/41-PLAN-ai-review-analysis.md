@@ -18,3 +18,6 @@
 - **`analysis`가 새지 않음**: 모델 응답 안의 analysis 문자열(식별 가능한 표식)이 코멘트 본문, `post_review`로 보내는 인자, 로그 출력, 원장 한 줄 어디에도 없다(OpenAI·CLI 두 경로).
 - orchd CLI: JSON 추출이 `analysis`를 받아들이고 버리며, `post_review` 인자는 11개 키 그대로(analysis 없음).
 - 게이트: gofmt, go vet(+GOOS linux), 바뀐 패키지 `-race`(전체 트리는 컨트롤러가), 웹 테스트 변화 없음.
+
+## 2026-11-17 추가: `analysis`는 OpenAI 경로만
+실서버에서 Claude CLI 리뷰어가 이 계획의 분석 문단("Before the findings, write your analysis in \"analysis\" (it is never shown to anyone; …)")과 JSON 키 `analysis`가 든 프롬프트에 대해 rc=1로 끝났다(Claude 안전장치가 `[reasoning_extraction]`으로 분류). 그래서 A-D1·A-D2의 `analysis` 필드와 분석 지시는 **OpenAI 경로(`review_mr`)에만** 남긴다. orchd의 CLI 리뷰어(claude, codex) 프롬프트는 `reviewprompt.CLICritique`(분석 문단 대신 점검 한 문장, 나머지 규칙은 같은 글)를 쓰고 모양은 `{"summary", "findings"}`이며, CLI 답의 `analysis`는 선택(있으면 검사하고 버림)이다. A-D3 규칙은 두 경로 모두 그대로. 경위·실험은 `35`의 "Claude CLI 리뷰어 프롬프트 수정".

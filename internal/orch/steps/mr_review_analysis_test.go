@@ -15,8 +15,9 @@ import (
 	"aigate/internal/orch/vm"
 )
 
-// docs/41 A-D1: a CLI reviewer's "analysis" is accepted and dropped right
-// after extraction. Through the whole hook (startReview -> BrokerMR ->
+// docs/41 A-D1: a CLI reviewer's "analysis" (optional since docs/35: the CLI
+// prompt no longer asks for it, but a reviewer may still add one) is accepted
+// and dropped right after extraction. Through the whole hook (startReview -> BrokerMR ->
 // post_review -> ledger) it never reaches the post_review arguments, orchd's
 // log or the orch ledger.
 func TestCLIReviewAnalysisNeverLeaks(t *testing.T) {
