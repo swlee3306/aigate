@@ -388,6 +388,40 @@ export async function signRegistryChange(message, signer) {
   return signWithPasskey(challenge, signer);
 }
 
+// --- the repair message (docs/47) ------------------------------------------
+
+// A repair_task message has exactly the six lines of an aigate-registry-v1
+// message (signing.RegistryMessage.Text) with the action repair_task. It has
+// its own pattern so REGISTRY_MESSAGE_RE above stays byte-identical: a
+// registry screen never accepts a repair message, and a repair screen accepts
+// nothing else.
+const REPAIR_MESSAGE_RE = new RegExp('^aigate-registry-v1\\n' +
+  'action: (repair_task)\\n' +
+  'subject: ([a-z][a-z0-9-]{0,39})\\n' +
+  'change: ([0-9a-f]{64})\\n' +
+  'request: ([0-9a-f]{32})\\n' +
+  'issued: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\\n$');
+
+// checkRepairMessage throws unless message is a canonical repair_task message
+// and returns its fields {action, subject, change, request, issued}.
+export function checkRepairMessage(message) {
+  if (typeof message !== 'string' || message === '') throw new WebAuthnError('no_message');
+  if (message.length > MAX_MESSAGE) throw new WebAuthnError('bad_message');
+  if (HOSTILE_RE.test(message)) throw new WebAuthnError('hostile_message');
+  const m = REPAIR_MESSAGE_RE.exec(message);
+  if (!m) throw new WebAuthnError('bad_message');
+  const [, action, subject, change, request, issued] = m;
+  return { action, subject, change, request, issued };
+}
+
+// signRepairChange is signRegistryChange for a repair_task message (the
+// caller checks that it says what the screen says: repair.js does).
+export async function signRepairChange(message, signer) {
+  checkRepairMessage(message);
+  const challenge = await sha256(new TextEncoder().encode(message));
+  return signWithPasskey(challenge, signer);
+}
+
 // --- login ---------------------------------------------------------------
 
 const QUIET = { quiet401: true }; // a refused login is not an expired session

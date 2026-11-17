@@ -1302,6 +1302,7 @@ func TestConstantsAgreeWithWeb(t *testing.T) {
 	t.Run("w3e", checkW3eConstants)
 	t.Run("w3f", checkW3fConstants)
 	t.Run("switches", checkSwitchConstants) // docs/42
+	t.Run("repair", checkRepairConstants)   // docs/47
 
 }
 

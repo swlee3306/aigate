@@ -27,6 +27,10 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+v1Prefix+"/tasks/{id}/report", h.report)
 	mux.HandleFunc("GET "+v1Prefix+"/tasks/{id}/diff", h.diff)
 	mux.HandleFunc("GET "+v1Prefix+"/tasks/{id}/diagnosis", h.diagnosis) // docs/43
+	// docs/47: the signed repair task (repair.go).
+	mux.HandleFunc("GET "+v1Prefix+"/tasks/{id}/repair", h.repairStatus)
+	mux.HandleFunc("POST "+v1Prefix+"/tasks/{id}/repair/propose", h.requireWrite(h.repairPropose))
+	mux.HandleFunc("POST "+v1Prefix+"/tasks/{id}/repair/apply", h.requireWrite(h.repairApply))
 	mux.HandleFunc("GET "+v1Prefix+"/approvals", h.approvals)
 	mux.HandleFunc("GET "+v1Prefix+"/approvals/{id}", h.approvalGet)
 	mux.HandleFunc("POST "+v1Prefix+"/approvals/{id}/reverify", h.requireWrite(h.reverify))

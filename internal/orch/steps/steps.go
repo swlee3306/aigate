@@ -201,6 +201,8 @@ type Provider struct {
 	submitter     submitFuncs
 	noticeTimeout time.Duration
 	notices       sync.WaitGroup
+	// docs/47: one repair check-and-create at a time (repair.go).
+	repairMu sync.Mutex
 }
 
 // NewProvider validates cfg and fills the defaults.
@@ -431,9 +433,11 @@ func (p *Provider) verify(ctx context.Context, t store.Task) (machine.Outcome, e
 			}
 		}
 	}
+	// docs/47: repair mode only from this task's own signed repair link.
+	repairBase := p.repairBaseFor(ctx, t)
 	gateStart := p.now()
 	r, err := p.cfg.Gate(ctx, gate.Options{Repo: t.Repo, Base: t.Base, Head: t.HeadSHA,
-		TaskClass: t.Class, HomeDir: p.cfg.GateHome, Executor: ex})
+		TaskClass: t.Class, HomeDir: p.cfg.GateHome, Executor: ex, RepairBase: repairBase})
 	gateWall := p.now().Sub(gateStart)
 	if err != nil {
 		return machine.Outcome{}, fmt.Errorf("gate: %w", err)

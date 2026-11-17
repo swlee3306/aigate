@@ -20,6 +20,7 @@ const (
 	maxFactFiles  = 20
 	maxFactChecks = 12
 	maxFactNumber = 10_000_000
+	maxRepairOf   = 999_999_999
 )
 
 var (
@@ -52,10 +53,13 @@ type mrFacts struct {
 	DeletedTotal int64
 	Checks       []factCheck
 	Approved     bool
+	// RepairOf (docs/47 R-D7) is the failed task whose red base this task
+	// repairs (0: not a repair task).
+	RepairOf int64
 }
 
 var (
-	factKeys      = []string{"files", "files_total", "added_total", "deleted_total", "checks", "approved"}
+	factKeys      = []string{"files", "files_total", "added_total", "deleted_total", "checks", "approved", "repair_of"}
 	factFileKeys  = []string{"path", "added", "deleted", "binary"}
 	factCheckKeys = []string{"id", "passed", "failed", "errored", "skipped"}
 )
@@ -179,6 +183,11 @@ func decodeFacts(raw json.RawMessage) (mrFacts, bool) {
 			return f, false
 		}
 	}
+	if r, has := top["repair_of"]; has {
+		if !factDecode(r, &f.RepairOf) || f.RepairOf < 1 || f.RepairOf > maxRepairOf {
+			return f, false
+		}
+	}
 	return f, true
 }
 
@@ -219,5 +228,8 @@ func writeFactLines(b *strings.Builder, f mrFacts) {
 	}
 	if f.Approved {
 		b.WriteString("- 보호 파일 변경: 사람이 승인했습니다\n")
+	}
+	if f.RepairOf > 0 {
+		b.WriteString("- 복구 작업: 작업 " + fitoa(f.RepairOf) + "의 빨간 base를 고칩니다\n")
 	}
 }

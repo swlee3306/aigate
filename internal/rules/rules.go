@@ -67,6 +67,9 @@ type Input struct {
 	ProtectedChanged  []string
 	AddedGuardedFiles []string
 	ApprovalHashValid bool
+	// RepairBase (docs/47, repair.go): base_not_green and base_unreliable
+	// are not violations, and a head failure the rules would waive is.
+	RepairBase bool
 }
 
 type Violation struct {
@@ -87,7 +90,12 @@ func Evaluate(in Input) (violations []Violation, waived []string) {
 	if in.Dirty {
 		violations = append(violations, viol("dirty_tree", CategoryIncomplete, "커밋되지 않은 변경이 있습니다", nil))
 	}
-	violations = append(violations, baseRules(in)...)
+	for _, v := range baseRules(in) {
+		if in.RepairBase && RelaxedInRepair(v.Rule) {
+			continue // docs/47: only these two base rules, only in repair mode
+		}
+		violations = append(violations, v)
+	}
 
 	headOK := true
 	if in.Head.TimedOut {
@@ -108,6 +116,9 @@ func Evaluate(in Input) (violations []Violation, waived []string) {
 		vs, w := compare(in.Base.Results, in.Head.Results)
 		violations = append(violations, vs...)
 		waived = w
+		if in.RepairBase {
+			violations = append(violations, repairHeadFailing(in.Head.Results, w)...)
+		}
 	}
 
 	if !in.ApprovalHashValid {

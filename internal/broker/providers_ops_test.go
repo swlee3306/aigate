@@ -451,12 +451,13 @@ func TestOpAllowlist(t *testing.T) {
 		"set_flag": true, "set_token": true, "delete_token": true, "providers": true, "list_groups": true, "set_provider": true,
 		"delete_provider": true, "create_group": true, "create_project": true, "link_project": true, "attach_remote": true,
 		"remove_project": true, "delete_remote_repo": true, "remove_deploy_key": true, "clear_orphan": true,
-		"review_mr":     true, // docs/38
-		"post_review":   true, // docs/39
-		"diagnose_base": true, // docs/43
-		"list_commands": true, // docs/45
-		"post_notice":   true, // docs/46
-		"disable_flag":  true} // docs/42
+		"review_mr":        true, // docs/38
+		"post_review":      true, // docs/39
+		"diagnose_base":    true, // docs/43
+		"list_commands":    true, // docs/45
+		"post_notice":      true, // docs/46
+		"authorize_repair": true, // docs/47
+		"disable_flag":     true} // docs/42
 	for op := range c.s.Handlers {
 		if !want[op] {
 			t.Fatalf("unexpected op registered: %s", op)

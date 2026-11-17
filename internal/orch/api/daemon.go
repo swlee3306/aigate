@@ -274,6 +274,11 @@ func NewDaemon(cfg Config, st *store.Store, p StepProvider) (*Daemon, error) {
 	}); ok {
 		ss.SetSubmitter(h.submitInternal, h.cancelInternal)
 	}
+	// docs/47: the signed repair task (the provider creates it through the
+	// submitter wired just above).
+	if rs, ok := p.(repairService); ok {
+		h.repair = rs
+	}
 	log.Printf("orchd: socket uids allowed: %v", sortedUIDs(h.socketUIDs))
 	return &Daemon{cfg: cfg, st: st, m: m, handler: h, ready: make(chan struct{}),
 		httpBind: bind, allowedHosts: hosts,

@@ -205,6 +205,12 @@ func (b *BrokerMR) collectFacts(ctx context.Context, t store.Task) map[string]an
 			}
 		}
 	}
+	// docs/47 R-D7: a repair task's PR names the task whose base it repairs.
+	if b.ReportDir != "" {
+		if l, found, err := readRepairLink(RepairPath(b.ReportDir, t.ID), t.ID); err == nil && found {
+			facts["repair_of"] = l.Parent
+		}
+	}
 	if len(facts) == 0 {
 		return nil
 	}

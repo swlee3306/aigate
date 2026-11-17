@@ -36,6 +36,11 @@ type Options struct {
 	// Initial requests initial mode explicitly (no base; head-only green
 	// check, config read from head). Base must then be empty.
 	Initial bool
+	// RepairBase runs a compare in repair mode (docs/47 R-D5, R-D6; see
+	// rules/repair.go): base_not_green and base_unreliable are relaxed and
+	// the change must stay within the repair caps. Only orchd sets it, from
+	// a signed <task>.repair.json; .aigate.yml and the aigate CLI cannot.
+	RepairBase bool
 	// Executor runs the checks; nil means a LocalExecutor. Run prepares it
 	// but does not close it: the caller owns an Executor it passes in.
 	Executor Executor
@@ -429,6 +434,8 @@ func Run(ctx context.Context, o Options) (report.Report, error) {
 	switch {
 	case o.Initial && o.Base != "":
 		return report.Report{}, errors.New("initial mode takes no base")
+	case o.Initial && o.RepairBase:
+		return report.Report{}, errors.New("repair mode needs a base")
 	case o.Initial:
 	default:
 		if base, err = resolveBase(top, o.Base, head); err != nil {
@@ -494,12 +501,16 @@ func Run(ctx context.Context, o Options) (report.Report, error) {
 		return report.Report{}, fmt.Errorf("read saved report: %w", err)
 	}
 	sum := sha256.Sum256(saved)
-	if err := ledger.Append(LedgerPath(home, repoID), "run_result", repoID, map[string]any{
+	payload := map[string]any{
 		"report": short(head), "category": string(r.Category), "base": r.Base, "head": head,
 		"task_class": tc, "initial": r.Initial, "checks": counts,
 		"config_hash": r.ConfigHash, "report_sha256": hex.EncodeToString(sum[:]),
 		"rules": ruleNames(r.Violations),
-	}, time.Now().UTC()); err != nil {
+	}
+	if o.RepairBase {
+		payload["repair_base"] = true // docs/47: the run's base rules were relaxed
+	}
+	if err := ledger.Append(LedgerPath(home, repoID), "run_result", repoID, payload, time.Now().UTC()); err != nil {
 		return report.Report{}, fmt.Errorf("ledger (report %s was saved but is not bound; `aigate check` will reject it): %w", path, err)
 	}
 	return r, nil
@@ -602,6 +613,16 @@ func runCompare(ctx context.Context, ex Executor, o Options, home, repoID, top, 
 	if !hasRequired(cfg) {
 		add(noRequired())
 	}
+	if o.RepairBase {
+		// docs/47 R-D6: the repair's scope, base..head as committed.
+		ds, err := gitx.DiffSize(top, base, head)
+		if err != nil {
+			return fmt.Errorf("repair scope: %w", err)
+		}
+		if v, over := rules.RepairScope(ds.Files, ds.Lines, ds.Binary); over {
+			add(v)
+		}
+	}
 	// All base runs first, then all head runs: head code must not run before
 	// any base run, or it could poison shared state ($TMPDIR, caches) and turn
 	// base results into waived failures.
@@ -624,7 +645,7 @@ func runCompare(ctx context.Context, ex Executor, o Options, home, repoID, top, 
 		r.Checks = append(r.Checks, report.CheckResult{ID: c.ID, Base: bs, Head: hsum})
 		counts[c.ID] = map[string]any{"head_passed": hsum.Counts.Passed, "head_failed": hsum.Counts.Failed}
 
-		in := rules.Input{CheckID: c.ID, Required: c.Required, Base: bi, Head: hi, ApprovalHashValid: true}
+		in := rules.Input{CheckID: c.ID, Required: c.Required, Base: bi, Head: hi, ApprovalHashValid: true, RepairBase: o.RepairBase}
 		vs, waived := rules.Evaluate(in)
 		for _, v := range vs {
 			if isRepoLevel(v.Rule) || !c.Required {
