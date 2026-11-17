@@ -615,3 +615,23 @@ GPU 서버(`gpu-server`, 192.168.1.129) 종료: 읽기 전용 확인(GPU 사용�
 사용자 요청("Codex 리뷰어도 켜줘")으로 정책만 바꿨다(코드·바이너리 변경 없음): `ai_review_reviewers: [openai, claude]`를 `[openai, claude, codex]`로, 백업 `/root/backup-cx21/policy.yml.before`, 진행 중 작업 없음에서 orchd 재시작, `orch:orch 600` 유지, 정책 해시 `8bc307c0…`에서 `1dbcad66…`로, `GET /policy`가 세 리뷰어를 돌려줌, 로그 오류 0. 켜기 전에 검증된 CLI 프롬프트(실험 C)를 래퍼로 Codex에 실제로 돌려 `rc=0`, JSON 객체 하나, 키 `summary`·`findings`, 지적 1개와 근거(diff 원문) 확인.
 실서버 확인: PR #6(작업 57)에 `/orch review codex` → `accepted`, `post_review ok 2.7s`, `reviewer:codex req:<코멘트 id>` 마커의 한국어 코멘트(경계값 시험 부족 지적, 근거 `assert apply_discount(100, 0.5) == 50`가 코드 칸으로). 또 PR #7에 한 시간 안에 네 번째 명령(`/orch review codex`)을 달자 `rate_limited`로 처리됐다(PR당 시간당 3회 제한이 설계대로 동작; 처리한 코멘트 id는 다시 시도하지 않으므로 한도가 풀린 뒤 새 코멘트를 달아야 한다). 이제 새 PR마다 자동 리뷰 코멘트가 OpenAI, Claude, Codex 순으로 세 개 올라온다(구독 한도는 에이전트 작업과 공유).
 알려진 한계(그대로): Codex 읽기 전용 샌드박스는 `agent` 사용자가 읽을 수 있는 파일(다른 작업 폴더 포함)을 읽는 것까지는 막지 않는다(빈 폴더 실행으로 완화). 롤백: `policy.yml.before` 복원 후 orchd 재시작(또는 정책에서 `codex`만 빼기).
+
+### 작은 정리 두 가지 (로컬 브랜치 impl/tidy, 서버 반영 전)
+실서버에서 본 흠 두 개(위 두 절)를 고쳤다. 아직 어느 서버에도 반영하지 않았다.
+
+1) 리뷰 설명문의 `<`·`>` (broker, `internal/broker/review.go`)
+- 바뀐 것: 리뷰 코멘트의 요약(summary)과 지적 설명(note)에서 `<`는 `&lt;`, `>`는 `&gt;`로 남긴다("rate > 1" → "rate &gt; 1", GitHub에는 `>`로 보인다). 괄호와 같은 방식(사설 영역 대리 문자로 바꾼 뒤 `cleanLine`, 끝나고 엔티티로)이고, 입력에 있던 대리 문자는 먼저 지운다. `cleanLine`이 `&`를 모두 지우므로 모델이 직접 쓴 `&lt;`·`&amp;`는 `lt;`·`amp;` 글자가 되고, 결과에 있는 엔티티는 우리가 만든 두 가지뿐이다. 길이 제한(요약 300, 설명 200)은 엔티티를 4글자로 세고 엔티티 중간에서 자르지 않는다. 백틱·`[`·`]`·`@`·`#`·`://`·`www.`·제어/서식 문자 제거, GH-n 처리, 근거(코드 칸) 정화, `cleanDiagnoseText`(진단), MR 제목·본문의 `cleanLine`, 코멘트 줄 구성은 바뀌지 않았다.
+- 새 시험: `TestReviewProseAngleEntities`(`rate > 1`·`a <= b`·`x >= 0` 왕복, `<b>bold</b>`·`<script>`·`<http://x>`·`<img src=x>`가 날 `<`·`>` 없는 글자로, 모델이 쓴 `&lt;`·`&amp;`·`&#60;`가 엔티티로 남지 않음(`&` 수 = 우리 엔티티 수), `<` 300개 등에서 길이 제한과 엔티티가 잘리지 않음, 진단·`cleanLine` 불변, 코멘트 전체가 비밀 검사 통과·줄 수 8).
+- 고친 시험: `TestReviewProseKeepsParentheses`(`<b>x</b>` 줄의 기대값이 엔티티 형태로), `TestReviewOutputSanitized`(설명 `"@#\`<>"`·요약 `"@#<>\`"`은 이제 `&lt;&gt;`로 비지 않으므로 "정화 후 빈 글" 확인용 입력을 `"@#\`[]"`로 바꿈; 날 `<`·`>` 금지는 그대로이고 "`&`는 우리 엔티티의 시작뿐" 확인 추가), `TestPostReviewSanitizesTheOpinion`(요약에 `rate > 1`·모델이 쓴 `&lt;i&gt;`를 넣고 게시 본문의 요약 줄 전체와 엔티티 수(`&lt;` 2, `&gt;` 3, `&` 5)를 확인).
+- 알려진 끝: `<>`만 있는 요약·설명은 이제 비지 않아(`&lt;&gt;`) 그대로 게시된다.
+- 변이 확인: `<`를 날로 내보내면 4개 시험 실패, 모델이 쓴 `&lt;`를 엔티티로 통과시키면 2개 시험 실패.
+
+2) 등록부에서 지워진 프로젝트의 PR 명령 폴링 (orchd, `internal/orch/steps/pr_commands.go`)
+- 바뀐 것: `list_commands`가 `repo_not_mapped`로 답하면 `pr_closed`처럼 그 작업의 폴링을 멈춘다. 상태 파일 `<task>.commands.json`에 `closed:true`와 `reason:"repo_not_mapped"`를 쓰고(`omitempty`라 `pr_closed` 파일은 이전과 바이트 단위로 같다; 읽을 때 reason은 비었거나 `repo_not_mapped`+`closed:true`만 허용), 로그 한 줄 `orchd: pr commands: task <n> repo not mapped, polling stopped`, 재시작 뒤에도 다시 묻지 않는다. 다른 코드(시간 초과, upstream 오류, switched_off, bad_request 등)는 그대로 다음 회차에 다시 시도한다.
+- 새 시험: `TestPRCommandsRepoNotMappedStopsPolling`(한 번만 묻고, 상태 파일 내용, 재시작한 provider도 묻지 않음, 로그는 정확히 그 한 줄로 댓글 글·작성자·리뷰어 이름 없음, `pr_command` 원장 기록 없음, 잘못된 reason 거부), `TestPRCommandsTransientListCodesKeepPolling`(`timeout`·`upstream_error`·`switched_off`·`bad_request`·`registry_unavailable`·`rate_limited`는 세 번 다 묻고 상태 파일·원장 기록 없음, 로그는 코드만).
+- 변이 확인: `repo_not_mapped`에서 계속 폴링하게 하면 `TestPRCommandsRepoNotMappedStopsPolling` 실패.
+- 되돌림 주의: 새 형식(reason 있음) 파일을 옛 orchd가 읽으면 "읽을 수 없음"으로 그 작업을 건너뛴다(결과적으로 폴링 안 함, 같은 댓글을 두 번 처리할 일 없음).
+
+확인하지 못한 것: 실제 모델 출력에 `<`·`>`가 들어간 리뷰가 서버에서 게시되는 모습과 GitHub가 `&lt;`·`&gt;`를 글자로 보여주는지(GitHub 마크다운 규칙상 그렇게 보일 것으로 예상, 직접 확인 안 함), 실서버 작업 50의 폴링이 실제로 멈추는지.
+
+반영: 1)은 **broker**, 2)는 **orchd**를 다시 빌드·배포해야 한다. 둘은 서로 독립(어느 한쪽만 반영해도 됨).
