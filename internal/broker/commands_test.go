@@ -18,6 +18,9 @@ import (
 // must never appear in a response or a log line.
 const cmdCanary = "CANARY-CMD-TEXT-7f3a"
 
+// revHeadJSON is the "head" field of a list_commands answer (docs/46).
+const revHeadJSON = `"head":"` + revHead + `"`
+
 type cmdComment struct {
 	id     int64
 	author string
@@ -141,7 +144,7 @@ func TestCommandGrammar(t *testing.T) {
 		{"/orch review!", "", false},
 		{"please /orch review", "", false},
 		{"/orch review, thanks", "", false},
-		{"/orch revise fix it", "", false},
+		{"/orch revise fix it", "", false}, // a revise (docs/46), not a review: findCommand is review-only
 		{"/orch merge", "", false},
 		{"`/orch review`", "", false},
 		{"> /orch review", "", false},
@@ -178,7 +181,7 @@ func TestListCommandsGitHubReturnsOnlyStructuredValues(t *testing.T) {
 		{8, "alice", "/orch review gpt " + cmdCanary, false},                       // not the grammar
 	}
 	c.wantList(c.listArgs("webapp-local", 41),
-		`{"commands":[{"comment_id":7,"author":"ALICE","reviewer":"codex"},{"comment_id":6,"author":"bob","reviewer":"claude"},{"comment_id":1,"author":"alice","reviewer":""}]}`)
+		`{"commands":[{"comment_id":7,"author":"ALICE","reviewer":"codex","command":"review"},{"comment_id":6,"author":"bob","reviewer":"claude","command":"review"},{"comment_id":1,"author":"alice","reviewer":"","command":"review"}],`+revHeadJSON+`}`)
 	_, raw := c.list(c.listArgs("webapp-local", 41))
 	if strings.Contains(raw, cmdCanary) || strings.Contains(raw, "mallory") {
 		t.Fatalf("reply carries comment text: %s", raw)
@@ -206,9 +209,9 @@ func TestListCommandsAtMostFiveNewestFirst(t *testing.T) {
 	}
 	c.ghC = append(c.ghC, cmdComment{10, "alice", "/orch review codex", false}) // a repeated id counts once
 	c.wantList(c.listArgs("webapp-local", 41), `{"commands":[`+
-		`{"comment_id":80,"author":"alice","reviewer":""},{"comment_id":70,"author":"alice","reviewer":""},`+
-		`{"comment_id":60,"author":"alice","reviewer":""},{"comment_id":50,"author":"alice","reviewer":""},`+
-		`{"comment_id":40,"author":"alice","reviewer":""}]}`)
+		`{"comment_id":80,"author":"alice","reviewer":"","command":"review"},{"comment_id":70,"author":"alice","reviewer":"","command":"review"},`+
+		`{"comment_id":60,"author":"alice","reviewer":"","command":"review"},{"comment_id":50,"author":"alice","reviewer":"","command":"review"},`+
+		`{"comment_id":40,"author":"alice","reviewer":"","command":"review"}],`+revHeadJSON+`}`)
 }
 
 func TestListCommandsInertWithoutAuthors(t *testing.T) {
@@ -259,7 +262,7 @@ func TestListCommandsGitLab(t *testing.T) {
 		{12, "carol", "/orch review", true}, // a system note
 		{13, "dave", "/orch review", false},
 	}
-	c.wantList(c.listArgs("glproj", 7), `{"commands":[{"comment_id":11,"author":"carol","reviewer":"openai"}]}`)
+	c.wantList(c.listArgs("glproj", 7), `{"commands":[{"comment_id":11,"author":"carol","reviewer":"openai","command":"review"}],`+revHeadJSON+`}`)
 }
 
 func TestListCommandsStrictArgsAndLimit(t *testing.T) {
@@ -286,8 +289,8 @@ func TestListCommandsStrictArgsAndLimit(t *testing.T) {
 	if len(c.ghSeen()) != 0 {
 		t.Fatal("a refused request reached GitHub")
 	}
-	c.wantList(c.listArgs("webapp-local", 41), `{"commands":[]}`)
-	c.wantList(c.listArgs("webapp-local", 41), `{"commands":[]}`)
+	c.wantList(c.listArgs("webapp-local", 41), `{"commands":[],`+revHeadJSON+`}`)
+	c.wantList(c.listArgs("webapp-local", 41), `{"commands":[],`+revHeadJSON+`}`)
 	if r, raw := c.list(c.listArgs("webapp-local", 41)); r.Code != "rate_limited" {
 		t.Fatalf("third call: %s", raw)
 	}
@@ -415,7 +418,7 @@ func TestReviewCommentNeverHasACommandLine(t *testing.T) {
 		t.Fatalf("posted %d", len(e.sGH.posted))
 	}
 	for _, body := range e.sGH.posted {
-		if _, found := findCommand(body); found {
+		if _, found := findPRCommand(body); found {
 			t.Fatalf("orch wrote a command line:\n%s", body)
 		}
 		for _, l := range strings.Split(body, "\n") {

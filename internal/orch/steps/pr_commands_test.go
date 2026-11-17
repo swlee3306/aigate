@@ -580,7 +580,8 @@ func TestBrokerMRListCommands(t *testing.T) {
 	sock, got := opBroker(t, `{"ok":true,"result":{"commands":[{"comment_id":12,"author":"alice","reviewer":"codex"},{"comment_id":9,"author":"bob","reviewer":""}]}}`)
 	c := &BrokerMR{Client: &broker.Client{Socket: sock}}
 	cmds, code := c.ListCommands(context.Background(), task)
-	if code != "" || len(cmds) != 2 || cmds[0] != (PRCommand{12, "codex"}) || cmds[1] != (PRCommand{9, ""}) {
+	if code != "" || len(cmds) != 2 || cmds[0] != (PRCommand{CommentID: 12, Reviewer: "codex", Command: "review"}) ||
+		cmds[1] != (PRCommand{CommentID: 9, Reviewer: "", Command: "review"}) {
 		t.Fatalf("%v %q", cmds, code)
 	}
 	b, _ := json.Marshal(got()[0])

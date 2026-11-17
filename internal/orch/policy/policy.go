@@ -59,7 +59,9 @@ func ParseLevel(s string) (Level, error) {
 // it just created; it is off unless listed and needs draft_pr too.
 // pr_commands (docs/45) lets orchd act on PR comment commands (`/orch
 // review`); it is off unless listed and needs ai_review (and draft_pr) too.
-var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review", "pr_commands"}
+// pr_revise (docs/46) lets orchd turn `/orch revise` comments into new tasks;
+// it is off unless listed and needs pr_commands and draft_pr too.
+var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review", "pr_commands", "pr_revise"}
 
 // KnownReviewers are the names ai_review_reviewers may list (docs/39).
 var KnownReviewers = []string{"openai", "claude", "codex"}

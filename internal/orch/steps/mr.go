@@ -242,7 +242,8 @@ func (p *Provider) attemptMR(ctx context.Context, t store.Task, prev []string, l
 	}
 	p.recordMR(wctx, t.ID, branch, iid, state, code)
 	if state == store.MRCreated {
-		p.startReview(wctx, t, int64(iid)) // docs/38: never waits, never changes the task
+		p.startReview(wctx, t, int64(iid))   // docs/38: never waits, never changes the task
+		p.startPRNotice(wctx, t, int64(iid)) // docs/46: a revise task's PR, on the parent PR
 	}
 	return state, code, nil
 }
