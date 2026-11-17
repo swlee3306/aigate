@@ -415,6 +415,12 @@ func TestRepairApplyCreatesTheTask(t *testing.T) {
 	if code, b := e.apply(t, e.parent, prompt, q); code != 400 || v1Code(b) != "change_mismatch" {
 		t.Fatalf("claimed change: %d %s", code, b)
 	}
+	// the proposal of this task applied to another failed task (the signature
+	// binds the task number): change_mismatch
+	other := e.failedTask(t, "base_unreliable", true)
+	if code, b := e.apply(t, other, prompt, p); code != 400 || v1Code(b) != "change_mismatch" {
+		t.Fatalf("other task: %d %s", code, b)
+	}
 	if n := len(e.rb.authorizeCalls()); n != 0 {
 		t.Fatalf("broker asked %d times before a consistent request", n)
 	}
@@ -432,7 +438,7 @@ func TestRepairApplyCreatesTheTask(t *testing.T) {
 	if code, b := e.apply(t, e.parent, prompt, p); code != 502 || v1Code(b) != "broker_error" {
 		t.Fatalf("odd answer: %d %s", code, b)
 	}
-	if n := e.taskCount(t); n != 1 {
+	if n := e.taskCount(t); n != 2 {
 		t.Fatalf("%d tasks after refusals", n)
 	}
 	e.rb.mu.Lock()
@@ -485,8 +491,7 @@ func TestRepairApplyCreatesTheTask(t *testing.T) {
 		t.Fatalf("apply again: %d %s", code, b)
 	}
 	// a second failed task on the same base: already repaired too
-	sib := e.failedTask(t, "base_unreliable", true)
-	if m := e.status(t, sib); m["code"] != "already_repaired" {
+	if m := e.status(t, other); m["code"] != "already_repaired" {
 		t.Fatalf("sibling: %v", m)
 	}
 
