@@ -39,6 +39,8 @@ function defaultNavigate(hash) {
 // hashchange); going back fires hashchange and the view reads it again.
 function defaultSetQuery(hash) {
   const h = globalThis.history;
+  const loc = globalThis.location;
+  if (loc && loc.hash === hash) return; // the same address twice would make Back look broken
   if (h && typeof h.pushState === 'function') h.pushState(null, '', hash);
 }
 
