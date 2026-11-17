@@ -222,7 +222,8 @@ export function makeRepair(ctx, id, cfg) {
     if (!f.count) return;
     clear(f.count);
     f.count.appendChild(globalThis.document.createTextNode(counterText()));
-    f.count.setAttribute('class', runes(f.prompt.trim()) > PROMPT_MAX_RUNES ? 'hint err' : 'hint');
+    if (runes(f.prompt.trim()) > PROMPT_MAX_RUNES) f.count.setAttribute('data-over', 'true');
+    else f.count.removeAttribute('data-over');
   }
 
   f.open = (t, dg) => {
@@ -244,7 +245,7 @@ export function makeRepair(ctx, id, cfg) {
       },
     });
     f.input.value = f.prompt;
-    f.count = el('p', { class: 'hint', id: 'repair-prompt-count', 'aria-live': 'polite' }, counterText());
+    f.count = el('span', { id: 'repair-prompt-count', 'aria-live': 'polite' }, counterText());
     Object.assign(f, { phase: 'edit', resp: null, problems: [], signer: null, signerNote: null, note: null, result: null });
     changed();
   };
@@ -445,17 +446,18 @@ export function repairPanel(f) {
     el('div', { class: 'field' }, [
       el('label', { for: 'repair-prompt' }, REPAIR_TEXT.label),
       f.input,
-      el('p', { class: 'hint', id: 'repair-prompt-hint' }, REPAIR_TEXT.hint),
-      f.count,
+      el('p', { class: 'hint' }, [el('span', { id: 'repair-prompt-hint' }, REPAIR_TEXT.hint), ' · ', f.count]),
     ]),
-    el('p', { class: 'note' }, REPAIR_TEXT.rule),
     noteNode(f.note),
-    el('div', { class: 'row' }, [
+    el('div', { class: 'confirm' }, [
+      el('p', { class: 'hint' }, REPAIR_TEXT.rule),
+      el('div', { class: 'row' }, [
       el('button', {
         type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'repair-next', 'aria-disabled': busy ? 'true' : 'false', 'aria-busy': busy ? 'true' : 'false',
         on: { click: () => f.propose() },
       }, busy ? '확인 중…' : REPAIR_TEXT.next),
-      el('button', { type: 'button', class: 'btn', 'data-focus-key': 'repair-cancel', on: { click: () => f.close() } }, REPAIR_TEXT.cancel),
+        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'repair-cancel', on: { click: () => f.close() } }, REPAIR_TEXT.cancel),
+      ]),
     ]),
   ]);
 }

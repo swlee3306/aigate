@@ -208,6 +208,58 @@ func TestDevServer(t *testing.T) {
 	mux.HandleFunc("/api/v1/tasks/57/events", func(w http.ResponseWriter, r *http.Request) {
 		serve(w, withTask("task-mr-skipped.json", 57, map[string]any{"mr_code": "policy"}))
 	})
+	// docs/47: task 61 failed on a red base (base_not_green) with a diagnosis; the
+	// repair button, form and confirmation work against a mocked propose (the
+	// real change, so the browser's own check passes) and apply (task 62).
+	// Task 63 is the same failure whose base already has a repair task.
+	const repairBase = "3f9a1c2e7b5d4f6a8c0e1b2d3f4a5b6c7d8e9f01"
+	repairTask := func(id int) []byte {
+		b, _ := stdjson.Marshal(map[string]any{"task": map[string]any{"id": id, "repo": "/home/orch/repos/calc-lib", "base": repairBase,
+			"prompt": "calc 모듈의 합계 함수를 정리해 주세요", "class": "docs", "agent": "codex", "state": "failed", "attempts": 1,
+			"verdict": "verification_incomplete", "error": "verification_incomplete: base_not_green",
+			"head_sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", "created_at": "2026-11-17T01:00:00Z", "updated_at": "2026-11-17T01:09:00Z"},
+			"steps": []map[string]any{{"state": "queued", "seconds": 2, "note": "submitted", "at": "2026-11-17T01:00:00Z"},
+				{"state": "agent_running", "seconds": 240, "note": "agent finished (rc=0)", "at": "2026-11-17T01:00:02Z"},
+				{"state": "verifying", "seconds": 180, "note": "verification_incomplete: base_not_green", "at": "2026-11-17T01:04:02Z"},
+				{"state": "failed", "seconds": 0, "note": "verification_incomplete: base_not_green", "at": "2026-11-17T01:07:02Z"}},
+			"verify": nil})
+		return b
+	}
+	repairDiag := `{"cause":"main 병합에서 calc/core.py의 max_of 함수가 사라져 시험 수집이 실패합니다.","evidence":"ImportError: cannot import name 'max_of' from 'calc.core'","proposal":"calc/core.py에 max_of(values)를 되살리고, 그 함수를 쓰는 calc/__init__.py의 import를 그대로 두세요.","confidence":"high","created_at":"2026-11-17T01:08:00Z"}`
+	for _, id := range []int{61, 63} {
+		id := id
+		mux.HandleFunc("/api/v1/tasks/"+strconv.Itoa(id)+"/events", func(w http.ResponseWriter, r *http.Request) { serve(w, repairTask(id)) })
+		mux.HandleFunc("/api/v1/tasks/"+strconv.Itoa(id)+"/diagnosis", func(w http.ResponseWriter, r *http.Request) { json(w, repairDiag) })
+	}
+	mux.HandleFunc("/api/v1/tasks/61/repair", func(w http.ResponseWriter, r *http.Request) { json(w, `{"available":true,"code":""}`) })
+	mux.HandleFunc("/api/v1/tasks/63/repair", func(w http.ResponseWriter, r *http.Request) {
+		json(w, `{"available":false,"code":"already_repaired","repair_task":62}`)
+	})
+	mux.HandleFunc("POST /api/v1/tasks/61/repair/propose", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Prompt string `json:"prompt"`
+		}
+		_ = stdjson.NewDecoder(r.Body).Decode(&req)
+		sum := sha256.Sum256([]byte(req.Prompt))
+		fields := map[string]any{"task": "61", "base": repairBase, "prompt_sha256": hex.EncodeToString(sum[:])}
+		change, err := registrymsg.ChangeHash(registrymsg.ActionRepairTask, "calc-lib", fields)
+		if err != nil {
+			w.WriteHeader(400)
+			json(w, `{"error":{"code":"bad_prompt","message":"dev"}}`)
+			return
+		}
+		issued := time.Now().UTC().Truncate(time.Second)
+		msg := signing.RegistryMessage{Action: registrymsg.ActionRepairTask, Subject: "calc-lib", Change: change, Request: registrymsg.NewRequestID(), Issued: issued}
+		b, _ := stdjson.Marshal(map[string]any{"action": "repair_task", "subject": "calc-lib", "fields": fields, "message": msg.Text(), "change": change,
+			"request": msg.Request, "issued": issued.Format("2006-01-02T15:04:05Z"),
+			"preview": []string{"작업 61의 빨간 base(3f9a1c2e)를 고치는 복구 작업을 하나 만듭니다(프로젝트 'calc-lib')",
+				"서명하면 이 base의 빨간 상태를 허용하고 결과가 초록일 때만 통과합니다(변경 5개 파일·150줄 이내)",
+				"에이전트는 서명한 지시문만 받습니다. 지시문은 PR 본문에 들어가지 않습니다",
+				"서명하면 복구 작업이 바로 만들어집니다. 이 서명은 5분 안에 한 번만 쓸 수 있습니다"},
+			"suggested_prompt": "calc/core.py에 max_of(values)를 되살리세요."})
+		serve(w, b)
+	})
+	mux.HandleFunc("POST /api/v1/tasks/61/repair/apply", func(w http.ResponseWriter, r *http.Request) { json(w, `{"task":62}`) })
 	mux.HandleFunc("/api/v1/tasks/52/mr", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(502)
 		json(w, `{"error":{"code":"upstream_error","message":"dev <img src=x onerror=alert(1)>","reason":"코드: upstream_error"}}`)

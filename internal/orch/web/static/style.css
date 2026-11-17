@@ -445,3 +445,7 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 }
 @media (max-width: 760px) and (pointer: coarse) { .ptable td:first-child { min-height: 46px; } .rowmenu-trigger { top: 6px; } }
 /* ---- end row menu ---- */
+
+/* docs/47: the repair instruction counter over the limit */
+#repair-prompt-count[data-over="true"] { color: var(--red); }
+[data-section="repair"] { margin-bottom: 12px; }
