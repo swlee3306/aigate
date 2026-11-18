@@ -407,7 +407,7 @@ test('TestProviderEditWarnsAndBlocksInUseAddressChange', async () => {
 test('TestDeleteProviderDisabledWhenInUse', async () => {
   const ctx = await mountProviders();
   const used = rowOf(ctx, 'gl-admin');
-  const del = byLabel(used, '삭제')[0];
+  const del = byLabel(used, '제공자 삭제')[0];
   assert.ok(del.hasAttribute('disabled'), 'in-use provider: delete is disabled');
   click(del);
   await sleep(10);
@@ -415,7 +415,7 @@ test('TestDeleteProviderDisabledWhenInUse', async () => {
   assert.match(text(used), /사용 중/);
   // an unused one can be deleted: confirmation (id and addresses), signature, apply
   const free = rowOf(ctx, 'gl2-admin');
-  const del2 = byLabel(free, '삭제')[0];
+  const del2 = byLabel(free, '제공자 삭제')[0];
   assert.ok(!del2.hasAttribute('disabled'));
   click(del2);
   await waitSignable(ctx);
@@ -426,7 +426,7 @@ test('TestDeleteProviderDisabledWhenInUse', async () => {
   await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'deleted');
   // the server refusing with provider_in_use anyway (a project appeared meanwhile): fixed text, list re-read
   const c3 = await mountProviders({ 'POST /api/v1/providers/apply': () => { throw apiError(409, 'provider_in_use', SECRET); } });
-  click(byLabel(rowOf(c3, 'gl2-admin'), '삭제')[0]);
+  click(byLabel(rowOf(c3, 'gl2-admin'), '제공자 삭제')[0]);
   await waitSignable(c3);
   const n = c3.calls.filter((c) => c === '/api/v1/providers').length;
   click(signBtn(c3));
@@ -718,7 +718,7 @@ test('TestCreatePartialShowsOrphanWithManualCleanupNotice', async () => {
   await until(() => byData(c2.root, 'result', 'error').length === 1, 'partial 2');
   assert.match(text(byData(c2.root, 'orphan', 'project_id')[0]), /알 수 없음|확인되지/);
   // never a retry, never a "delete" action, no repeat of the apply
-  assert.equal(byLabel(c2.root, '삭제').length, 0);
+  assert.equal(byTag(c2.root, 'button').filter((b) => text(b).includes('삭제')).length, 0);
   assert.equal(posts(c2, '/api/v1/projects/create/apply').length, 1);
   assert.equal(auth.gets.length, signed0 + 1, 'one signature for this change');
   // the list afterwards (a re-read) shows the orphan badge from the registry
@@ -920,7 +920,7 @@ test('TestSubmitOnceNoDoubleSign', async () => {
   await waitSignable(c3);
   assert.equal(posts(c3, '/api/v1/providers/propose').length, 1);
   const c4 = await mountProviders();
-  const del = byLabel(rowOf(c4, 'gl2-admin'), '삭제')[0];
+  const del = byLabel(rowOf(c4, 'gl2-admin'), '제공자 삭제')[0];
   click(del); click(del);
   await waitSignable(c4);
   assert.equal(posts(c4, '/api/v1/providers/propose').length, 1);
@@ -1309,7 +1309,7 @@ test('TestConfirmationsShowProviderAddressKindAndKeyHint', async () => {
   await waitSignable(p);
   assert.ok(facts(p).kind.includes('gitlab'));
   const d = await mountProviders();
-  click(byLabel(rowOf(d, 'gl2-admin'), '삭제')[0]);
+  click(byLabel(rowOf(d, 'gl2-admin'), '제공자 삭제')[0]);
   await waitSignable(d);
   assert.ok(facts(d).id.includes('gl2') && /목록 기준/.test(facts(d).base_url));
 });

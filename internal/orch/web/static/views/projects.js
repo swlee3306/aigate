@@ -506,7 +506,7 @@ export function projectsView(ctx) {
   };
   let repoTimer = null; // the settle timer of the search input and the provider select
   // W3c: a new group or project (providers.js holds the signed-change flow). W3e: `lk` is the
-  // link ("기존 저장소 연결") or attach ("원격 연결") form.
+  // link ("기존 저장소 연결") or attach ("저장소 연결") form.
   const cp = { providers: [], f: null, g: null, groups: null, truncated: false, groupsErr: null, groupsSeq: 0, which: 'create', clone: null, cloneBusy: false, pendingGroup: null, keyFailed: false };
   const lk = { mode: 'link', f: null, row: null };
   let groupTimer = null; // the settle timer of the provider select
@@ -1359,9 +1359,7 @@ export function projectsView(ctx) {
     if (!f) return;
     clear(f.group);
     const gh = createKind() === 'github';
-    const what = gh ? '소유자' : '그룹';
-    const obj = gh ? '소유자를' : '그룹을'; // the object particle follows the last syllable (그룹 ends in a consonant)
-    const first = cp.groups === null ? (cp.groupsErr ? what + ' 목록을 읽지 못했습니다' : obj + ' 불러오는 중…') : cp.groups.length === 0 ? '고를 ' + (gh ? '소유자가' : '그룹이') + ' 없습니다' : obj + ' 고르세요';
+    const first = cp.groups === null ? (cp.groupsErr ? '그룹 목록을 읽지 못했습니다' : '그룹을 불러오는 중…') : cp.groups.length === 0 ? '고를 그룹이 없습니다' : '그룹을 고르세요';
     f.group.appendChild(el('option', { value: '' }, first));
     for (const g of cp.groups || []) f.group.appendChild(el('option', { value: g.path }, gh ? g.path + ' — ' + (g.kind === 'user' ? '내 계정' : '조직') : g.path));
     f.group.value = select && (cp.groups || []).some((g) => g.path === select) ? select : '';
@@ -1381,7 +1379,7 @@ export function projectsView(ctx) {
     const kind = kindFor(provider) || 'gitlab';
     const gh = kind === 'github';
     if (cp.groups === null || group === '' || !cp.groups.some((g) => g.path === group) || !validOwnerForKind(kind, group)) {
-      return setProblem(f, gh ? '소유자(내 계정 또는 조직)를 목록에서 고르세요. GitHub에서는 새 조직을 만들 수 없습니다.' : '그룹을 목록에서 고르세요. 그룹이 없으면 "새 그룹 만들기"를 쓰세요.');
+      return setProblem(f, gh ? '그룹(내 계정 또는 조직)을 목록에서 고르세요. GitHub에서는 새 조직을 만들 수 없습니다.' : '그룹을 목록에서 고르세요. 그룹이 없으면 "새 그룹 만들기"를 쓰세요.');
     }
     if (gh && !VISIBILITIES.includes(f.visibility.value)) return setProblem(f, '공개(public) 또는 비공개(private)를 반드시 고르세요. 기본값이 없습니다.');
     if (!validDescription(desc)) return setProblem(f, '설명은 200자(글자 수) 이내여야 하고 줄바꿈·제어 문자·보이지 않는 문자·방향 전환 문자를 쓸 수 없습니다.');
@@ -1549,8 +1547,8 @@ export function projectsView(ctx) {
         : 'GitLab에 빈 프로젝트를 만들어 이 서버에 복제하고 등록합니다(첫 커밋, main 보호, 배포 키)'),
       el('div', { class: 'form' }, [
         field('제공자', 'cp-provider', f.provider),
-        field(gh ? '소유자(내 계정 또는 조직)' : '그룹', 'cp-group', f.group,
-          cp.groupsErr ? cp.groupsErr : cp.truncated ? (gh ? '일부만 보입니다. 찾는 소유자가 없으면 GitHub에서 확인하세요' : '일부만 보입니다. 찾는 그룹이 없으면 GitLab에서 확인하세요')
+        field(gh ? '그룹(내 계정 또는 조직)' : '그룹', 'cp-group', f.group,
+          cp.groupsErr ? cp.groupsErr : cp.truncated ? (gh ? '일부만 보입니다. 찾는 그룹이 없으면 GitHub에서 확인하세요' : '일부만 보입니다. 찾는 그룹이 없으면 GitLab에서 확인하세요')
             : gh ? '토큰의 계정과 속한 조직. 새 조직은 만들 수 없습니다' : '프로젝트를 만들 권한이 있는 그룹'),
         el('div', { class: ['row', 'rowgap'] }, [
           gh ? null : f.newGroup, // GitHub has no group creation: the control is not there at all
@@ -1630,7 +1628,7 @@ export function projectsView(ctx) {
     const factsList = [
       factItem('제공자', s.fields.provider, { 'data-field': 'provider' }),
       providerUrlFact(s.fields.provider),
-      factItem(gh ? '소유자' : '그룹 경로', s.fields.group_path, { 'data-field': 'group_path' }),
+      factItem(gh ? '그룹' : '그룹 경로', s.fields.group_path, { 'data-field': 'group_path' }),
       factItem('프로젝트 이름', s.subject, { 'data-field': 'name' }),
     ];
     if (has(s.fields, 'visibility')) factsList.push(visibilityFact(s.fields.visibility));
@@ -1649,7 +1647,7 @@ export function projectsView(ctx) {
       extra: [
         // a create has no remote_path (the repository is named after the project): there is nothing that could differ
         typeof s.fields.remote_path === 'string' && repoName.toLowerCase() !== s.subject ? el('div', { class: 'trunc', role: 'note', 'data-note': 'name-differs' },
-          '프로젝트 이름(' + inline(s.subject, 64) + ')과 저장소 이름(' + inline(repoName, 110) + ')이 다릅니다. 괜찮습니다\n서버 폴더는 프로젝트 이름, 원격 저장소는 위 경로를 씁니다') : null,
+          '프로젝트 이름(' + inline(s.subject, 64) + ')과 저장소 이름(' + inline(repoName, 110) + ')이 다릅니다. 괜찮습니다\n서버 폴더는 프로젝트 이름, 저장소는 위 경로를 씁니다') : null,
         key ? keyHint(gh) : null,
         s.fields.visibility === 'public' ? publicWarning() : null,
         f.ai_context ? el('div', { class: 'trunc', 'data-emph': 'ai-on', role: 'note' }, '[중요] AI 전송 허용: 예. 파일 내용이 OpenAI로 전송될 수 있습니다') : null,
@@ -1698,7 +1696,7 @@ export function projectsView(ctx) {
     const factsList = [
       factItem('제공자', s.fields.provider, { 'data-field': 'provider' }),
       providerUrlFact(s.fields.provider),
-      factItem('원격 저장소 경로', s.fields.remote_path, { 'data-field': 'remote_path' }),
+      factItem('저장소 경로', s.fields.remote_path, { 'data-field': 'remote_path' }),
       factItem('저장소 이름', repoName, { 'data-field': 'repo_name' }),
       factItem(link ? '새 프로젝트 이름(서버 폴더·키 폴더 이름)' : '연결할 프로젝트 이름(서버 폴더·키 폴더 이름)', s.subject, { 'data-field': 'id' }),
     ];
@@ -1708,13 +1706,13 @@ export function projectsView(ctx) {
     return confirmPanel(flow, {
       title: '변경 내용 확인',
       lead: link ? '서명하면 이미 있는 저장소를 이 서버의 새 프로젝트로 등록하고 복제합니다'
-        : '서명하면 이 프로젝트의 게시와 복제가 이 원격 저장소를 씁니다',
+        : '서명하면 이 프로젝트의 게시와 복제가 이 저장소를 씁니다',
       warn: el('div', { class: 'trunc', role: 'note', 'data-warn': 'key-on-existing' },
         '[중요] 이미 있는 저장소의 Deploy keys에 이 서버의 배포 키가 등록됩니다\n저장소의 다른 설정은 바꾸지 않습니다. 키는 "배포 키만 떼기"로 뗄 수 있습니다'),
       facts: factsList,
       extra: [
         repoName.toLowerCase() !== s.subject ? el('div', { class: 'trunc', role: 'note', 'data-note': 'name-differs' },
-          '프로젝트 이름(' + inline(s.subject, 64) + ')과 저장소 이름(' + inline(repoName, 110) + ')이 다릅니다. 괜찮습니다\n서버 폴더는 프로젝트 이름, 원격 저장소는 위 경로를 씁니다') : null,
+          '프로젝트 이름(' + inline(s.subject, 64) + ')과 저장소 이름(' + inline(repoName, 110) + ')이 다릅니다. 괜찮습니다\n서버 폴더는 프로젝트 이름, 저장소는 위 경로를 씁니다') : null,
         key ? keyHint(gh) : null,
         link && f.ai_context ? el('div', { class: 'trunc', 'data-emph': 'ai-on', role: 'note' }, '[중요] AI 전송 허용: 예. 파일 내용이 OpenAI로 전송될 수 있습니다') : null,
       ],
@@ -1790,7 +1788,7 @@ export function projectsView(ctx) {
     const link = s.action === ACTION_LINK_PROJECT;
     if (r === null) {
       return el('div', { class: ['panel', 'canvas'] }, [
-        el('h1', { id: 'h-projects' }, link ? '연결하는 중' : '원격을 연결하는 중'),
+        el('h1', { id: 'h-projects' }, link ? '연결하는 중' : '저장소를 연결하는 중'),
         el('p', { class: ['note', 'ok'], role: 'status', 'data-result': 'pending' }, host + ' 저장소를 확인하고 배포 키를 등록하는 중입니다(최대 약 2분)\n이 화면을 닫아도 서버 작업은 계속됩니다'),
       ]);
     }
@@ -1801,10 +1799,10 @@ export function projectsView(ctx) {
         : c.state === 'checking' ? '복제 결과를 확인하는 중…' : c.state === 'busy' ? '복제하는 중입니다(최대 2분)…' : (c.text || cloneText(c.code, kind));
       return el('div', { class: ['panel', 'canvas'] }, [
         el('h1', { id: 'h-projects' }, '완료'),
-        el('p', { class: ['note', 'ok'], role: 'status', 'data-result': 'ok' }, link ? '이미 있는 저장소를 프로젝트로 등록했습니다' : '프로젝트에 원격 저장소를 연결했습니다'),
+        el('p', { class: ['note', 'ok'], role: 'status', 'data-result': 'ok' }, link ? '이미 있는 저장소를 프로젝트로 등록했습니다' : '프로젝트에 저장소를 연결했습니다'),
         el('ul', { class: 'pfacts', 'aria-label': '연결 결과' }, [
           factItem('프로젝트 ID', s.subject, { 'data-field': 'id' }),
-          factItem('원격 저장소', s.fields.remote_path, { 'data-field': 'remote_path' }),
+          factItem('저장소', s.fields.remote_path, { 'data-field': 'remote_path' }),
         ]),
         link ? el('p', { class: cloneDone ? ['note', 'ok'] : c.state === 'busy' || c.state === 'checking' ? ['note'] : ['note', 'err'], role: 'status', 'data-clone': c.state }, cloneLine) : null,
         !link && cp.keyFailed ? el('p', { class: ['note', 'err'], role: 'alert', 'data-note': 'key' }, W3C_ERROR_TEXT.key_unavailable) : null,
@@ -1818,7 +1816,7 @@ export function projectsView(ctx) {
     const partial = r.err && r.err.code === 'link_partial';
     const info = partial ? partialInfo(r.err, s) : null;
     return el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-projects' }, link ? '연결하지 못했습니다' : '원격을 연결하지 못했습니다'),
+      el('h1', { id: 'h-projects' }, link ? '연결하지 못했습니다' : '저장소를 연결하지 못했습니다'),
       el('p', { class: ['note', 'err'], role: 'alert', 'data-result': 'error' }, r.unknown ? W3C_ERROR_TEXT.outcome_unknown : w3cFailureText(r.err, kind)),
       whyBox(r.unknown ? null : w3cErrorWhy(r.err, kind)),
       partial && info.step !== null ? linkStepList(info.step) : null,
@@ -1829,7 +1827,7 @@ export function projectsView(ctx) {
     ]);
   }
 
-  // ---- link ("기존 저장소 연결") and attach ("원격 연결") ----
+  // ---- link ("기존 저장소 연결") and attach ("저장소 연결") ----
   async function startRemote(mode, row) {
     if (st.busy || flow.busy) return;
     const provs = await readProviders();
@@ -1915,8 +1913,8 @@ export function projectsView(ctx) {
     if (!f || flow.busy) return;
     const c = remoteCheck();
     if (c.why === 'path') {
-      return setProblem(f, c.kind === 'github' ? '원격 저장소 경로는 소유자/저장소 형태여야 합니다(예: octo/Hello-World)\n점 경로, .git 끝, % 기호, 한글은 쓸 수 없습니다'
-        : '원격 저장소 경로는 그룹/하위그룹/프로젝트 형태여야 합니다(예: team/sub/app-one)\n이름은 소문자·숫자·하이픈. 점 경로, .git 끝, % 기호는 쓸 수 없습니다');
+      return setProblem(f, c.kind === 'github' ? '저장소 경로는 그룹/저장소 형태여야 합니다(예: octo/Hello-World)\n점 경로, .git 끝, % 기호, 한글은 쓸 수 없습니다'
+        : '저장소 경로는 그룹/하위그룹/프로젝트 형태여야 합니다(예: team/sub/app-one)\n이름은 소문자·숫자·하이픈. 점 경로, .git 끝, % 기호는 쓸 수 없습니다');
     }
     if (c.why === 'id') return setProblem(f, NAME_HINT);
     if (!PUBLISH_MODES.includes(f.publish.value)) return setProblem(f, '게시 권한을 목록에서 고르세요.');
@@ -1940,15 +1938,15 @@ export function projectsView(ctx) {
     const confirmBtn = el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'confirm', disabled: flow.busy || blocked,
       'aria-describedby': blocked ? 'lk-name-hint' : null, on: { click: submitRemote } }, '변경 내용 확인');
     return el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-projects' }, link ? '기존 저장소 연결' : '원격 연결'),
+      el('h1', { id: 'h-projects' }, link ? '기존 저장소 연결' : '저장소 연결'),
       el('p', { class: 'lead' }, link
         ? '이미 있는 저장소를 새 프로젝트로 가져옵니다. 저장소에는 배포 키만 등록합니다'
-        : '등록된 프로젝트에 원격 저장소를 연결합니다. 저장소에는 배포 키만 등록합니다'),
+        : '등록된 프로젝트에 저장소를 연결합니다. 저장소에는 배포 키만 등록합니다'),
       el('div', { class: 'form' }, [
         link ? null : el('div', { class: 'field', 'data-field': 'subject' }, [el('div', {}, [el('b', {}, '연결할 프로젝트'), ': ', el('span', { class: 'mono' }, inline(lk.row.id, 64))]),
-          el('span', { class: 'hint' }, '이미 원격이 있거나 서버 설정에 원격이 정해진 프로젝트는 연결할 수 없습니다')]),
+          el('span', { class: 'hint' }, '이미 저장소가 연결되었거나 서버 설정에 원격이 정해진 프로젝트는 연결할 수 없습니다')]),
         field('제공자', 'lk-provider', f.provider),
-        field('원격 저장소 경로', 'lk-remote', f.remote, kind === 'github' ? '소유자/저장소, 예: octo/Hello-World' : '그룹/하위그룹/프로젝트, 예: team/sub/app-one'),
+        field('저장소 경로', 'lk-remote', f.remote, kind === 'github' ? '그룹/저장소, 예: octo/Hello-World' : '그룹/하위그룹/프로젝트, 예: team/sub/app-one'),
         link ? el('div', { class: 'field', 'data-field': 'project-name' }, [el('label', { for: 'lk-name' }, '프로젝트 이름'), f.name,
           el('span', { class: 'hint' }, '서버 폴더 이름으로 쓰입니다. 소문자·숫자·하이픈, 2~40자. 저장소 이름과 달라도 됩니다'),
           f.nameHint]) : null,
@@ -2035,7 +2033,7 @@ export function projectsView(ctx) {
         el('caption', { class: 'sr' }, '등록된 프로젝트'),
         el('thead', {}, [el('tr', {}, [
           th('ui-pc-id', 'ID'), th('ui-pc-path', '경로'), th('ui-pc-kind', '종류'),
-          th('ui-pc-ai', 'AI 전송 허용'), th('ui-pc-remote', '원격 연결 · 복제'),
+          th('ui-pc-ai', 'AI 전송 허용'), th('ui-pc-remote', '저장소 연결 · 복제'),
           th('ui-pc-merge', '자동 병합'), th('ui-pc-sw', 'PR·AI 리뷰'), th('ui-pc-menu', el('span', { class: 'sr' }, '관리')),
         ])]),
         el('tbody', {}, rows),
@@ -2057,7 +2055,7 @@ export function projectsView(ctx) {
       ]),
       noteNode(),
       st.list.length > 0 ? table : null,
-      el('p', { class: 'note' }, '원격이 없는 프로젝트는 "원격 연결"로 연결합니다. 자동 병합은 여기서 바꾸지 않습니다'),
+      el('p', { class: 'note' }, '저장소가 연결되지 않은 프로젝트는 "저장소 연결"로 연결합니다. 자동 병합은 여기서 바꾸지 않습니다'),
     ]);
   }
 
@@ -2072,14 +2070,14 @@ export function projectsView(ctx) {
   function projectRow(p, i) {
     const idOk = typeof p.id === 'string' && SUBJECT_RE.test(p.id);
     const ai = p.ai_context === true;
-    const gl = isObj(p.gitlab) && typeof p.gitlab.project === 'string' ? codeCell(p.gitlab.project, 120, REMOTE_FULL_AT, '원격 저장소', 'remote-' + i, false) : '연결 없음';
+    const gl = isObj(p.gitlab) && typeof p.gitlab.project === 'string' ? codeCell(p.gitlab.project, 120, REMOTE_FULL_AT, '저장소', 'remote-' + i, false) : '연결 없음';
     const clone = cloneCell(p);
     return el('tr', {}, [
       el('td', { class: 'mono', 'data-label': 'ID' }, codeCell(p.id, 64, ID_FULL_AT, '프로젝트 ID', 'id-' + i, false)),
       el('td', { 'data-label': '경로' }, codeCell(p.path, MAX_PATH_BYTES, PATH_FULL_AT, '프로젝트 경로', 'path-' + i, true)),
       el('td', { 'data-label': '종류' }, el('span', { class: 'ui-code' }, inline(p.kind, 64))),
       el('td', { 'data-label': 'AI 전송 허용' }, el('span', { class: ['chip', ai ? 'c-wait' : 'c-idle'] }, ai ? '예' : '아니오')),
-      el('td', { 'data-label': '원격 연결' }, [
+      el('td', { 'data-label': '저장소 연결' }, [
         el('div', { class: 'ui-pc-line' }, gl),
         clone === '-' ? null : el('div', { class: 'ui-pc-line', 'data-label': '복제' }, clone),
       ]),
@@ -2144,7 +2142,7 @@ export function projectsView(ctx) {
   // No SVG nodes here: el() builds HTML only and this view never calls setAttribute itself.
   const dotsIcon = () => el('span', { class: 'rowmenu-icon', 'aria-hidden': 'true' });
 
-  // menuSections: 스위치, AI 전송, 원격, then the danger section under a separator (M-D2). A section
+  // menuSections: 스위치, AI 전송, 저장소, then the danger section under a separator (M-D2). A section
   // without items is not drawn. `items` collects the focusable entries in order (↑↓ Home End).
   function menuSections(p, i, items) {
     const item = (attrs, children) => {
@@ -2166,15 +2164,15 @@ export function projectsView(ctx) {
     // a project with no remote of its own can get one (a static --git-remote-for entry is invisible here: the server refuses it)
     if (!isObj(p.gitlab) && (p.provider === null || p.provider === undefined)) {
       remote.push(item({ 'data-focus-key': 'attach-' + i, disabled: st.busy || flow.busy, on: { click: closeThen(() => startRemote('attach', { id: p.id })) } },
-        ['원격 연결', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]));
+        ['저장소 연결', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]));
     }
     if (typeof p.provider === 'string' && p.cloned !== true) {
       remote.push(item({ 'data-focus-key': 'clone-' + p.id, disabled: cp.cloneBusy, on: { click: closeThen(() => retryClone(p.id, 'list')) } },
         ['다시 복제', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]));
     }
-    out.push(section('원격', remote));
+    out.push(section('저장소', remote));
     out.push(el('div', { class: 'rowmenu-sep', role: 'separator' }));
-    out.push(el('div', { class: 'rowmenu-sec', role: 'group', 'aria-label': '삭제' }, deleteItem(p, item)));
+    out.push(el('div', { class: 'rowmenu-sec', role: 'group', 'aria-label': '프로젝트 삭제' }, deleteItem(p, item)));
     return out;
   }
 
@@ -2202,7 +2200,7 @@ export function projectsView(ctx) {
     });
   }
 
-  // W3f: "삭제…" opens the deletion screens (delete.js). It is off while anything else of this page runs.
+  // W3f: "프로젝트 삭제…" opens the deletion screens (delete.js). It is off while anything else of this page runs.
   function deleteItem(p, item) {
     const off = st.busy || flow.busy || cp.cloneBusy || del.busy;
     return [item({

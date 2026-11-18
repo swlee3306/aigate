@@ -7,7 +7,7 @@ import { menuItem } from './menu-helpers.js';
 import { fakeCtx, apiError } from './fake-ctx.js';
 
 // W3e (Task E5): the GitHub provider kind, the owner select, the visibility choice,
-// the per-repository deploy key, "기존 저장소 연결" (link_project) and "원격 연결"
+// the per-repository deploy key, "기존 저장소 연결" (link_project) and "저장소 연결"
 // (attach_remote). The golden facts come from Go (fixtures/w3e-vectors.json and the
 // other fixtures written by TestWebFixturesW3e*); the helpers are copies of the W3c
 // ones (providers.test.js) on purpose: that file stays untouched.
@@ -286,7 +286,7 @@ async function toLinkConfirm(ctx, vals) {
   await until(() => byData(ctx.root, 'warn', 'mismatch').length > 0 || !!signBtn(ctx) || byData(ctx.root, 'problem', 'form').some((e) => text(e) !== ''), 'link confirm');
 }
 async function openAttachForm(ctx, id) {
-  click(menuItem(ctx.root, id, '원격 연결')); // docs/44: in the row's menu
+  click(menuItem(ctx.root, id, '저장소 연결')); // docs/44: in the row's menu
   await until(() => byId(ctx.root, 'lk-remote'), 'attach form');
 }
 async function toAttachConfirm(ctx, id, vals) {
@@ -367,7 +367,7 @@ test('TestProviderKindGitHubFormDefaults', async () => {
   const ghRow = rowOf(c3, 'github-main');
   assert.ok(ghRow, 'the github provider is listed');
   assert.ok(text(ghRow).includes('github'), 'its kind is shown');
-  assert.ok(byLabel(ghRow, '삭제')[0].hasAttribute('disabled'), 'delete is off while in use');
+  assert.ok(byLabel(ghRow, '제공자 삭제')[0].hasAttribute('disabled'), 'delete is off while in use');
   click(byLabel(ghRow, '수정')[0]);
   await until(() => byId(c3.root, 'pv-id'), 'edit form');
   assert.ok(byData(c3.root, 'warn', 'edit').length === 1, 'the edit warning is shown');
@@ -376,7 +376,7 @@ test('TestProviderKindGitHubFormDefaults', async () => {
   assert.deepEqual(optionValues(byId(c3.root, 'pv-token')).sort(), ['github-main', 'github-old']);
   // a free github provider can be deleted
   const c4 = await mountProviders();
-  assert.ok(!byLabel(rowOf(c4, 'github-main'), '삭제')[0].hasAttribute('disabled'));
+  assert.ok(!byLabel(rowOf(c4, 'github-main'), '제공자 삭제')[0].hasAttribute('disabled'));
 });
 
 test('TestOwnerSelectNoGroupCreationForGitHub', async () => {
@@ -390,7 +390,7 @@ test('TestOwnerSelectNoGroupCreationForGitHub', async () => {
   const sel = byId(ctx.root, 'cp-group');
   assert.deepEqual(optionValues(sel), ['', 'SampleUser', 'acme-org']);
   const label = findAll(ctx.root, (e) => e.tagName === 'LABEL' && e.getAttribute('for') === 'cp-group')[0];
-  assert.match(text(label), /소유자/);
+  assert.match(text(label), /그룹\(내 계정 또는 조직\)/);
   // the owner rows say what they are (the account and organisations)
   const optText = byTag(sel, 'option').map(text);
   assert.ok(optText[1].includes('SampleUser') && optText[1].includes('내 계정'), optText[1]);
@@ -746,10 +746,10 @@ test('TestAttachRemoteFlow', async () => {
   const ctx = await mountProjects();
   // the button exists only for a project without a remote
   // docs/44: an item of the row's ⋯ menu, never a button in the row itself
-  assert.equal(byLabel(rowOf(ctx, 'plain-app'), '원격 연결').length, 0);
-  assert.ok(menuItem(ctx.root, 'plain-app', '원격 연결'));
-  assert.equal(menuItem(ctx.root, 'hello-world', '원격 연결'), undefined, 'github-linked: no item');
-  assert.equal(menuItem(ctx.root, 'app-one', '원격 연결'), undefined, 'gitlab-linked: no item');
+  assert.equal(byLabel(rowOf(ctx, 'plain-app'), '저장소 연결').length, 0);
+  assert.ok(menuItem(ctx.root, 'plain-app', '저장소 연결'));
+  assert.equal(menuItem(ctx.root, 'hello-world', '저장소 연결'), undefined, 'github-linked: no item');
+  assert.equal(menuItem(ctx.root, 'app-one', '저장소 연결'), undefined, 'gitlab-linked: no item');
   await openAttachForm(ctx, 'plain-app');
   assert.ok(text(byData(ctx.root, 'field', 'subject')[0]).includes('plain-app'), 'the project is fixed, not typed');
   assert.ok(!byId(ctx.root, 'lk-ai'), 'attach does not touch the AI setting: no such control');

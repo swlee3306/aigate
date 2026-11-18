@@ -506,7 +506,7 @@ test('syncText: fixed lines, unsupported silent, anything else is the failed lin
   }
   assert.equal(syncText({ status: 'unsupported' }), '');
   assert.equal(syncText({ status: 'updated', previous: '0123456789ab', head: 'fedcba987654' }),
-    '원격의 새 커밋을 가져왔습니다 (0123456789ab → fedcba987654)');
+    '저장소의 새 커밋을 가져왔습니다 (0123456789ab → fedcba987654)');
   // a head that is not 12 hex characters is never shown
   assert.equal(syncText({ status: 'updated', previous: '<img>', head: 'fedcba987654' }), SYNC_TEXT.updated);
   for (const bad of [null, undefined, {}, { status: 'weird' }, { status: '__proto__' }, 'updated', { status: 7 }]) {
@@ -523,7 +523,7 @@ test('TestNewViewSyncsSelectedRepoAndFillsNewHead', async () => {
       : { status: 'up_to_date', head: repos[1].head.slice(0, 12) }),
   });
   assert.deepEqual(ctx.syncs, [{ repo: repos[0].path }], 'the selected repository is synced on load');
-  assert.match(text(syncLine(ctx.root)), /원격의 새 커밋을 가져왔습니다 \(0123456789ab → fedcba987654\)/);
+  assert.match(text(syncLine(ctx.root)), /저장소의 새 커밋을 가져왔습니다 \(0123456789ab → fedcba987654\)/);
   assert.equal(syncLine(ctx.root).hidden, false);
   assert.equal(ctx.calls.filter((c) => c === '/api/v1/repos').length, 2, 'the list is read again after the sync');
 

@@ -127,7 +127,7 @@ test('TestProjectsTableColumns', async () => {
   const table = findAll(ctx.root, (e) => e.tagName === 'TABLE')[0];
   for (const c of ['ptable', 'ui-table', 'ui-ptable']) assert.ok(cls(table).includes(c), c);
   const heads = findAll(table, (e) => e.tagName === 'TH').map(text);
-  assert.deepEqual(heads, ['ID', '경로', '종류', 'AI 전송 허용', '원격 연결 · 복제', '자동 병합', 'PR·AI 리뷰', '관리']);
+  assert.deepEqual(heads, ['ID', '경로', '종류', 'AI 전송 허용', '저장소 연결 · 복제', '자동 병합', 'PR·AI 리뷰', '관리']);
   const ths = findAll(table, (e) => e.tagName === 'TH');
   assert.ok(ths.every((th) => cls(th).some((c) => c.startsWith('ui-pc-'))), 'every column has a role width');
   const rows = findAll(table, (e) => e.tagName === 'TR' && e.parentNode.tagName === 'TBODY');
@@ -198,7 +198,7 @@ test('TestSignedFlowsStayInline', async () => {
   ctx.leave();
   // delete (signed): the deletion screens are drawn in the page
   const c2 = await mountProjects({ '/api/v1/projects/docs/removal-preview': () => new Promise(() => {}) });
-  click(byLabel(openMenu(c2.root, 'docs'), '삭제')[0]);
+  click(byLabel(openMenu(c2.root, 'docs'), '프로젝트 삭제')[0]);
   await until(() => findAll(c2.root, (e) => e.tagName === 'H1' && /삭제/.test(text(e))).length === 1, 'inline delete');
   assert.equal(dialogs().length, 0);
   c2.leave();
@@ -206,7 +206,7 @@ test('TestSignedFlowsStayInline', async () => {
   const c3 = fakeCtx({ '/api/v1/settings/tokens': TOKENS }, { session: SESSION });
   T.tokensView(c3);
   await until(() => byLabel(c3.root, '토큰 추가').length === 1, 'tokens');
-  click(byLabel(findAll(c3.root, (e) => e.tagName === 'TR' && text(e).includes('gitlab-main'))[0], '삭제')[0]);
+  click(byLabel(findAll(c3.root, (e) => e.tagName === 'TR' && text(e).includes('gitlab-main'))[0], '토큰 삭제')[0]);
   await until(() => findAll(c3.root, (e) => e.getAttribute('id') === 't-confirm-ref').length === 1, 'inline token delete');
   assert.equal(dialogs().length, 0);
   c3.leave();
@@ -214,7 +214,7 @@ test('TestSignedFlowsStayInline', async () => {
   const c4 = fakeCtx({ '/api/v1/providers': fx('providers.json'), '/api/v1/settings/tokens': TOKENS, 'POST /api/v1/providers/delete/propose': () => { throw apiError(503, 'broker_unavailable'); }, 'POST /api/v1/providers/propose': () => { throw apiError(503, 'broker_unavailable'); } }, { session: SESSION });
   V.providersView(c4);
   await until(() => byLabel(c4.root, '제공자 추가').length === 1, 'providers');
-  const free = buttons(c4.root).filter((b) => text(b).startsWith('삭제') && !b.hasAttribute('disabled'));
+  const free = buttons(c4.root).filter((b) => text(b).startsWith('제공자 삭제') && !b.hasAttribute('disabled'));
   assert.ok(free.length > 0, 'a provider not in use can be deleted');
   click(free[0]);
   await c4.settle();

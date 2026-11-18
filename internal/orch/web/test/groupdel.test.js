@@ -380,10 +380,10 @@ const resultText = (ctx) => (byData(ctx.root, 'groups-result', 'gl')[0] ? text(b
 
 test('TestProviderRowsOpenGroupsOrOwnersAndNoSectionBelow', async () => {
   const ctx = await mount();
-  // GitLab: 그룹 보기; GitHub: 소유자 보기; nothing is read before a press
+  // GitLab and GitHub: 그룹 보기 (docs/58: both say 그룹); nothing is read before a press
   assert.equal(byLabel(provRow(ctx, 'gl'), '그룹 보기').length, 1);
-  assert.equal(byLabel(provRow(ctx, 'gh'), '소유자 보기').length, 1);
-  assert.equal(byLabel(provRow(ctx, 'gh'), '그룹 보기').length, 0);
+  assert.equal(byLabel(provRow(ctx, 'gh'), '그룹 보기').length, 1);
+  assert.equal(byLabel(provRow(ctx, 'gh'), '소유자 보기').length, 0);
   assert.ok(!ctx.calls.some((c) => c.includes('/groups') || c.includes('created-groups')));
   // the docs/52 section under the table is gone
   assert.ok(!text(ctx.root).includes('이 도구가 만든 그룹'));
@@ -553,7 +553,7 @@ test('TestGroupMenuItemsAndWhyTheyAreOff', async () => {
   await openGl(ctx);
   const m = menuOf('old-group');
   assert.equal(byData(gvRow('old-group'), 'focus-key', 'gv-more-old-group')[0].getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(findAll(m, (e) => e.getAttribute('role') === 'menuitem').map(norm), ['이 그룹에 프로젝트 만들기', '하위 그룹 만들기', '경로 복사', '삭제']);
+  assert.deepEqual(findAll(m, (e) => e.getAttribute('role') === 'menuitem').map(norm), ['이 그룹에 프로젝트 만들기', '하위 그룹 만들기', '경로 복사', '그룹 삭제']);
   // 삭제 is off until the count is known, with the reason as its description
   const del = menuBtn('old-group', 'delete');
   assert.ok(del.hasAttribute('disabled'));
@@ -641,9 +641,9 @@ test('TestGroupMenuLeadsToFilledInFormsAndCopies', async () => {
 
 test('TestGitHubOwnersPanelIsReadOnly', async () => {
   const ctx = await mount();
-  click(byLabel(provRow(ctx, 'gh'), '소유자 보기')[0]);
+  click(byLabel(provRow(ctx, 'gh'), '그룹 보기')[0]);
   await until(() => !!panelHost() && byData(panelHost(), 'gv-row').length > 0, 'owners');
-  assert.equal(text(byId(drawer(), drawer().getAttribute('aria-labelledby'))), '소유자 · gh (GitHub)');
+  assert.equal(text(byId(drawer(), drawer().getAttribute('aria-labelledby'))), '그룹 · gh (GitHub)');
   assert.deepEqual(gvPaths(), ['SampleUser', 'acme-org']);
   assert.ok(text(gvRow('SampleUser')).includes('내 계정') && text(gvRow('acme-org')).includes('조직'));
   assert.ok(text(panelHost()).includes('1개는 모양이 맞지 않아'));

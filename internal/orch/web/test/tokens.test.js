@@ -248,13 +248,13 @@ test('TestConfigRowHasNoDeleteAndUnusableIsShown', async () => {
   const rowOf = (name, src) => findAll(ctx.root, (e) => e.tagName === 'TR' && text(e).includes(name) && (src ? text(e).includes(src) : true))[0];
   const cfg = findAll(ctx.root, (e) => e.tagName === 'TR' && text(e).includes('설정 파일'))[0];
   assert.ok(cfg, 'config row');
-  assert.equal(byLabel(cfg, '삭제').length, 0, 'no delete for a config key (the broker would answer token_unknown)');
+  assert.equal(byLabel(cfg, '토큰 삭제').length, 0, 'no delete for a config key (the broker would answer token_unknown)');
   assert.equal(byLabel(cfg, '교체').length, 1, 'a config key can be replaced by a stored one');
   const lost = rowOf('github-lost');
   assert.match(text(lost), /사용 불가/);
-  assert.equal(byLabel(lost, '삭제').length, 1, 'an unusable stored token can be deleted');
+  assert.equal(byLabel(lost, '토큰 삭제').length, 1, 'an unusable stored token can be deleted');
   assert.equal(byLabel(lost, '교체').length, 1);
-  assert.equal(byLabel(rowOf('gitlab-main'), '삭제').length, 1);
+  assert.equal(byLabel(rowOf('gitlab-main'), '토큰 삭제').length, 1);
 });
 
 test('TestPasswordInputAttributes', async () => {
@@ -585,7 +585,7 @@ test('TestValueNeverInDOMOrStateAfterSubmit', async () => {
 test('TestDeleteNeedsNameConfirmAndSignature', async () => {
   const ctx = await mount();
   const row = findAll(ctx.root, (e) => e.tagName === 'TR' && text(e).includes('gitlab-main'))[0];
-  click(byLabel(row, '삭제')[0]);
+  click(byLabel(row, '토큰 삭제')[0]);
   await until(() => byId(ctx.root, 't-confirm-ref'), 'delete form');
   assert.equal(byId(ctx.root, 'x-field-b'), undefined, 'a delete never asks for a value');
   const go = () => byLabel(ctx.root, '삭제 내용 확인')[0];
@@ -618,7 +618,7 @@ test('TestDeleteNeedsNameConfirmAndSignature', async () => {
   assert.equal(auth.gets.length, 1);
   // cancel from the name screen goes back without a request
   const c2 = await mount();
-  click(byLabel(findAll(c2.root, (e) => e.tagName === 'TR' && text(e).includes('github-old'))[0], '삭제')[0]);
+  click(byLabel(findAll(c2.root, (e) => e.tagName === 'TR' && text(e).includes('github-old'))[0], '토큰 삭제')[0]);
   await until(() => byId(c2.root, 't-confirm-ref'), 'form');
   click(byLabel(c2.root, '취소')[0]);
   await until(() => byLabel(c2.root, '토큰 추가').length === 1, 'list');
@@ -903,7 +903,7 @@ test('TestSubmitOnceNoDoubleSign', async () => {
   assert.equal(posts(c2, 'message').length, 1);
   // the same for the delete
   const c3 = await mount();
-  click(byLabel(findAll(c3.root, (e) => e.tagName === 'TR' && text(e).includes('gitlab-main'))[0], '삭제')[0]);
+  click(byLabel(findAll(c3.root, (e) => e.tagName === 'TR' && text(e).includes('gitlab-main'))[0], '토큰 삭제')[0]);
   await until(() => byId(c3.root, 't-confirm-ref'), 'delete form');
   byId(c3.root, 't-confirm-ref').value = 'gitlab-main';
   const g3 = byLabel(c3.root, '삭제 내용 확인')[0];
@@ -1205,8 +1205,8 @@ test('TestRealGoMessageFixturesAreAccepted', async () => {
       'POST /api/v1/tokens/begin': () => begin,
       'POST /api/v1/tokens/message': () => fx(file),
     });
-    const row = findAll(ctx.root, (e) => e.tagName === 'TR' && text(e).startsWith(ref) && byLabel(e, '삭제').length === 1)[0];
-    click(byLabel(row, '삭제')[0]);
+    const row = findAll(ctx.root, (e) => e.tagName === 'TR' && text(e).startsWith(ref) && byLabel(e, '토큰 삭제').length === 1)[0];
+    click(byLabel(row, '토큰 삭제')[0]);
     await until(() => byId(ctx.root, 't-confirm-ref'), 'delete form');
     byId(ctx.root, 't-confirm-ref').value = ref;
     click(byLabel(ctx.root, '삭제 내용 확인')[0]);

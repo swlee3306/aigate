@@ -145,20 +145,20 @@ const MR_FAIL_REASONS = {
 };
 // bad_url has its own two lines (state, then what to do) and a retry: after the provider address is fixed a retry
 // can succeed, and the broker looks up the open MR/PR first, so a retry never makes a second one.
-export const MR_BAD_URL_TEXT = '병합 요청(MR/PR) 주소를 확인하지 못해 저장하지 않았습니다. 작업 결과(브랜치)는 그대로입니다\n제공자 주소를 확인한 뒤 다시 시도하세요. 이미 만들어졌을 수 있으니 GitLab·GitHub 화면도 보세요';
+export const MR_BAD_URL_TEXT = '병합 요청 주소를 확인하지 못해 저장하지 않았습니다. 작업 결과(브랜치)는 그대로입니다\n제공자 주소를 확인한 뒤 다시 시도하세요. 이미 만들어졌을 수 있으니 GitLab·GitHub 화면도 보세요';
 // skipped by policy: orchd creates a Draft MR/PR only when its policy allowlist contains draft_pr
-export const MR_POLICY_TEXT = '정책에서 MR/PR 만들기를 허용하지 않아 만들지 않았습니다\n허용하려면 정책 파일 허용 목록에 draft_pr를 더하세요';
+export const MR_POLICY_TEXT = '정책에서 병합 요청 만들기를 허용하지 않아 만들지 않았습니다\n허용하려면 정책 파일 허용 목록에 draft_pr를 더하세요';
 export const MR_POLICY_WHY = '정책을 바꿔도 이미 끝난 작업에는 자동으로 만들지 않습니다.';
 // docs/42: mr_code 'switch' (the project's PR switch was off).
 export const MR_SWITCH_TEXT = '이 프로젝트의 PR 만들기가 꺼져 있어 만들지 않았습니다\n켜려면 프로젝트 화면에서 PR 만들기를 누르고 패스키로 승인하세요';
 export const MR_SWITCH_WHY = '스위치를 켜도 이미 끝난 작업에는 자동으로 만들지 않습니다.';
-export const MR_BAD_URL_WHY = '제공자가 돌려준 주소가 이 화면이 받아들이는 형태가 아니었습니다. 다시 시도하면 서버가 열린 MR/PR을 먼저 찾으므로 두 번 만들어지지 않습니다.';
+export const MR_BAD_URL_WHY = '제공자가 돌려준 주소가 이 화면이 받아들이는 형태가 아니었습니다. 다시 시도하면 서버가 열린 병합 요청을 먼저 찾으므로 두 번 만들어지지 않습니다.';
 
 // mrRetryResult maps a failed POST /tasks/{id}/mr to a FIXED text; the server's
 // message and reason are never shown. reload: refetch the task.
 export function mrRetryResult(err) {
   const code = err && typeof err.code === 'string' ? err.code : '';
-  if (code === 'mr_not_applicable') return { text: '이 작업에는 병합 요청(MR/PR)을 다시 만들 수 없습니다\n저장소가 GitLab·GitHub에 연결되어 있는지 확인하세요', reload: true };
+  if (code === 'mr_not_applicable') return { text: '이 작업에는 병합 요청을 다시 만들 수 없습니다\n저장소가 GitLab·GitHub에 연결되어 있는지 확인하세요', reload: true };
   if (code === 'mr_already_created') return { text: '병합 요청이 이미 만들어져 있습니다. 화면을 새로 고쳤습니다.', reload: true };
   if (code === 'upstream_error') return { text: '병합 요청을 만들지 못했습니다. 작업 결과는 그대로입니다\n잠시 후 다시 시도하세요', reload: true };
   if (code === 'bad_url') return { text: MR_BAD_URL_TEXT, reload: true };
@@ -182,19 +182,19 @@ function mrBlock(t, extras) {
     const gh = href !== null && /\/pull\/[0-9]+\/?$/.test(href);
     const gl = href !== null && /\/merge_requests\/[0-9]+\/?$/.test(href);
     const num = Number.isSafeInteger(t.mr_iid) && t.mr_iid > 0 ? t.mr_iid : 0;
-    const label = gh ? 'GitHub에서 병합 요청(PR)' + (num ? ' #' + num : '') : gl ? 'GitLab에서 병합 요청(MR)' + (num ? ' !' + num : '') : '병합 요청(MR/PR)' + (num ? ' ' + num : '');
+    const label = gh ? 'GitHub에서 병합 요청(PR)' + (num ? ' #' + num : '') : gl ? 'GitLab에서 병합 요청(MR)' + (num ? ' !' + num : '') : '병합 요청' + (num ? ' ' + num : '');
     body = href
       ? [
         el('a', { class: 'btn', href, target: '_blank', rel: 'noopener noreferrer', 'data-focus-key': 'mr-link' }, label + ' 보기 ↗'),
         el('p', { class: 'note' }, '초안(Draft)입니다. 검토와 병합은 ' + (gh ? 'GitHub' : gl ? 'GitLab' : 'GitLab·GitHub') + '에서 사람이 합니다'),
       ]
-      : el('p', { class: 'note' }, '병합 요청(MR/PR)은 만들어졌지만 주소를 안전하게 표시할 수 없습니다\nGitLab·GitHub 화면에서 확인하세요');
+      : el('p', { class: 'note' }, '병합 요청은 만들어졌지만 주소를 안전하게 표시할 수 없습니다\nGitLab·GitHub 화면에서 확인하세요');
   } else if (state === 'failed') {
     const code = typeof t.mr_code === 'string' ? t.mr_code : '';
     const why = Object.prototype.hasOwnProperty.call(MR_FAIL_REASONS, code) ? ' ' + MR_FAIL_REASONS[code] : '';
     body = [
       code === 'bad_url' ? [el('p', { class: 'note', 'data-mr-code': 'bad_url' }, MR_BAD_URL_TEXT), whyBox(MR_BAD_URL_WHY, null, MR_BAD_URL_TEXT)]
-        : el('p', { class: 'note' }, '병합 요청(MR/PR)을 만들지 못했습니다.' + why + ' 작업 결과(브랜치)는 그대로입니다'),
+        : el('p', { class: 'note' }, '병합 요청을 만들지 못했습니다.' + why + ' 작업 결과(브랜치)는 그대로입니다'),
       el('button', {
         type: 'button', class: 'btn', 'data-focus-key': 'mr-retry', 'aria-disabled': mr.busy ? 'true' : 'false',
         'aria-busy': mr.busy ? 'true' : 'false', on: { click: () => extras.onRetryMR && extras.onRetryMR() },
@@ -206,7 +206,7 @@ function mrBlock(t, extras) {
       ? [el('p', { class: 'note', 'data-mr-code': 'policy' }, MR_POLICY_TEXT), whyBox(MR_POLICY_WHY, null, MR_POLICY_TEXT)]
       : t.mr_code === 'switch'
         ? [el('p', { class: 'note', 'data-mr-code': 'switch' }, MR_SWITCH_TEXT), whyBox(MR_SWITCH_WHY, null, MR_SWITCH_TEXT)]
-        : el('p', { class: 'note' }, '이 저장소는 병합 요청(MR/PR)을 만들지 않습니다');
+        : el('p', { class: 'note' }, '이 저장소는 병합 요청을 만들지 않습니다');
   }
   return el('div', { class: ['sec', 'ui-section'], 'data-section': 'mr' }, [el('h2', {}, '병합 요청'), body, msg]);
 }
@@ -643,7 +643,7 @@ export function taskView(ctx) {
     let reload = true;
     try {
       await ctx.post('/api/v1/tasks/' + id + '/mr', {}, { noRetry429: true });
-      msg = { kind: 'ok', text: '병합 요청(MR/PR)을 만들었습니다' };
+      msg = { kind: 'ok', text: '병합 요청을 만들었습니다' };
     } catch (err) {
       const r = mrRetryResult(err);
       msg = { kind: 'error', text: r.text };

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { installDocument, byClass, findAll, allElements } from './dom-stub.js';
 
 const doc = installDocument();
-const { el, ID_RE, SAFE_TOKEN_RE, renderStageMenu, renderOverview, poll, formatSeconds, formatLive, whyBox } = await import('../static/render.js');
+const { el, ID_RE, SAFE_TOKEN_RE, renderOverview, poll, formatSeconds, formatLive, whyBox } = await import('../static/render.js');
 
 const HOSTILE = [
   '<img src=x onerror=alert(1)>',
@@ -57,44 +57,6 @@ test('TestElNeverCreatesHTML', () => {
   assert.equal(d.getAttribute('disabled'), '');
   assert.equal(d.hasAttribute('hidden'), false);
   assert.equal(d.getAttribute('class'), 'a b');
-});
-
-const STAGES = [
-  { id: 'design', name: '설계', status: '⬜', components: [], next: '아직 세션에서 작성', extra: 'ignored' },
-  { id: 'implement', name: '구현', status: '🔄', components: ['x'], next: '작업을 제출합니다' },
-  { id: 'verify', name: '검증', status: '✅', components: [], next: '' },
-  { id: 'approve', name: '승인', status: '🔄', components: [], next: '승인 대기 2건' },
-  { id: 'evil', name: '<img src=x onerror=alert(1)>', status: '??', next: '</script>' },
-  { id: 5, name: 'bad id' },
-  null,
-];
-
-test('TestStageMenuFromStages', () => {
-  const ul = renderStageMenu(STAGES, { pending: 2 });
-  const lis = findAll(ul, (e) => e.tagName === 'LI');
-  assert.deepEqual(lis.map((l) => l.getAttribute('data-stage')), ['design', 'implement', 'verify', 'approve', 'evil'],
-    'server order kept, malformed entries skipped');
-  const names = byClass(ul, 'stg-name').map((e) => e.textContent);
-  assert.deepEqual(names, ['설계', '구현', '검증', '승인', '<img src=x onerror=alert(1)>']);
-  // hostile data stayed text: only the elements el() made exist
-  assert.ok(allElements(ul).every((e) => ['UL', 'LI', 'A', 'SPAN', 'SMALL'].includes(e.tagName)));
-  // links only for stages with a route
-  const hrefs = findAll(ul, (e) => e.tagName === 'A').map((a) => a.getAttribute('href'));
-  assert.deepEqual(hrefs, ['#/tasks', '#/tasks', '#/approvals']);
-  // status emoji from the server becomes a word, unknown status shown as is
-  const chips = byClass(ul, 'chip').map((e) => e.textContent);
-  assert.deepEqual(chips, ['시작 전', '진행 중', '완료', '진행 중', '??']);
-  // the pending badge comes from opts, only on the approve stage
-  const badges = byClass(ul, 'badge');
-  assert.equal(badges.length, 1);
-  assert.equal(badges[0].textContent, '2');
-  assert.equal(findAll(ul, (e) => e.getAttribute('data-stage') === 'approve')[0].textContent.includes('2'), true);
-  // next text shown, empty one omitted
-  assert.equal(byClass(ul, 'stg-next').length, 4);
-  // no pending: no badge; non-array input: empty list
-  assert.equal(byClass(renderStageMenu(STAGES, { pending: 0 }), 'badge').length, 0);
-  assert.equal(renderStageMenu(null).children.length, 0);
-  assert.equal(renderStageMenu({ id: 'x' }).children.length, 0);
 });
 
 const OV = {
