@@ -1388,6 +1388,8 @@ const WU_ROWS = [
 ];
 // the token list plus a usable GitHub token (a GitHub provider of these tests can be signed)
 const WU_TOKENS = { ...TOKENS, tokens: [...TOKENS.tokens, { ref: 'github-main', kind: 'github', last4: 'Gh12', expires: '', set_at: '2026-10-01T09:00:00Z', source: 'store', days_left: null, usable: true }] };
+// rows as an older server sends them: without the three web address members
+const OLD_ROWS = { providers: PROVIDERS.providers.map(({ web_url: _a, web_url_effective: _b, web_url_source: _c, ...r }) => r) };
 const mountWU = (over) => mountProviders({ '/api/v1/providers': { providers: WU_ROWS }, '/api/v1/settings/tokens': WU_TOKENS, ...(over || {}) });
 const wuLines = (root) => byData(root, 'web-url');
 const lineOf = (ctx, id) => wuLines(rowOf(ctx, id) || ctx.root);
@@ -1433,7 +1435,7 @@ test('TestWebUrlVectorsWithRegeneratedFixture', async () => {
   const { webUrlPad, WEB_URL_PAIR } = await import('./weburl-pad.js');
   const sha = (s) => createHash('sha256').update(s).digest('hex');
   const regen = VEC.change.map((c) => {
-    if (c.action !== 'set_provider') return c;
+    if (c.action !== 'set_provider' || 'web_url' in c.fields) return c;
     const canonical = c.canonical.replace('},"subject":', WEB_URL_PAIR + '},"subject":');
     return { ...c, fields: { ...c.fields, web_url: '' }, canonical, change: sha(canonical) };
   });
@@ -1558,7 +1560,7 @@ test('TestWebUrlEditFormFill', async () => {
   assert.equal(byId(c3.root, 'pv-web').value, '');
   assert.equal(byData(c3.root, 'web-hint', 'config').length, 0);
   // an older server answer (no web_url): an empty input, and the edit signs ""
-  const c4 = await mountProviders();
+  const c4 = await mountProviders({ '/api/v1/providers': OLD_ROWS });
   await editRow(c4, 'gl2-admin');
   assert.equal(byId(c4.root, 'pv-web').value, '');
   byId(c4.root, 'pv-token').value = 'gl-admin';
@@ -1596,10 +1598,10 @@ test('TestWebUrlTableLinePerSource', async () => {
 });
 
 test('TestWebUrlOldServerAnswerRendersAsBefore', async () => {
-  const old = await mountProviders();
+  const old = await mountProviders({ '/api/v1/providers': OLD_ROWS });
   assert.equal(wuLines(old.root).length, 0);
   // the same rows with source "default" render exactly the same
-  const withDefault = PROVIDERS.providers.map((p) => ({ ...p, web_url: '', web_url_effective: p.base_url, web_url_source: 'default' }));
+  const withDefault = OLD_ROWS.providers.map((p) => ({ ...p, web_url: '', web_url_effective: p.base_url, web_url_source: 'default' }));
   const now = await mountProviders({ '/api/v1/providers': { providers: withDefault } });
   assert.equal(text(now.root), text(old.root));
   assert.equal(findAll(now.root, () => true).length, findAll(old.root, () => true).length);
