@@ -975,3 +975,8 @@ main(`757fca7`: ui-foundation `5e95dc1`, ui-tasks `e006d71`, ui-approvals `3c268
 - 한 번 누름으로 propose부터 apply까지 가므로 서버의 미리보기 문장은 화면에 따로 보이지 않는다(브라우저가 그 내용을 검사한 뒤에만 서명). 화면의 사실 줄은 목록 행에서 온 값이다.
 - `missing` 기록의 "기록 지우기"는 G-D8대로 만들지 않았다(이유 문장만).
 - 목록은 화면을 읽을 때마다 제공자당 한 번 GitLab을 라이브로 읽고 사용자별 그룹 읽기 한도(시간당 60)를 쓴다. 폴링은 없다.
+
+### 서버 반영: GitLab 그룹 삭제 + MR 용어 (2026-11-18 11:07 KST)
+main(`2fa58e1`: docs/52 그룹 삭제 1·2단계 + `c085626` MR/`!번호` 용어)를 broker와 orchd에 반영(실행 중 작업 0개 확인 후). broker `81703fce…` → `f2eb9357…`(새 바이너리 `-check` 서비스 사용자로 통과 후 교체·재시작), **등록부 v6 → v7 마이그레이션 확인**(providers 2·projects 5 그대로, groups 0, `registry.json.v6.bak` 자동 생성), 그 뒤 orchd `d6b164b8…` → `2d08dab1…`. 정책 해시 `2a98350f…`·`broker.json`·정책 불변, 백업 `/root/backup-gd30/`(`orch-broker.before`, `orchd.before`, `registry.json.before`, `broker.json.before`). broker·orchd active, API 200, 콘솔 200, 서버가 `GROUP_DELETE_MESSAGE_RE`를 가진 새 `webauthn.js`를 내보냄. 읽기 확인: `GET /providers/example-group-gitlab/created-groups` → `{"groups":[],...}`, GitHub 제공자는 `not_supported_for_provider`.
+되돌리기(등록부 v7은 이전 broker가 못 읽음): 백업 `orch-broker.before`·`orchd.before`를 복원하고 `registry.json`을 `registry.json.v6.bak`(또는 백업 `registry.json.before`)으로 복원한 뒤 broker, orchd 순으로 재시작. 아직 그룹 기록이 없으므로 잃는 것은 없다.
+못 본 것: 실서버에서 그룹 만들기 → 기록 → 목록 표시 → 서명 삭제 → GitLab에서 사라짐(사용자가 콘솔에서 확인), GitLab MR 용어(새 MR/알림에서 확인).
