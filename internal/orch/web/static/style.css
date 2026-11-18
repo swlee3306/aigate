@@ -609,3 +609,39 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-req { margin: 0; white-space: pre-wrap; }
 .ui-req + .btn { margin-top: var(--sp-2); }
 /* ---- end docs/51 phase 2 ---- */
+
+/* ---- phase 4: approvals, overview, ops, diff, login, shell ---- */
+/* approvals list: each approval is a ui-panel; one 12px rhythm between its blocks (D-2) */
+.ui-cards { gap: var(--sp-4); }
+.appr.ui-panel { display: grid; gap: var(--sp-3); }
+.ui-appr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+.ui-appr-head h2 { font-size: var(--fs-sm); }
+.ui-appr-body { display: grid; gap: var(--sp-3); min-width: 0; }
+.ui-appr-body > * { margin: 0; min-width: 0; }
+.ui-appr-ask { display: grid; gap: var(--sp-1); }
+.ui-appr-ask > p, .appr .q { margin: 0; }
+/* the meaning sentence carries the full diff hash: it moves to its own line whole, and breaks only when wider than the card */
+.meaning { overflow-wrap: break-word; }
+.ui-appr-snippet { display: grid; gap: var(--sp-2); }
+.ui-appr-snippet > .block { margin: 0; padding: var(--sp-2) 0; }
+.ui-appr-caption { margin: 0; }
+/* the protected files: a list of whole paths, each with a left marker, 4px apart */
+.ui-filelist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.ui-filelist > li { position: relative; padding-left: var(--sp-4); font-size: var(--fs-sm); }
+.ui-filelist > li::before { content: ""; position: absolute; left: var(--sp-1); top: calc(var(--lh) * .5em - var(--sp-1) / 2); width: var(--sp-1); height: var(--sp-1); border-radius: 50%; background: var(--amber); }
+.ui-filelist > li.ui-filelist-more::before { background: var(--faint); }
+/* signing screen: the same left edge and 24px between sections; the digest wraps inside its own box */
+.ui-appr-detail > .ask { margin: 0 0 var(--sp-5); padding: var(--sp-4); }
+.ui-appr-detail > .ask .k { margin: 0 0 var(--sp-1); }
+.appr-main { font-size: var(--fs-lg); }
+.ui-appr-detail > .ui-section > h2 { margin-bottom: var(--sp-3); }
+.ui-appr-detail > .trunc, .ui-appr-detail > .not-recomputed, .ui-appr-detail > .confirm { margin: var(--sp-5) 0 0; }
+.ui-appr-detail > .note:last-child { margin-top: var(--sp-3); }
+.ui-appr-digest { display: grid; gap: var(--sp-2); margin: var(--sp-3) 0 0; }
+.ui-appr-digest > p { margin: 0; }
+.ui-appr-digest-row { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.ui-appr-digest-row > .ui-code-wrap { flex: 1 1 auto; }
+.ui-appr-digest-row > .btn { flex: none; }
+.ui-section > pre.msg { margin: 0; }
+.insp > .ui-section > h2 { margin-bottom: var(--sp-3); }
+.insp > .ui-section + .ui-section { margin-top: var(--sp-5); }
