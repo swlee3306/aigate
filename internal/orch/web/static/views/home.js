@@ -336,7 +336,7 @@ export function homeView(ctx, opts) {
       else if (!(src[key] && src[key].ok)) src[key] = { ok: false }; // a later failure keeps the last good answer
     });
     const ov = res[0];
-    if (ov.status === 'fulfilled' && typeof opts.onOverview === 'function') opts.onOverview(ov.value);
+    if (ov.status === 'fulfilled' && SHAPES.overview(ov.value) !== null && typeof opts.onOverview === 'function') opts.onOverview(ov.value);
     paint();
     await repairs();
     if (gone()) return;
