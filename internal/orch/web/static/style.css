@@ -668,6 +668,8 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-vtable td .ui-actions, .ui-ttable td .ui-actions { margin-top: var(--sp-1); }
   .ptable.ui-ptable th, .ptable.ui-ptable td { padding: var(--sp-1) 0; }
   .ptable.ui-ptable td.rowmenu-cell { padding: 0; text-align: left; }
+  /* the ID line keeps clear of the ⋯ button at the card's top-right (row-menu phone block) */
+  .ptable.ui-ptable td:first-child { padding-right: 48px; }
   /* a card is wide enough for the whole value: it wraps instead of being cut */
   .ui-ptable td .ui-code { display: inline; white-space: normal; overflow-wrap: anywhere; }
   .ui-ptable td .ui-code-tail { direction: ltr; }
