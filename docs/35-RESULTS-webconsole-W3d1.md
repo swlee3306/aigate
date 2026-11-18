@@ -1281,3 +1281,54 @@ main(`a87a2df`: docs/56 Go `df174d4` + 웹)을 broker와 orchd에 반영(실행 
 **게이트**: `node --test "internal/orch/web/test/*.test.js"` 475개 통과(469 − 1 단계 메뉴 + 7 새 시험), `go test ./internal/orch/web ./internal/orch/api -count=1 -race` 통과(`TestConstantsAgreeWithWeb` 포함, 서버 복사본 문구를 건드리지 않아 Go 쪽 변경 없음), `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...` 통과.
 
 **캡처** (모의 개발 서버, ego-browser, `/Users/sampleuser/.claude/jobs/7017a766/tmp/ia1-shots/`): `#/overview`, `#/tasks`, `#/tasks/38`, `#/projects`(+행 메뉴), `#/providers`(+GitHub `그룹 보기` 패널), `#/tokens`, `#/approvals`, `#/ops`를 1280·1024·390에서. 비교용 main 캡처 `main-*`. `getBoundingClientRect`: 세 폭 모두 문서 가로 스크롤 없음, 새 버튼 이름 잘림 0, 바뀐 버튼 모두 한 줄(높이 37px, 휴대폰 44px; main과 같음). 1280 사이드바: 메뉴 끝 382px, 꼬리말 738–772px(레일 끝 788px)로 바닥에 붙고 사이 빈 블록 없음(main은 단계 블록 때문에 레일에 스크롤바가 생겼음). 1024는 꼬리말이 원래 숨겨짐, 390은 위쪽 가로 메뉴 그대로(높이 59px). 헤더 `일시정지`/`로그아웃` 알약의 4px 넘침(scrollWidth 70 > clientWidth 66, 390)은 main에도 똑같이 있는 것이라 이번 변경과 무관.
+
+## 제공자 웹 주소 필드 Go (impl/weburl-go)
+
+계획 `docs/59`의 Go 쪽(U-D1~U-D5, U-D7 문단). 웹(`impl/weburl-web`)은 다른 갈래다. **실제 GitLab·서버에는 아무것도 실행하지 않았다**(모든 시험은 저장소 안의 가짜 GitLab·가짜 broker·임시 등록부).
+
+**바뀐 것**
+- `registrymsg.ValidProviderWebURL(s)`: 빈 문자열 또는 `config.go`의 `gitlab_web_urls` 값 규칙 그대로(`url.Parse` 후 `scheme://host`가 입력과 같음, http/https, 인쇄 가능한 ASCII, 200바이트 이하, 끝 `:` 없음; 쓴 그대로 비교, 호스트 대소문자 유지, 주소 정책·DNS 없음). `config.go`의 `validWebRoot`를 지우고 `v != "" && registrymsg.ValidProviderWebURL(v)`를 부른다(설정에서는 빈 값이 여전히 거부). 기존 `TestConfigGitLabWebURLs`·`TestConfigGitLabWebURLsLoadIsOffline`·`TestCheckGitLabWebURLs`는 고치지 않고 통과.
+- `set_provider` 서명 필드: `kind, base_url, ssh_url, token_ref, web_url`(모두 문자열, 필수, `web_url`만 빈 값 허용: `emptyOK`). 서명 메시지 형식·해시 계산은 그대로.
+- 등록부 v8: `Provider.WebURL`(`web_url,omitempty`). v7 파일은 열 때 행·그룹 기록 그대로 `"version":8`로 다시 쓰고 그 전에 `registry.json.v7.bak`(0600, 한 번만, 바이트 동일)을 만든다(`writeBackupOnce`에 `"7"` 추가, v6→v7과 같은 경로). v2~v7 모양은 새 `providerV7`(웹 주소 없음)로 엄격 해석하므로 옛 버전 파일에 `web_url`이 있으면 등록부 거부. v8 파일의 `web_url` 키는 철자 정확·한 번·`null` 아님(`webURLKeysStrict`). 검증: GitLab만 값 허용, 값은 `ValidProviderWebURL`.
+- broker `set_provider`: 인자 `web_url`(없으면 빈 값 = 옛 orchd 호환), 모양 단계(`providerShape`)에서 GitHub+비어 있지 않은 값·잘못된 값은 `bad_request`(요청 ID 소모 없음), 저장, 응답에 `web_url` 추가.
+- 비교 기준 `gitLabWebRoot`: 제공자 `web_url` > `gitlab_web_urls[id]` > `base_url`(GitHub는 `""`, `default`). `gitLabAPIForEntry`와 읽기 op가 같은 함수를 쓴다. 요청은 계속 `base_url`로만.
+- 사용 중인 제공자 제한: 지금 규칙(`providers_ops.go` (d))은 **`base_url`·`ssh_url`·`kind`만 비교**하므로 `web_url`만 바꾸는 수정은 원래부터 걸리지 않는다. **제한 코드는 바꾸지 않았고** 주석만 더했다.
+- orchd: propose/apply가 `set_provider` 본문에 `web_url`이 없으면 `""`을 넣어(둘 다 같은 함수 `parseW3cChange`) 서명 필드를 다시 계산하고, GitHub+웹 주소는 400, 그 밖의 모르는 키는 그대로 거부. `set_provider` 결과는 broker가 서명된 `web_url`을 그대로 돌려줘야 한다(다르면 `outcome_unknown`). `GET /api/v1/providers`는 세 필드를 다시 검사해서 싣는다(GitHub는 셋 다 기본값, `provider`면 효과값=제공자 값, `config`면 제공자 값 없음, `default`면 효과값=`base_url`; 모두 `ValidProviderWebURL`; 어긋나면 502 `broker_error`). 세 필드가 모두 없는 옛 broker 응답은 필드 없이 통과.
+- 문서: `docs/10` 22장(등록부 v8, `example-group-gitlab` 전환, 되돌리기·롤백).
+
+**바뀐 응답 (정확한 JSON)**
+
+broker `providers` 읽기(그리고 orchd `GET /api/v1/providers`가 같은 이름으로 싣는 것; 아래는 `providers.json` 고정값):
+```json
+{"providers":[
+ {"id":"gl","kind":"gitlab","base_url":"http://gitlab.example:18082","ssh_url":"ssh://git@gitlab.example","token_ref":"gl-admin","in_use":true,"web_url":"","web_url_effective":"http://gitlab.example:18082","web_url_source":"default"},
+ {"id":"gl2","kind":"gitlab","base_url":"https://git.example","ssh_url":"ssh://git@git.example:2222","token_ref":"gl2-admin","in_use":false,"web_url":"http://192.168.0.100:18082","web_url_effective":"http://192.168.0.100:18082","web_url_source":"provider"}]}
+```
+설정 파일 값이 쓰일 때: `"web_url":"","web_url_effective":"http://192.168.0.100:18082","web_url_source":"config"`. GitHub: `"web_url":"","web_url_effective":"","web_url_source":"default"`.
+
+`POST /api/v1/providers/propose`(`set_provider`)의 `fields`(본문에 `web_url`이 없으면 `""`):
+```json
+{"base_url":"http://100.64.0.10:18082","kind":"gitlab","ssh_url":"ssh://git@100.64.0.10","token_ref":"gitlab-main","web_url":"http://192.168.0.100:18082"}
+```
+broker `set_provider` 응답: `{"id","kind","base_url","ssh_url","token_ref","web_url"}`. orchd의 `set_provider` 결과(`{"provider":{…}}`)와 `GET /projects`의 제공자 행은 바꾸지 않았다(세 필드 없음). Go 미리보기 문장(`providerPreview`)도 바꾸지 않았다(웹 주소는 웹의 사실 줄로 보인다, U-D6).
+
+**시험 (새것)**
+- `internal/registrymsg/weburl_test.go`: 좋은/거절 표, 정본·해시가 `web_url`을 덮음, 누락·불리언·잘못된 값 거절, GitHub+값은 스키마 층에서는 통과(종류 규칙은 broker·orchd).
+- `internal/broker/registry_v8_test.go`: 실제 v7 파일(`v6Rich`+그룹 기록) → v8, `.v7.bak` 바이트 동일·0600·한 번만·덮어쓰지 않음, 행·그룹 불변, 실패한 재작성은 v7 파일 그대로; v7 복제 로더가 v8을 거부, v2~v7 파일에 `web_url`이 있으면 거부; v8 규칙 표(GitHub 값·경로·끝 `/`·사용자 정보·ftp·쿼리·숫자·`null`·다른 철자·중복 키·제어 문자·201바이트·모르는 키).
+- `internal/broker/providers_weburl_test.go`: 저장·비우기·옛 orchd(키 없음)·서명과 다른 값=`change_mismatch`; 잘못된 값은 `bad_request`이고 **같은 요청이 고친 값으로 성공**(ID 미소모); GitHub+값은 `bad_request`, 같은 요청 ID로 올바른 변경이 성공; 사용 중(프로젝트·그룹 기록)에서 `web_url`만 바꾸기·비우기 허용, `base_url`·`ssh_url`(웹 주소 있든 없든)·`kind` 변경은 계속 `provider_in_use`; 읽기 op 세 필드(5가지 경우, 키 집합 정확, 토큰 값 없음); 우선순위(제공자만·제공자+설정·설정으로 되돌아감·기본, 다른 뿌리는 `bad_url`이고 생성 없음), 제공자 값이 연결을 세는 리스너 주소여도 연결 0건·이름 조회 0건, 요청은 등록된 base로만 5건.
+- `internal/orch/api/providers_weburl_test.go`: propose(없음/빈/값 두 가지, 해시 일치; 경로·끝 `/`·사용자 정보·ftp·쿼리·불리언·GitHub 값·모르는 키 400, broker 호출 0), apply(인자에 `web_url`, 본문에 없으면 `""`로 재계산, 다른 값은 거부되고 전달 안 됨, 모르는 키·GitHub 값 400, 응답 메아리 불일치 504 `outcome_unknown`), `GET providers`(좋은 4가지, 나쁜 13가지는 502이며 값이 응답에 없음, 옛 broker는 필드 없이 통과).
+- 서명 벡터(`w3c-vectors.json`): 모든 `set_provider` 사례에 `"web_url":""`(해시가 바뀜), 좋은 사례 `http://192.168.0.100:18082`·`https://git.example.com:8443`, 거절 사례(경로·끝 `/`·사용자 정보·ftp·201바이트·제어 문자·쿼리·조각·공백·대문자 스킴·스킴 없음·불리언·누락), 새 `web_urls` 검증 표 42개(규칙의 가장자리 포함: `http://a<b>.example`·`http://h:0`·`http://h:65536`은 Go 규칙이 받아들인다). `w3e-vectors.json`의 GitHub 사례도 `"web_url":""`.
+
+**고친 기존 시험 (이유)**
+- 등록부 버전 7을 "현재"로 박아 둔 단언을 8로: `registry_test.go`, `registry_v2_test.go`, `registry_v3_test.go`, `registry_v4_test.go`, `registry_v5_test.go`(`curOf`가 v7도 8로), `registry_v7_test.go`(v6→현재 버전, `TestOldBrokerRefusesV7`의 상수), `switches_test.go`, `switches_rollback_test.go`, `adversarial_w3h_test.go`. "알 수 없는 미래 버전" 표본 `"version":8`은 이제 유효하므로 9로(`registry_test.go` "version mismatch", `switches_test.go`·`registry_v2/v4/v5_test.go`·`adversarial_w3c/w3e_test.go`의 "version 8").
+- `set_provider` 필드를 네 개로 만들던 시험 도우미: `projects_test.go`의 `signedArgsWith`가 `web_url`이 없으면 `""`을 넣어 서명(모든 broker 시험 호출부 공통), `c3_test.go` `providerFields`, `adversarial_w3c_test.go`·`adversarial_w3e_test.go`의 서명 가능 주소 표(이것 없이는 "서명 가능한 적대 주소 0개" 통제 실패).
+- `registrymsg`: `providerFields`·`githubProviderFields`에 `web_url`, `set_provider` 빈 값 허용 목록, 정본 고정 문자열 3곳(`w3e_test.go`, `w3f_test.go`의 "기존 동작 불변" 표: `set_provider`는 계획대로 바뀐 것).
+- orchd: 가짜 broker(`w3c_helpers_test.go`)가 세 필드와 `web_url` 메아리를 보냄, `fieldsFor(set_provider)`에 `web_url`, `w3c_apply_test.go` 인자 키 목록, `w3c_providers_test.go` 행 키 목록, `web_fixtures_test.go`·`web_fixtures_w3e_test.go`(목록 고정값에 세 필드), `web_fixtures_w3c_test.go`(벡터, `TestConstantsAgreeWithWeb`의 Go 표본·`EMPTY_OK` 기대값에 `set_provider.web_url`).
+
+**게이트**: 아래 최종 보고 참조(gofmt·vet·linux vet·전체 트리 `-race`·node). **웹 갈래가 병합되기 전에는 예상된 실패가 둘 있다**: `TestConstantsAgreeWithWeb`(JS `SCHEMA[ACTION_SET_PROVIDER]`에 `web_url` 없음, `EMPTY_OK`에 `set_provider.web_url` 없음)와 node의 `TestChangeVectorsMatchGoForNewActions`·`TestChangeVectorsMatchGoW3e`("fields do not match the action": 벡터에 `web_url`이 있음), 그리고 node를 부르는 Go `TestWebJS`. 고치는 웹 변경: `providers.js` `SCHEMA`의 `[ACTION_SET_PROVIDER]`에 `web_url: 's'`, `EMPTY_OK`에 `'set_provider.web_url'`, `checkField`에 `case ACTION_SET_PROVIDER + '.web_url'`(벡터 `web_urls`와 같은 규칙).
+
+**불확실·판단한 것**
+- 값 규칙은 계획대로 설정 규칙을 그대로 옮겼다. 그래서 `HTTP://…`(대문자 스킴)은 거절, 호스트 대소문자는 그대로 받으며, `url.Parse`가 받는 특이한 호스트·포트(`a<b>`, `:0`, `:65536`)도 받는다(접속하지 않는 비교 문자열이라 위험은 없지만 웹은 벡터대로 똑같이 따라야 한다).
+- GitHub+웹 주소 거절은 `registrymsg` 스키마가 아니라 broker 모양 단계와 orchd에 두었다(스키마는 필드별 규칙만: 브라우저 `checkField`도 필드별).
+- `projects` 읽기 op는 등록부 `Provider`를 그대로 내보내므로 값이 있으면 `web_url`이 거기에도 나온다(비밀 아님). orchd는 그 필드를 `GET /projects`에 싣지 않는다.
+- 개발 서버(`internal/orch/web/dev_test.go`)는 바꾸지 않았다: 새 웹이 `web_url`을 보내면 그대로 해시되고, 목록의 세 필드는 개발 서버에 없다(Go↔웹 일치 시험이 요구하지 않음).
