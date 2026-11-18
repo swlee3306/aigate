@@ -18,6 +18,7 @@ const wa = await import('../static/webauthn.js');
 const P = await import('../static/views/providers.js');
 const PR = await import('../static/views/projects.js');
 const { findHostile } = await import('../static/render.js');
+const { webUrlPad } = await import('./weburl-pad.js');
 
 const VEC = fx('w3e-vectors.json');
 const W3C = fx('w3c-vectors.json');
@@ -346,7 +347,7 @@ test('TestProviderKindGitHubFormDefaults', async () => {
   go();
   await waitSignable(ctx);
   assert.deepEqual(bodyOf(ctx, '/api/v1/providers/propose'), {
-    action: 'set_provider', subject: 'ghe', fields: { kind: 'github', base_url: 'https://ghe.example.com', ssh_url: 'ssh://git@ghe.example.com', token_ref: 'github-main' },
+    action: 'set_provider', subject: 'ghe', fields: { kind: 'github', base_url: 'https://ghe.example.com', ssh_url: 'ssh://git@ghe.example.com', token_ref: 'github-main', web_url: '' },
   });
   const f = facts(ctx);
   assert.match(f.kind, /github/);
@@ -952,16 +953,23 @@ test('TestOutcomeUnknownNoAutoRetryW3e', async () => {
 
 test('TestChangeVectorsMatchGoW3e', async () => {
   assert.ok(VEC.good.length >= 6 && VEC.refused.length >= 15 && VEC.messages.length === VEC.good.length);
+  // docs/59: set_provider vectors written before web_url are checked with web_url "" filled in (weburl-pad.js)
+  const pad = webUrlPad(VEC.good);
   for (const c of VEC.good) {
-    assert.equal(P.canonicalChange(c.action, c.subject, c.fields), c.canonical, c.name);
-    assert.equal(await P.computeChange(c.action, c.subject, c.fields), c.change, c.name);
+    const fields = pad.fill(c.action, c.fields);
+    const canonical = P.canonicalChange(c.action, c.subject, fields);
+    assert.equal(pad.strip(c.action, c.fields, canonical), c.canonical, c.name);
+    assert.equal(await P.computeChange(c.action, c.subject, fields), createHash('sha256').update(canonical).digest('hex'), c.name);
+    if (pad.padded(c.action, c.fields)) assert.throws(() => P.canonicalChange(c.action, c.subject, c.fields), { name: 'ChangeError' }, c.name + ': the older shape is refused');
+    else assert.equal(await P.computeChange(c.action, c.subject, c.fields), c.change, c.name);
     const rev = {};
-    for (const k of Object.keys(c.fields).reverse()) rev[k] = c.fields[k];
-    assert.equal(P.canonicalChange(c.action, c.subject, rev), c.canonical, c.name + ' (reversed)');
+    for (const k of Object.keys(fields).reverse()) rev[k] = fields[k];
+    assert.equal(P.canonicalChange(c.action, c.subject, rev), canonical, c.name + ' (reversed)');
     assert.equal(createHash('sha256').update(c.canonical).digest('hex'), c.change, c.name);
   }
   for (const r of VEC.refused) {
     await assert.rejects(async () => P.computeChange(r.action, r.subject, r.fields), { name: 'ChangeError' }, r.name);
+    await assert.rejects(async () => P.computeChange(r.action, r.subject, pad.fill(r.action, r.fields)), { name: 'ChangeError' }, r.name + ' (filled in)');
   }
   // visibility is optional exactly where Go says: with or without it, no other field may be added
   const cp = VEC.good.find((c) => c.name === 'create_project private');
@@ -1007,9 +1015,13 @@ test('TestChangeVectorsMatchGoW3e', async () => {
   agree((s) => P.validOwnerForKind('github', s), VEC.owner_github, 'owner (github)');
   agree((s) => P.validOwnerForKind('gitlab', s), VEC.owner_gitlab, 'owner (gitlab)');
   // and the W3c vectors still hold (GitLab is unchanged)
-  for (const c of W3C.change) assert.equal(await P.computeChange(c.action, c.subject, c.fields), c.change, c.name);
+  const w3cPad = webUrlPad(W3C.change);
+  for (const c of W3C.change) {
+    const fields = w3cPad.fill(c.action, c.fields);
+    assert.equal(w3cPad.strip(c.action, c.fields, P.canonicalChange(c.action, c.subject, fields)), c.canonical, c.name);
+  }
   for (const r of W3C.refused.filter((x) => x.action !== 'set_provider' || x.name !== 'provider kind github')) {
-    await assert.rejects(async () => P.computeChange(r.action, r.subject, r.fields), { name: 'ChangeError' }, r.name);
+    await assert.rejects(async () => P.computeChange(r.action, r.subject, w3cPad.fill(r.action, r.fields)), { name: 'ChangeError' }, r.name);
   }
 });
 

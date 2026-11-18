@@ -12,6 +12,7 @@ const wa = await import('../static/webauthn.js');
 const P = await import('../static/views/providers.js');
 const PR = await import('../static/views/projects.js');
 const { getView, parseRoute, navItem } = await import('../static/router.js');
+const { webUrlPad } = await import('./weburl-pad.js');
 
 const VEC = fx('w3c-vectors.json');
 const CODES = fx('w3c-error-codes.json').codes;
@@ -224,18 +225,25 @@ async function toCreateConfirm(ctx, vals) {
 
 test('TestChangeVectorsMatchGoForNewActions', async () => {
   assert.ok(VEC.change.length >= 8 && VEC.refused.length >= 30);
+  // docs/59: set_provider vectors written before web_url are checked with web_url "" filled in (weburl-pad.js)
+  const pad = webUrlPad(VEC.change);
   for (const c of VEC.change) {
-    assert.equal(P.canonicalChange(c.action, c.subject, c.fields), c.canonical, c.name);
-    assert.equal(await P.computeChange(c.action, c.subject, c.fields), c.change, c.name);
+    const fields = pad.fill(c.action, c.fields);
+    const canonical = P.canonicalChange(c.action, c.subject, fields);
+    assert.equal(pad.strip(c.action, c.fields, canonical), c.canonical, c.name);
+    assert.equal(await P.computeChange(c.action, c.subject, fields), createHash('sha256').update(canonical).digest('hex'), c.name);
+    if (pad.padded(c.action, c.fields)) assert.throws(() => P.canonicalChange(c.action, c.subject, c.fields), { name: 'ChangeError' }, c.name + ': the older shape is refused');
+    else assert.equal(await P.computeChange(c.action, c.subject, c.fields), c.change, c.name);
     const rev = {};
-    for (const k of Object.keys(c.fields).reverse()) rev[k] = c.fields[k];
-    assert.equal(P.canonicalChange(c.action, c.subject, rev), c.canonical, c.name + ' (reversed)');
+    for (const k of Object.keys(fields).reverse()) rev[k] = fields[k];
+    assert.equal(P.canonicalChange(c.action, c.subject, rev), canonical, c.name + ' (reversed)');
     // an independent SHA-256 over the same bytes
     assert.equal(createHash('sha256').update(c.canonical).digest('hex'), c.change, c.name);
   }
-  // everything Go refuses, the browser refuses too (a one-letter project name included)
+  // everything Go refuses, the browser refuses too (a one-letter project name included), also with web_url filled in
   for (const r of VEC.refused) {
     await assert.rejects(async () => P.computeChange(r.action, r.subject, r.fields), { name: 'ChangeError' }, r.name);
+    await assert.rejects(async () => P.computeChange(r.action, r.subject, pad.fill(r.action, r.fields)), { name: 'ChangeError' }, r.name + ' (filled in)');
   }
   // cases JSON cannot carry
   const ok = VEC.change.find((c) => c.name === 'create_project plain').fields;
@@ -352,7 +360,7 @@ test('TestAddProviderFlow', async () => {
   assert.equal(auth.gets.length, 0, 'nothing is signed before the button is pressed');
   assert.equal(posts(ctx, '/api/v1/providers/apply').length, 0, 'nothing is applied before the button is pressed');
   const body = JSON.parse(ctx.wire.find((w) => w.name === 'pp').json);
-  assert.deepEqual(body, { action: 'set_provider', subject: 'gl3', fields: { kind: 'gitlab', base_url: GOOD_PROVIDER.base, ssh_url: GOOD_PROVIDER.ssh, token_ref: 'gitlab-main' } });
+  assert.deepEqual(body, { action: 'set_provider', subject: 'gl3', fields: { kind: 'gitlab', base_url: GOOD_PROVIDER.base, ssh_url: GOOD_PROVIDER.ssh, token_ref: 'gitlab-main', web_url: '' } });
   const before = ctx.calls.filter((c) => c === '/api/v1/providers').length;
   click(signBtn(ctx));
   await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'result');

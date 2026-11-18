@@ -26,10 +26,10 @@
 // groups panel's way to a filled-in form of the projects screen (docs/53 W-D4),
 // to an address built from a checked provider id and group path.
 
-import { el, inline, clear, findHostile, whyBox } from '../render.js';
+import { el, inline, sanitize, clear, findHostile, whyBox } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
-import { skeleton, openDialog, renderPager, paginate, copyText, goToRoute } from '../ui.js';
+import { skeleton, openDialog, openTextDialog, renderPager, paginate, copyText, goToRoute } from '../ui.js';
 import {
   signRegistryChange, checkRegistryMessage, sha256Hex, sha256HexBytes, hexToBytes, activeSigners, rememberedPasskey, supported, waText,
 } from '../webauthn.js';
@@ -52,7 +52,8 @@ export const PUBLISH_MODES = ['write', 'read'];
 export const ORPHAN_ORIGINS = ['created', 'linked'];
 export const PARTIAL_STEPS = ['project', 'first_commit', 'default_branch', 'protect', 'deploy_key', 'register'];
 // The only string fields that may be "" (registrymsg's emptyOK).
-export const EMPTY_OK = ['create_group.parent_path', 'create_project.description'];
+// docs/59 U-D3: set_provider.web_url too (empty = no web address of its own).
+export const EMPTY_OK = ['create_group.parent_path', 'create_project.description', 'set_provider.web_url'];
 export const ACTION_SET_PROVIDER = 'set_provider';
 export const ACTION_DELETE_PROVIDER = 'delete_provider';
 export const ACTION_CREATE_GROUP = 'create_group';
@@ -148,7 +149,7 @@ export const PREVIEW_DEL_ALSO_MARK = '원격 삭제가 끝나면 이 서버의 �
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const SCHEMA = {
-  [ACTION_SET_PROVIDER]: { kind: 's', base_url: 's', ssh_url: 's', token_ref: 's' },
+  [ACTION_SET_PROVIDER]: { kind: 's', base_url: 's', ssh_url: 's', token_ref: 's', web_url: 's' },
   [ACTION_DELETE_PROVIDER]: {},
   [ACTION_CREATE_GROUP]: { name: 's', path: 's', parent_path: 's' },
   [ACTION_CREATE_PROJECT]: { provider: 's', group_path: 's', template: 's', description: 's', ai_context: 'b', publish: 's', deploy_key_sha256: 's' },
@@ -309,6 +310,12 @@ export function githubBaseUrlProblem(s) {
   return null;
 }
 
+// validWebUrl: the web address of a GitLab provider (docs/59 U-D2, registrymsg.ValidProviderWebURL): "" or
+// http(s)://host[:port] (no path, query, fragment, user information or trailing '/', printable ASCII, at most
+// 200 bytes). The page uses the base_url rule for it, which is a subset of Go's (lowercase host names,
+// canonical IPv4, port 1..65535, no IPv6 literals): a value the page refuses is simply not proposed.
+export const validWebUrl = (s) => s === '' || validBaseUrl(s);
+
 export function validSshUrl(s) {
   if (typeof s !== 'string' || s.length > URL_MAX || !s.startsWith('ssh://git@')) return false;
   return validAuthority(s.slice(10));
@@ -346,6 +353,7 @@ function checkField(action, name, v) {
     case ACTION_SET_PROVIDER + '.base_url': return ok(validBaseUrl(v));
     case ACTION_SET_PROVIDER + '.ssh_url': return ok(validSshUrl(v));
     case ACTION_SET_PROVIDER + '.token_ref': return ok(TOKEN_REF_RE.test(v));
+    case ACTION_SET_PROVIDER + '.web_url': return ok(validWebUrl(v));
     case ACTION_CREATE_GROUP + '.name': case ACTION_CREATE_GROUP + '.path': return ok(validName(v));
     case ACTION_CREATE_GROUP + '.parent_path': return ok(v === '' || (validGroupPath(v) && v.split('/').length < MAX_GROUP_DEPTH));
     case ACTION_CREATE_PROJECT + '.provider': return ok(PROVIDER_ID_RE.test(v));
@@ -1134,6 +1142,25 @@ export function confirmPanel(flow, opts) {
 
 export { TEXT as FLOW_TEXT };
 
+// docs/59 U-D6: the web address of a GitLab provider (the address GitLab writes in its links; compared, never
+// dialed). The form's help text, the empty value's words on the confirmation and in the table, and where the
+// address the server compares with comes from (GET /providers web_url_source; 'default' is not shown).
+export const WEB_URL_LABEL = '웹 주소(선택)';
+export const WEB_URL_HINT = 'GitLab이 링크에 쓰는 주소가 위 주소와 다를 때 입력합니다(병합 요청 링크가 다른 주소로 나올 때). 비워 두면 위 주소와 같다고 봅니다.';
+export const WEB_URL_CONFIG_HINT = ['서버 설정 파일에서 ', '가 쓰이고 있습니다. 여기에 입력하면 그 값이 우선합니다'];
+export const WEB_URL_EMPTY = '기본값(위 주소와 같음)';
+// an edit of a provider whose address now comes from the server's config file, left empty: that value stays in use
+export const WEB_URL_EMPTY_CONFIG = '기본값(서버 설정 파일의 값)';
+export const WEB_URL_SOURCES = { provider: '제공자 설정', config: '서버 설정 파일' };
+
+// webUrlInfo: {value, source} of a provider row whose compared web address is not the default one, else null
+// (an older server answer without the fields, 'default', or anything of another shape: nothing is shown).
+export function webUrlInfo(p) {
+  if (!isObj(p) || typeof p.web_url_source !== 'string' || !has(WEB_URL_SOURCES, p.web_url_source)) return null;
+  if (typeof p.web_url_effective !== 'string' || p.web_url_effective === '') return null;
+  return { value: p.web_url_effective, source: p.web_url_source };
+}
+
 export const EDIT_WARNING = '서명하면 이 제공자를 쓰는 모든 프로젝트의 만들기·복제·게시에 바로 적용됩니다\n토큰을 바꾸면 새 토큰의 권한이 적용됩니다. 사용 중인 제공자는 주소를 바꿀 수 없습니다';
 
 // --- docs/53: the groups panel of a provider (and the signed delete of any empty group) ----------
@@ -1908,6 +1935,9 @@ export function providersView(ctx) {
     f.base.value = row ? row.base_url : '';
     f.ssh = el('input', { type: 'text', id: 'pv-ssh', class: 'mono', autocomplete: 'off', spellcheck: 'false', maxlength: String(URL_MAX), 'data-focus-key': 'ssh' });
     f.ssh.value = row ? row.ssh_url : '';
+    // docs/59 U-D6: the registry's own value (never the effective one: a config-file value stays out of the input)
+    f.web = el('input', { type: 'text', id: 'pv-web', class: 'mono', autocomplete: 'off', spellcheck: 'false', maxlength: String(URL_MAX), 'data-focus-key': 'web' });
+    f.web.value = row && typeof row.web_url === 'string' ? row.web_url : '';
     f.token = el('select', { id: 'pv-token', 'data-focus-key': 'token' });
     fillTokens(f, row ? row.token_ref : null);
     f.problem = el('p', { class: ['note', 'err'], role: 'alert', 'data-problem': 'form' });
@@ -1934,6 +1964,8 @@ export function providersView(ctx) {
     const ssh = f.ssh.value.trim();
     const tokenRef = f.token.value;
     const kind = f.kind.value;
+    // docs/59 U-D3: only a GitLab provider has a web address; a GitHub one always signs ""
+    const web = kind === 'gitlab' ? f.web.value.trim() : '';
     if (!PROVIDER_KINDS.includes(kind)) return formProblem('제공자 종류를 목록에서 고르세요.');
     const gh = kind === 'github';
     if (!PROVIDER_ID_RE.test(id)) return formProblem('제공자 id는 소문자로 시작하고 소문자·숫자·하이픈만, 40자 이내로 적으세요');
@@ -1947,6 +1979,7 @@ export function providersView(ctx) {
       return formProblem('GitLab 주소는 http(s)://호스트[:포트] 형태여야 합니다. 예: http://gitlab.example:18082');
     }
     if (!validSshUrl(ssh)) return formProblem('ssh 주소는 ssh://git@호스트 또는 ssh://git@호스트:포트 형태여야 합니다(경로 없음).');
+    if (!validWebUrl(web)) return formProblem('웹 주소는 비워 두거나 http(s)://호스트[:포트] 형태로 적으세요(경로·끝 / 없음). 예: http://192.168.0.100:18082');
     if (st.tokens === null) return formProblem('토큰 목록을 읽지 못했습니다\n목록으로 돌아가 "목록 새로고침" 뒤 다시 시도하세요');
     if (!usableTokensOfKind(st.tokens, kind).some((t) => t.ref === tokenRef)) {
       return formProblem('토큰을 목록에서 고르세요. 쓸 수 있는 ' + kind + ' 종류 토큰만 나옵니다. 없으면 토큰 화면에서 먼저 등록하세요.');
@@ -1955,10 +1988,11 @@ export function providersView(ctx) {
       if (st.edit.in_use === true && (base !== st.edit.base_url || ssh !== st.edit.ssh_url)) {
         return formProblem('이 제공자를 쓰는 프로젝트가 있어(사용 중) ' + (gh ? 'API' : 'GitLab') + ' 주소와 ssh 주소는 바꿀 수 없습니다. 토큰만 바꿀 수 있습니다.');
       }
-      if (base === st.edit.base_url && ssh === st.edit.ssh_url && tokenRef === st.edit.token_ref) return formProblem('바뀐 값이 없습니다.');
+      const oldWeb = typeof st.edit.web_url === 'string' ? st.edit.web_url : '';
+      if (base === st.edit.base_url && ssh === st.edit.ssh_url && tokenRef === st.edit.token_ref && web === oldWeb) return formProblem('바뀐 값이 없습니다.');
     }
     formProblem('');
-    start({ action: ACTION_SET_PROVIDER, subject: id, fields: { kind, base_url: base, ssh_url: ssh, token_ref: tokenRef } }, st.edit ? { old: st.edit } : null);
+    start({ action: ACTION_SET_PROVIDER, subject: id, fields: { kind, base_url: base, ssh_url: ssh, token_ref: tokenRef, web_url: web } }, st.edit ? { old: st.edit } : null);
   }
 
   async function start(sent, view) {
@@ -2039,7 +2073,7 @@ export function providersView(ctx) {
     return el('tr', {}, [
       el('td', { 'data-label': 'ID' }, el('span', { class: 'ui-code-wrap' }, inline(p.id, 64))),
       el('td', { 'data-label': '종류' }, PROVIDER_KINDS.includes(p.kind) ? hostName(p.kind) : inline(p.kind, 32)),
-      el('td', { 'data-label': 'API 주소' }, el('span', { class: 'ui-code-wrap' }, inline(p.base_url, 200))),
+      el('td', { 'data-label': 'API 주소' }, [el('span', { class: 'ui-code-wrap' }, inline(p.base_url, 200)), webUrlLine(p, can ? 'wu-' + p.id : null)]),
       el('td', { 'data-label': 'ssh 주소' }, el('span', { class: 'ui-code-wrap' }, inline(p.ssh_url, 200))),
       el('td', { 'data-label': '토큰' }, [
         el('div', { class: 'ui-code-wrap' }, inline(p.token_ref, 64)),
@@ -2047,6 +2081,22 @@ export function providersView(ctx) {
       ]),
       el('td', { 'data-label': '사용 중' }, ok(inUse)),
       el('td', {}, actions),
+    ]);
+  }
+
+  // docs/59 U-D6: one line under the address, `웹 주소: <value> (출처)`; the value is cut to one line and a
+  // press shows all of it (a text node in the dialog). Nothing for the default address or an older answer.
+  function webUrlLine(p, key) {
+    const w = webUrlInfo(p);
+    if (!w) return null;
+    const full = sanitize(w.value).slice(0, URL_MAX);
+    return el('div', { class: 'ui-wu-line', 'data-web-url': w.source }, [
+      el('span', { class: 'ui-wu-k' }, '웹 주소:'), ' ',
+      el('button', {
+        type: 'button', class: ['ui-cellbtn', 'ui-wu-v'], 'aria-haspopup': 'dialog', 'data-focus-key': key,
+        on: { click: (ev) => openTextDialog({ title: '웹 주소', text: full, code: true, returnFocusTo: ev && ev.currentTarget }) },
+      }, el('span', { class: 'ui-code' }, inline(w.value, URL_MAX))), ' ',
+      el('span', { class: 'ui-wu-src' }, '(' + WEB_URL_SOURCES[w.source] + ')'),
     ]);
   }
 
@@ -2354,6 +2404,18 @@ export function providersView(ctx) {
     ];
   }
 
+  // the help text of the web address: the plan's sentence, and for a provider whose compared address comes from
+  // the server's config file, which value that is (as code text) and that a typed one wins
+  function webHint() {
+    const e = st.edit;
+    if (e && e.web_url_source === 'config' && typeof e.web_url_effective === 'string' && e.web_url_effective !== '') {
+      return [WEB_URL_HINT, el('span', { class: 'ui-wu-cfg', 'data-web-hint': 'config' }, [
+        WEB_URL_CONFIG_HINT[0], el('span', { class: 'ui-code' }, inline(e.web_url_effective, URL_MAX)), WEB_URL_CONFIG_HINT[1],
+      ])];
+    }
+    return WEB_URL_HINT;
+  }
+
   function renderForm() {
     const f = st.form;
     const gh = f.kind.value === 'github';
@@ -2368,6 +2430,7 @@ export function providersView(ctx) {
         field(gh ? 'GitHub API 주소' : 'GitLab 주소', 'pv-base', f.base, gh ? 'https://api.github.com (Enterprise Server는 그 서버의 https 주소)'
           : 'http(s)://호스트[:포트], 경로 없음. 루프백·링크 로컬 주소는 거부됩니다'),
         field('ssh 주소', 'pv-ssh', f.ssh, gh ? 'ssh://git@github.com — 복제와 게시용(호스트 키는 관리자가 미리 등록)' : 'ssh://git@호스트[:포트] — 복제와 게시용'),
+        gh ? null : field(WEB_URL_LABEL, 'pv-web', f.web, webHint()),
         field('사용할 토큰(이름)', 'pv-token', f.token, st.tokens === null ? '토큰 목록을 읽지 못했습니다. 목록에서 "목록 새로고침"을 누르세요' : f.noTokens ? '쓸 수 있는 ' + f.kind.value + ' 토큰이 없습니다. 토큰 화면에서 먼저 등록하세요'
           : gh ? '저장소를 만들고 배포 키를 등록할 권한이 있는 토큰' : '그룹·프로젝트를 만들 권한이 있는 관리자 토큰'),
         f.problem,
@@ -2379,6 +2442,12 @@ export function providersView(ctx) {
         ]),
       ]),
     ]);
+  }
+
+  // the words of a web address on the confirmation: the value, or what an empty one means
+  function webWords(old, v) {
+    if (v !== '') return v;
+    return old && old.web_url_source === 'config' && typeof old.web_url_effective === 'string' && old.web_url_effective !== '' ? WEB_URL_EMPTY_CONFIG : WEB_URL_EMPTY;
   }
 
   function renderConfirm() {
@@ -2393,6 +2462,7 @@ export function providersView(ctx) {
         li(s.fields.kind === 'github' ? 'GitHub API 주소' : 'GitLab 주소', change('base_url', old && old.base_url, s.fields.base_url), { 'data-field': 'base_url' }),
         li('ssh 주소', change('ssh_url', old && old.ssh_url, s.fields.ssh_url), { 'data-field': 'ssh_url' }),
         li('사용할 토큰', change('token_ref', old && old.token_ref, s.fields.token_ref), { 'data-field': 'token_ref' }),
+        li('웹 주소', change('web_url', webWords(old, old && typeof old.web_url === 'string' ? old.web_url : ''), webWords(old, s.fields.web_url)), { 'data-field': 'web_url' }),
       ];
     } else {
       const row = (st.view && st.view.row) || {};
