@@ -740,7 +740,7 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-vtable .ui-vc-kind { width: 80px; }
 .ui-vtable .ui-vc-token { width: 18%; }
 .ui-vtable .ui-vc-use { width: 72px; }
-.ui-vtable .ui-vc-act, .ui-ttable .ui-tc-act { width: 152px; }
+.ui-vtable .ui-vc-act, .ui-ttable .ui-tc-act { width: 160px; } /* 교체 · 토큰 삭제 on one line */
 .ui-vtable td .ui-code-wrap { font-size: var(--fs-sm); }
 .ui-vtable td .ui-actions + .note { margin-top: var(--sp-1); font-size: var(--fs-xs); }
 .ui-ttable .ui-tc-kind { width: 80px; }
@@ -862,8 +862,8 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-gv-why { margin: 0; padding: 0 var(--sp-3) var(--sp-1); font-size: var(--fs-xs); }
 .ui-gv-body > .ui-pager { margin-top: var(--sp-3); }
 
-/* the provider table: 그룹 보기 joins 수정 and 삭제 on one row */
-.ui-vtable .ui-vc-act { width: 248px; }
+/* the provider table: 그룹 보기 joins 수정 and 제공자 삭제 on one row */
+.ui-vtable .ui-vc-act { width: 256px; }
 /* the answer of a group delete with the way back to the groups; the inline panel's warning */
 .ui-gv-result { flex-wrap: wrap; margin: 0 0 var(--sp-3); }
 .ui-gv-result > .note { margin: 0; min-width: 0; }
