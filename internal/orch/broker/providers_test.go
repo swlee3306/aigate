@@ -3,6 +3,7 @@ package broker
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -104,5 +105,32 @@ func TestRegistryViewDecodesProvidersAndOrphans(t *testing.T) {
 	if len(v.Providers) != 1 || v.Providers[0].SSHURL != "ssh://git@h" || v.Projects[0].Provider == nil || *v.Projects[0].Provider != "gl" ||
 		len(v.Orphans) != 1 || v.Orphans[0].Step != "project" || v.Orphans[0].ProjectID != nil {
 		t.Fatalf("%+v", v)
+	}
+}
+
+// docs/52: the client waits a little longer than the broker for the group ops,
+// and the list reply is read as it is (the API layer validates it).
+func TestCreatedGroupOps(t *testing.T) {
+	if defaultTimeouts[OpListCreatedGroups] <= 60*time.Second || defaultTimeouts[OpDeleteGroup] <= 45*time.Second {
+		t.Fatalf("timeouts %v %v", defaultTimeouts[OpListCreatedGroups], defaultTimeouts[OpDeleteGroup])
+	}
+	got := make(chan string, 1)
+	sock := serve(t, func(c net.Conn, line string) {
+		got <- strings.TrimSpace(line)
+		c.Write([]byte(`{"ok":true,"result":{"provider":"gl","groups":[{"path":"team/sub","id":9,"name":"sub","created_at":"2026-11-18T01:02:03Z","state":"ok","project_count":0,"subgroup_count":0,"capped":false}]}}` + "\n"))
+	})
+	l, oerr := (&Client{Socket: sock}).CreatedGroups(context.Background(), "gl")
+	if oerr != nil || l.Provider != "gl" || len(l.Groups) != 1 || l.Groups[0].ID != 9 || l.Groups[0].State != "ok" {
+		t.Fatalf("%+v %v", l, oerr)
+	}
+	if g := <-got; g != `{"v":1,"op":"list_created_groups","args":{"provider":"gl"}}` {
+		t.Fatalf("request %s", g)
+	}
+	sock = serve(t, func(c net.Conn, _ string) {
+		c.Write([]byte(`{"ok":false,"code":"delete_group_partial","message":"x"}` + "\n"))
+	})
+	_, oerr = (&Client{Socket: sock}).Do(context.Background(), OpDeleteGroup, map[string]any{})
+	if oerr == nil || oerr.Code != CodeDeleteGroupPartial || oerr.UnknownOutcome() {
+		t.Fatalf("%+v", oerr)
 	}
 }
