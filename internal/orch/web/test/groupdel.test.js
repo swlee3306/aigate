@@ -28,30 +28,47 @@ beforeEach(() => {
 // case the page now accepts (and it must be exactly that: a valid group path).
 const WIDENED = new Set(['confirm with slash']);
 
-// docs/55 X-D1 adds two signed fields (expected_projects, expected_subgroups). The Go side regenerates
-// groupdel-vectors.json with them; until then a vector of the old three-field shape is checked as the same
-// change with two zero counts spliced in at their sorted place (the bytes of every other pair unchanged),
-// and the page refuses the old shape itself. Once the fixture carries the counts, the comparison is exact.
+// docs/55 X-D1 adds two signed fields (expected_projects, expected_subgroups) and docs/56 Y-D1 two more
+// (expected_registered, registered_sha256). The Go side regenerates groupdel-vectors.json with them; until then
+// a vector of an older shape is checked as the same change with the fields its generation lacks filled in with
+// their "nothing" value (0 / the hash of the empty input): the page's canonical bytes, with exactly those pairs
+// taken out again, must be the fixture's bytes (every other pair unchanged), and the page refuses the older shape
+// itself. Once the fixture carries all of them, the comparison is exact.
+const EMPTY_HASH = sha('');
 const COUNT_FIELDS = ['expected_projects', 'expected_subgroups'];
-const hasCounts = (f) => COUNT_FIELDS.every((k) => Object.prototype.hasOwnProperty.call(f, k));
-const zero = (f) => ({ ...f, expected_projects: '0', expected_subgroups: '0' });
-// the fixture's generation: OLD = written before docs/55 (no vector carries the counts)
-const OLD = !VEC.good.some((g) => hasCounts(g.fields));
-function spliceZero(canonical) {
-  const at = canonical.indexOf(',"group_id":');
-  assert.ok(at > 0 && canonical.indexOf(',"group_id":', at + 1) === -1, canonical);
-  return canonical.slice(0, at) + ',"expected_projects":"0","expected_subgroups":"0"' + canonical.slice(at);
+const REG_FIELDS = ['expected_registered', 'registered_sha256'];
+const NOTHING = { expected_projects: '0', expected_subgroups: '0', expected_registered: '0', registered_sha256: EMPTY_HASH };
+const hasAll = (f, keys) => keys.every((k) => Object.prototype.hasOwnProperty.call(f, k));
+// the fields this fixture's generation lacks (none in a fixture written after docs/56)
+const MISSING = [...COUNT_FIELDS, ...REG_FIELDS].filter((k) => !VEC.good.some((g) => Object.prototype.hasOwnProperty.call(g.fields, k)));
+// OLD = written before docs/55 (no vector carries the counts)
+const OLD = MISSING.includes('expected_projects');
+const fill = (f) => {
+  const out = { ...f };
+  for (const k of MISSING) if (!Object.prototype.hasOwnProperty.call(out, k)) out[k] = NOTHING[k];
+  return out;
+};
+// all seven fields, the four docs/55-56 ones as given or "nothing"
+const full7 = (f) => ({ ...NOTHING, ...f });
+function strip(canonical) {
+  let out = canonical;
+  for (const k of MISSING) {
+    const pair = ',' + JSON.stringify(k) + ':' + JSON.stringify(NOTHING[k]);
+    assert.equal(out.split(pair).length, 2, canonical + ' carries ' + pair + ' once');
+    out = out.replace(pair, '');
+  }
+  return out;
 }
 
 test('TestGroupDelVectorsMatchGo', async () => {
   assert.ok(VEC.good.length >= 3 && VEC.refused.length >= 10 && VEC.messages.length === VEC.good.length);
   for (const g of VEC.good) {
-    const fields = hasCounts(g.fields) ? g.fields : zero(g.fields);
-    const canonical = hasCounts(g.fields) ? g.canonical : spliceZero(g.canonical);
-    assert.equal(P.canonicalChange(g.action, g.subject, fields), canonical, g.name);
+    const fields = fill(g.fields);
+    const canonical = P.canonicalChange(g.action, g.subject, fields);
+    assert.equal(strip(canonical), g.canonical, g.name);
     assert.equal(await P.computeChange(g.action, g.subject, fields), sha(canonical), g.name);
-    if (hasCounts(g.fields)) assert.equal(await P.computeChange(g.action, g.subject, fields), g.change, g.name);
-    else assert.throws(() => P.canonicalChange(g.action, g.subject, g.fields), { name: 'ChangeError' }, g.name + ': the old shape is refused');
+    if (MISSING.length === 0) assert.equal(await P.computeChange(g.action, g.subject, fields), g.change, g.name);
+    else assert.throws(() => P.canonicalChange(g.action, g.subject, g.fields), { name: 'ChangeError' }, g.name + ': the older shape is refused');
     // the order the fields arrive in does not matter
     const rev = {};
     for (const k of Object.keys(fields).reverse()) rev[k] = fields[k];
@@ -59,23 +76,23 @@ test('TestGroupDelVectorsMatchGo', async () => {
     assert.equal(sha(g.canonical), g.change, g.name);
   }
   for (const r of VEC.refused) {
-    // an old-shape vector is refused for its own reason too (not only for the missing counts)
-    // (only in an OLD fixture: a new one's refused vectors, e.g. a missing count, are compared as they are)
-    const fields = OLD ? zero(r.fields) : r.fields;
-    if (WIDENED.has(r.name)) {
+    // an older-shape vector is refused for its own reason too (not only for the missing fields): only the
+    // fields its generation lacks are filled in, so e.g. a missing count of a docs/55 fixture stays missing
+    const fields = fill(r.fields);
+    if (OLD && WIDENED.has(r.name)) {
       assert.ok(P.validGroupPath(r.fields.confirm_name), r.name);
       assert.equal(sha(P.canonicalChange(r.action, r.subject, fields)), await P.computeChange(r.action, r.subject, fields));
       continue;
     }
     await assert.rejects(async () => P.computeChange(r.action, r.subject, r.fields), { name: 'ChangeError' }, r.name);
-    await assert.rejects(async () => P.computeChange(r.action, r.subject, fields), { name: 'ChangeError' }, r.name + ' (with counts)');
+    await assert.rejects(async () => P.computeChange(r.action, r.subject, fields), { name: 'ChangeError' }, r.name + ' (filled in)');
   }
   for (const m of VEC.messages) {
     assert.equal(sha(m.text), m.digest, m.name);
     assert.deepEqual(wa.checkRegistryMessage(m.text), { action: 'delete_group', subject: VEC.good.find((g) => g.name === m.name).subject, change: m.change, request: m.request, issued: m.issued });
   }
   // wrong types (JSON cannot carry these in the fixture)
-  const ok = OLD ? zero(VEC.good[0].fields) : VEC.good[0].fields;
+  const ok = fill(VEC.good[0].fields);
   assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...ok, group_id: 7 }), { name: 'ChangeError' });
   assert.throws(() => P.canonicalChange('delete_group', 'gl', { group_path: 'team', group_id: '7' }), { name: 'ChangeError' });
 });
@@ -83,9 +100,10 @@ test('TestGroupDelVectorsMatchGo', async () => {
 // docs/55 X-D1, web side: the two counts are decimal strings 0..99 (regexp ^(0|[1-9][0-9]?)$), both required,
 // sorted into the canonical change like every other field
 test('TestGroupDelExpectedCountsShape', async () => {
-  const base = { group_path: 'team/sub', group_id: '9', confirm_name: 'team/sub' };
+  const base = { group_path: 'team/sub', group_id: '9', confirm_name: 'team/sub', expected_registered: '0', registered_sha256: EMPTY_HASH };
   for (const [p, g] of [['0', '0'], ['3', '2'], ['99', '99'], ['10', '0'], ['0', '7']]) {
-    const want = '{"action":"delete_group","fields":{"confirm_name":"team/sub","expected_projects":"' + p + '","expected_subgroups":"' + g + '","group_id":"9","group_path":"team/sub"},"subject":"gl"}';
+    const want = '{"action":"delete_group","fields":{"confirm_name":"team/sub","expected_projects":"' + p + '","expected_registered":"0","expected_subgroups":"' + g +
+      '","group_id":"9","group_path":"team/sub","registered_sha256":"' + EMPTY_HASH + '"},"subject":"gl"}';
     const f = { ...base, expected_projects: p, expected_subgroups: g };
     assert.equal(P.canonicalChange('delete_group', 'gl', f), want, p + '/' + g);
     assert.equal(await P.computeChange('delete_group', 'gl', f), sha(want), p + '/' + g);
@@ -97,8 +115,8 @@ test('TestGroupDelExpectedCountsShape', async () => {
   }
   for (const k of COUNT_FIELDS) {
     // a number, a boolean, or the field missing
-    for (const v of [3, true, null]) assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...zero(base), [k]: v }), { name: 'ChangeError' }, k + '=' + v);
-    const less = zero(base);
+    for (const v of [3, true, null]) assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...full7(base), [k]: v }), { name: 'ChangeError' }, k + '=' + v);
+    const less = full7(base);
     delete less[k];
     assert.throws(() => P.canonicalChange('delete_group', 'gl', less), { name: 'ChangeError' }, 'without ' + k);
   }
@@ -107,7 +125,7 @@ test('TestGroupDelExpectedCountsShape', async () => {
 
 // web-side cases of the widened rule (mirrors registrymsg: a single ValidName or a ValidGroupPath)
 test('TestGroupDelConfirmNameIsANameOrAWholePath', () => {
-  const f = (confirm) => ({ group_path: 'team/sub/leaf', group_id: '9', confirm_name: confirm, expected_projects: '0', expected_subgroups: '0' });
+  const f = (confirm) => full7({ group_path: 'team/sub/leaf', group_id: '9', confirm_name: confirm });
   for (const good of ['leaf', 'team/sub/leaf', 'team', 'a1/b2/c3/d4', 'ab']) {
     const c = P.canonicalChange('delete_group', 'gl', f(good));
     assert.ok(c.includes('"confirm_name":' + JSON.stringify(good)), good);
@@ -220,7 +238,8 @@ const DESCRIBE = {
   'team/empty-one': D('team/empty-one'),
   'old-group': D('old-group'),
   'team/sub': D('team/sub', { subgroup_count: 1, subgroups: ['team/sub/deep'] }),
-  team: D('team', { project_count: 3, subgroup_count: 2 }),
+  // two projects registered on this server inside (docs/56: they go with it)
+  team: D('team', { project_count: 3, subgroup_count: 2, registered: [{ id: 'test-1', remote_path: 'team/test-1' }, { id: 'test-2', remote_path: 'team/sub/test-2' }], registered_foreign: false }),
   gone: { path: 'gone', state: 'missing', tool_created: false, registered_projects: 0 },
   full: D('full', { project_count: 100, capped: true }),
   'team-x': D('team-x', { project_count: 2, projects: ['team-x/api', 'team-x/web'] }),
@@ -228,12 +247,18 @@ const DESCRIBE = {
 const STAMP = '서명하면 이 변경이 바로 적용됩니다. 이 서명은 5분 안에 한 번만 쓸 수 있습니다';
 
 let seq = 0;
-// proposeFor: what orchd answers: the live counts of the group (its describe) signed as expected_* (docs/55 X-D4)
+// regHashOf: docs/56 Y-D1 computed here independently of the page (node's own SHA-256): the ids sorted, "\n"
+const regHashOf = (ids) => sha([...ids].sort().join('\n'));
+// proposeFor: what orchd answers: the live counts of the group (its describe) signed as expected_* (docs/55 X-D4),
+// and the registered projects of its describe as their number and the hash of their ids (docs/56 Y-D4)
 async function proposeFor(provider, body, rows, over, desc) {
   const g = rows.find((r) => r.path === body.path);
   const d = (desc && desc[body.path]) || {};
-  const counts = { project_count: d.project_count || 0, subgroup_count: d.subgroup_count || 0 };
-  const fields = { group_path: body.path, group_id: String(g.id), confirm_name: body.confirm_name, expected_projects: String(counts.project_count), expected_subgroups: String(counts.subgroup_count) };
+  const d0 = typeof d === 'function' ? d() : d;
+  const counts = { project_count: d0.project_count || 0, subgroup_count: d0.subgroup_count || 0 };
+  const reg = Array.isArray(d0.registered) ? d0.registered.map((x) => x.id) : [];
+  const fields = { group_path: body.path, group_id: String(g.id), confirm_name: body.confirm_name, expected_projects: String(counts.project_count), expected_subgroups: String(counts.subgroup_count),
+    expected_registered: String(reg.length), registered_sha256: regHashOf(reg) };
   const change = await P.computeChange('delete_group', provider, fields);
   seq++;
   const request = seq.toString(16).padStart(32, '0');
@@ -553,11 +578,11 @@ test('TestGroupMenuItemsAndWhyTheyAreOff', async () => {
   assert.equal(text(byData(menuOf('full'), 'why', 'delete')[0]), '프로젝트나 하위 그룹이 100개 이상이라 지울 수 없습니다');
   await countOf('gone');
   assert.equal(text(byData(menuOf('gone'), 'why', 'delete')[0]), 'GitLab에 그룹이 없습니다');
-  // a group with projects registered on this server: off even before a count, and after one
-  assert.equal(text(byData(menuOf('team'), 'why', 'delete')[0]), '이 서버에 등록된 프로젝트 2개가 안에 있습니다. 먼저 정리하세요');
+  // docs/56 Y-D5 (1): a group with projects registered on this server is like any other: count first, then on
+  assert.equal(text(byData(menuOf('team'), 'why', 'delete')[0]), P.GROUP_COUNT_FIRST);
   await countOf('team');
-  assert.ok(menuBtn('team', 'delete').hasAttribute('disabled'));
-  assert.equal(text(byData(menuOf('team'), 'why', 'delete')[0]), '이 서버에 등록된 프로젝트 2개가 안에 있습니다. 먼저 정리하세요');
+  assert.ok(!menuBtn('team', 'delete').hasAttribute('disabled'), 'registered projects inside: on');
+  assert.equal(byData(menuOf('team'), 'why', 'delete').length, 0);
   // a fourth-level group has no subgroups
   const s = byId(globalThis.document.body, 'gv-search');
   s.value = 'leaf';
@@ -696,7 +721,7 @@ test('TestGroupDeleteExistingGroupNeedsTheWholePath', async () => {
   const [pp, pa] = ctx.posts;
   assert.deepEqual(pp.body, { path: 'team/sub/plain', confirm_name: 'team/sub/plain' });
   assert.equal(pa.body.confirm_name, 'team/sub/plain');
-  assert.equal(pa.body.change, await P.computeChange('delete_group', 'gl', { group_path: 'team/sub/plain', group_id: '40', confirm_name: 'team/sub/plain', expected_projects: '0', expected_subgroups: '0' }));
+  assert.equal(pa.body.change, await P.computeChange('delete_group', 'gl', full7({ group_path: 'team/sub/plain', group_id: '40', confirm_name: 'team/sub/plain', expected_projects: '0', expected_subgroups: '0' })));
   assert.equal(resultText(ctx), P.GROUP_DEL_OK);
   ctx.leave();
 });
@@ -717,7 +742,7 @@ test('TestGroupDeleteFlowOrderAndLongTimeouts', async () => {
   assert.deepEqual(Object.keys(pa.body).sort(), ['change', 'confirm_name', 'issued', 'path', 'request', 'signature']);
   assert.equal(pa.body.path, 'team/empty-one');
   assert.equal(pa.body.confirm_name, 'empty-one');
-  const want = await P.computeChange('delete_group', 'gl', { group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' });
+  const want = await P.computeChange('delete_group', 'gl', full7({ group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' }));
   assert.equal(pa.body.change, want);
   assert.equal(pa.body.signature.signer, 'phone');
   assert.equal(pa.opts.timeoutMs, P.GROUP_DELETE_APPLY_TIMEOUT_MS);
@@ -738,8 +763,8 @@ test('TestGroupDeleteFlowOrderAndLongTimeouts', async () => {
 
 test('TestGroupDeleteNeverSignsWhatTheScreenDoesNotSay', async () => {
   const cases = {
-    'other id': { fields: { group_path: 'team/empty-one', group_id: '99', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' } },
-    'other path': { fields: { group_path: 'team/sub', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' } },
+    'other id': { fields: full7({ group_path: 'team/empty-one', group_id: '99', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' }) },
+    'other path': { fields: full7({ group_path: 'team/sub', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' }) },
     'fields without the counts': { fields: { group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one' } },
     'change of other values': { change: 'a'.repeat(64) },
     'other subject': { subject: 'gl2' },
@@ -945,7 +970,7 @@ test('TestGroupDeleteEmptyPanelIsUnchanged', async () => {
   click(signBtn(ctx));
   await until(() => resultText(ctx) !== null, 'result');
   assert.equal(resultText(ctx), P.GROUP_DEL_OK);
-  assert.equal(ctx.posts[1].body.change, await P.computeChange('delete_group', 'gl', { group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' }));
+  assert.equal(ctx.posts[1].body.change, await P.computeChange('delete_group', 'gl', full7({ group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' })));
   ctx.leave();
 });
 
@@ -1014,7 +1039,7 @@ test('TestGroupDeleteWithContentsFlowSignsTheCountsShown', async () => {
   // the request body is as before: the counts are the server's to put in the message
   assert.deepEqual(pp.body, { path: 'team/big', confirm_name: 'team/big' });
   assert.deepEqual(Object.keys(pa.body).sort(), ['change', 'confirm_name', 'issued', 'path', 'request', 'signature']);
-  const want = await P.computeChange('delete_group', 'gl', { group_path: 'team/big', group_id: '70', confirm_name: 'team/big', expected_projects: '25', expected_subgroups: '2' });
+  const want = await P.computeChange('delete_group', 'gl', full7({ group_path: 'team/big', group_id: '70', confirm_name: 'team/big', expected_projects: '25', expected_subgroups: '2' }));
   assert.equal(pa.body.change, want);
   const msg = 'aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: ' + want + '\nrequest: ' + pa.body.request + '\nissued: ' + pa.body.issued + '\n';
   assert.deepEqual(Buffer.from(ctx.auth.gets[0].publicKey.challenge).toString('hex'), sha(msg));
@@ -1088,4 +1113,332 @@ test('TestGroupDeleteNewErrorTexts', () => {
   // the old ones keep their sentences
   assert.equal(P.groupDelText(apiError(409, 'group_in_use', HOSTILE)), P.GROUP_DEL_TEXT.group_in_use);
   assert.equal(P.groupDelText(apiError(504, 'delete_group_partial', HOSTILE)), P.GROUP_DEL_UNKNOWN);
+});
+
+// ---- docs/56: the projects registered on this server go with their group ----------------------------------------
+
+const REG_TWO = [{ id: 'test-1', remote_path: 'reg/two/test-1' }, { id: 'test-2', remote_path: 'reg/two/sub/test-2' }];
+const REG_MANY = Array.from({ length: 25 }, (_, i) => ({ id: 'app-' + String(i + 1).padStart(2, '0'), remote_path: 'reg/many/app-' + String(i + 1).padStart(2, '0') }));
+const REG_ROWS = [o('reg/two', 80, true, 2), o('reg/many', 81, false, 25), o('reg/foreign', 82, false, 1), o('reg/bad', 83, true, 2)];
+const RD = (path, id, tool, reg, over) => ({ path, name: path.slice(4), id, state: 'ok', tool_created: tool, registered_projects: reg, capped: false, ...over });
+const REG_DESCRIBE = {
+  'reg/two': RD('reg/two', 80, true, 2, { project_count: 3, subgroup_count: 1, projects: ['reg/two/test-1', 'reg/two/sub/test-2', 'reg/two/other'], subgroups: ['reg/two/sub'], registered: REG_TWO, registered_foreign: false }),
+  'reg/many': RD('reg/many', 81, false, 25, { project_count: 25, subgroup_count: 0, projects: REG_MANY.map((x) => x.remote_path), subgroups: [], registered: REG_MANY, registered_foreign: false }),
+  'reg/foreign': RD('reg/foreign', 82, false, 1, { project_count: 1, subgroup_count: 0, projects: ['reg/foreign/x1'], subgroups: [], registered: [], registered_foreign: true }),
+  'reg/bad': RD('reg/bad', 83, true, 2, { project_count: 2, subgroup_count: 0, projects: ['reg/bad/ok-one', 'reg/bad/two'],
+    subgroups: [], registered: [{ id: 'ok-one', remote_path: 'reg/bad/ok-one' }, { id: HOSTILE, remote_path: 'reg/bad/two' }], registered_foreign: false }),
+};
+const mountReg = (opt) => mount({ rows: [...ROWS, ...REG_ROWS], ...(opt || {}), describe: { ...REG_DESCRIBE, ...((opt && opt.describe) || {}) } });
+const regFields = (path, id, confirm, p, g, ids) => full7({ group_path: path, group_id: String(id), confirm_name: confirm, expected_projects: String(p), expected_subgroups: String(g),
+  expected_registered: String(ids.length), registered_sha256: regHashOf(ids) });
+async function signReg(ctx, path) {
+  await openDelete(ctx, path);
+  type(ctx, path);
+  tick(ctx, true);
+  click(signBtn(ctx));
+}
+
+test('TestGroupDelRegisteredFieldsShape', async () => {
+  // the hash: ids sorted in plain code-unit order, joined with "\n", UTF-8, SHA-256, lowercase hex (WebCrypto)
+  assert.equal(P.EMPTY_SHA256, sha(''));
+  assert.equal(P.EMPTY_SHA256, 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+  assert.equal(await P.registeredHash([]), P.EMPTY_SHA256, 'no ids: the hash of the empty input');
+  assert.equal(await P.registeredHash(['test-2', 'test-1']), sha('test-1\ntest-2'));
+  assert.equal(await P.registeredHash(['test-1', 'test-2']), await P.registeredHash(['test-2', 'test-1']), 'any order, one hash');
+  // code-unit order: '-' (0x2d) before digits and letters, a prefix first (Go's sort.Strings)
+  assert.equal(await P.registeredHash(['ab', 'a-b', 'a', 'a1']), sha('a\na-b\na1\nab'));
+  assert.equal(await P.registeredHash(['only']), sha('only'), 'one id: no separator');
+  // the page's own list is never re-ordered by it
+  const ids = ['b2', 'a1'];
+  await P.registeredHash(ids);
+  assert.deepEqual(ids, ['b2', 'a1']);
+  for (const bad of [[HOSTILE], ['A1'], [''], ['a'.repeat(41)], [7], 'a1', null]) {
+    await assert.rejects(async () => P.registeredHash(bad), { name: 'ChangeError' }, JSON.stringify(bad));
+  }
+  // the signed fields: 0..99 and 64 lowercase hex
+  const base = { group_path: 'team/sub', group_id: '9', confirm_name: 'team/sub', expected_projects: '99', expected_subgroups: '0' };
+  for (const [n, h] of [['0', P.EMPTY_SHA256], ['2', sha('test-1\ntest-2')], ['99', 'f'.repeat(64)]]) {
+    const c = P.canonicalChange('delete_group', 'gl', { ...base, expected_registered: n, registered_sha256: h });
+    assert.equal(c, '{"action":"delete_group","fields":{"confirm_name":"team/sub","expected_projects":"99","expected_registered":"' + n + '","expected_subgroups":"0","group_id":"9","group_path":"team/sub","registered_sha256":"' + h + '"},"subject":"gl"}');
+  }
+  for (const bad of ['100', '01', '-1', '', ' 1', '+1', 'a', '٣']) {
+    assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...base, expected_registered: bad, registered_sha256: P.EMPTY_SHA256 }), { name: 'ChangeError' }, 'expected_registered=' + JSON.stringify(bad));
+  }
+  for (const bad of ['', 'a'.repeat(63), 'a'.repeat(65), 'A'.repeat(64), 'g'.repeat(64), ' ' + 'a'.repeat(63), 'sha256:' + 'a'.repeat(57)]) {
+    assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...base, expected_registered: '0', registered_sha256: bad }), { name: 'ChangeError' }, 'registered_sha256=' + JSON.stringify(bad));
+  }
+  for (const k of REG_FIELDS) {
+    const less = { ...base, expected_registered: '0', registered_sha256: P.EMPTY_SHA256 };
+    delete less[k];
+    assert.throws(() => P.canonicalChange('delete_group', 'gl', less), { name: 'ChangeError' }, 'without ' + k);
+    assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...base, expected_registered: '0', registered_sha256: P.EMPTY_SHA256, [k]: 0 }), { name: 'ChangeError' }, k + ' as a number');
+  }
+});
+
+test('TestDescribeResultReadsTheRegisteredProjects', () => {
+  const ok = { path: 'reg/two', name: 'two', id: 80, state: 'ok', tool_created: true, registered_projects: 2, project_count: 3, subgroup_count: 0, capped: false, projects: [], subgroups: [] };
+  let d = P.describeResult({ ...ok, registered: REG_TWO, registered_foreign: false }, 'reg/two');
+  assert.deepEqual([d.registered, d.registeredBad, d.registered_foreign], [REG_TWO, false, false]);
+  // absent (an answer without any registered project): none, nothing wrong
+  d = P.describeResult(ok, 'reg/two');
+  assert.deepEqual([d.registered, d.registeredBad, d.registered_foreign], [[], false, false]);
+  // a remote outside the GitLab path rules (upper case) is not one the page shows
+  d = P.describeResult({ ...ok, registered: [{ id: 'x1', remote_path: 'Reg/Two/x1' }] }, 'reg/two');
+  assert.deepEqual([d.registered, d.registeredBad], [[], true]);
+  // a bad entry is left out and the list is marked: hostile id, id of another shape, outside remote, a repeat, not an object, extra keys dropped
+  const bads = [
+    [{ id: HOSTILE, remote_path: 'reg/two/a' }], [{ id: 'Ab', remote_path: 'reg/two/a' }], [{ id: 'a1', remote_path: 'reg/other/a' }], [{ id: 'a1', remote_path: 'reg/two' }],
+    [{ id: 'a1', remote_path: 'reg/two/a' }, { id: 'a1', remote_path: 'reg/two/b' }], ['a1'], [{ id: 'a1' }], [{ id: 'a1', remote_path: 'reg/two/' + HOSTILE }],
+  ];
+  for (const reg of bads) {
+    d = P.describeResult({ ...ok, registered: reg }, 'reg/two');
+    assert.equal(d.registeredBad, true, JSON.stringify(reg));
+    assert.ok(d.registered.every((x) => /^[a-z][a-z0-9-]*$/.test(x.id)), JSON.stringify(reg));
+  }
+  d = P.describeResult({ ...ok, registered: [{ id: 'a1', remote_path: 'reg/two/a1', extra: HOSTILE }] }, 'reg/two');
+  assert.deepEqual(d.registered, [{ id: 'a1', remote_path: 'reg/two/a1' }]);
+  // more registered than projects, or not a list at all
+  d = P.describeResult({ ...ok, project_count: 1, registered: REG_TWO }, 'reg/two');
+  assert.equal(d.registeredBad, true);
+  d = P.describeResult({ ...ok, registered: 'test-1' }, 'reg/two');
+  assert.deepEqual([d.registered, d.registeredBad], [[], true]);
+  // registered_foreign must be a boolean when said
+  assert.equal(P.describeResult({ ...ok, registered_foreign: 'yes' }, 'reg/two'), null);
+  assert.equal(P.describeResult({ ...ok, registered_foreign: true }, 'reg/two').registered_foreign, true);
+});
+
+test('TestGroupMenuRegisteredOnForeignOff', async () => {
+  const ctx = await mountReg();
+  await openGl(ctx);
+  for (const path of ['reg/two', 'reg/many', 'reg/bad']) {
+    assert.equal(text(byData(menuOf(path), 'why', 'delete')[0]), P.GROUP_COUNT_FIRST, path + ': count first');
+    await countOf(path);
+    assert.ok(!menuBtn(path, 'delete').hasAttribute('disabled'), path + ': on with registered projects inside');
+  }
+  await countOf('reg/foreign');
+  assert.ok(menuBtn('reg/foreign', 'delete').hasAttribute('disabled'));
+  assert.equal(text(byData(menuOf('reg/foreign'), 'why', 'delete')[0]), '다른 제공자에 등록된 프로젝트가 같은 경로에 있습니다');
+  // capped stays off whatever else it says
+  await countOf('full');
+  assert.equal(text(byData(menuOf('full'), 'why', 'delete')[0]), P.GROUP_DEL_TOO_LARGE_WHY);
+  assert.equal(P.groupDeleteReason(o('x', 1, false, 3), { status: 'ok', data: { id: 1, state: 'ok', registered_projects: 3, registered_foreign: true, capped: true, project_count: 100, subgroup_count: 0 } }), P.GROUP_DEL_FOREIGN_WHY);
+  assert.equal(ctx.posts.length, 0);
+  ctx.leave();
+});
+
+test('TestGroupDeleteRegisteredWarningAndGates', async () => {
+  const ctx = await mountReg();
+  await openDelete(ctx, 'reg/two');
+  assert.equal(findAll(globalThis.document.body, (e) => e.getAttribute('role') === 'dialog' || e.tagName === 'DIALOG').length, 0, 'inline');
+  assert.ok(ctx.root.contains(inlinePanel(ctx)));
+  const warn = byData(inlinePanel(ctx), 'warn', 'contents')[0];
+  const reg = byData(warn, 'warn', 'registered')[0];
+  assert.equal(text(reg), '이 서버에 등록된 프로젝트 2개(test-1, test-2)의 등록 정보와 서버의 클론·키 폴더도 함께 지워집니다. 작업 기록은 남습니다');
+  assert.ok(text(warn).startsWith('이 그룹과 안의 프로젝트 3개, 하위 그룹 1개가 모두 삭제됩니다'));
+  assert.deepEqual(pathsIn(reg), ['test-1', 'test-2'], 'ids as code text');
+  assert.equal(byLabel(reg, '외').length, 0);
+  // the whole path and the box (the box text is unchanged: the list includes the registered projects)
+  assert.ok(text(findAll(inlinePanel(ctx), (e) => e.tagName === 'LABEL' && e.getAttribute('for') === 'cg-typed')[0]).includes('전체 경로 reg/two'));
+  assert.equal(text(findAll(inlinePanel(ctx), (e) => e.tagName === 'LABEL' && e.getAttribute('for') === 'cg-ack')[0]), '위 목록이 모두 삭제되는 것을 이해했습니다');
+  type(ctx, 'two');
+  tick(ctx, true);
+  assert.ok(signBtn(ctx).hasAttribute('disabled'), 'the last segment is not enough, even for a group this tool made');
+  type(ctx, 'reg/two');
+  tick(ctx, false);
+  assert.ok(signBtn(ctx).hasAttribute('disabled'), 'no box');
+  tick(ctx, true);
+  assert.ok(!signBtn(ctx).hasAttribute('disabled'));
+  assert.equal(ctx.posts.length, 0);
+  ctx.leave();
+  // 25 registered: the first 20 ids, then 외 5개 / 접기
+  const c2 = await mountReg();
+  await openDelete(c2, 'reg/many');
+  const r2 = () => byData(inlinePanel(c2), 'warn', 'registered')[0];
+  assert.ok(text(r2()).startsWith('이 서버에 등록된 프로젝트 25개('));
+  assert.deepEqual(pathsIn(r2()), REG_MANY.slice(0, 20).map((x) => x.id));
+  const more = byLabel(r2(), '외 5개')[0];
+  assert.equal(more.getAttribute('aria-expanded'), 'false');
+  assert.equal(more.getAttribute('aria-controls'), 'cg-list-registered');
+  click(more);
+  assert.deepEqual(pathsIn(r2()), REG_MANY.map((x) => x.id));
+  assert.equal(byLabel(r2(), '접기')[0].getAttribute('aria-expanded'), 'true');
+  click(byLabel(r2(), '접기')[0]);
+  assert.equal(pathsIn(r2()).length, 20);
+  // the project list of the panel is its own (20 + 외 5개 too)
+  assert.ok(byLabel(listOf(c2, 'projects'), '외 5개')[0]);
+  c2.leave();
+  // no registered projects: the red block is the one sentence as before (no second line)
+  const c3 = await mountBig();
+  await openDelete(c3, 'team/big');
+  assert.equal(byData(inlinePanel(c3), 'warn', 'registered').length, 0);
+  c3.leave();
+});
+
+test('TestGroupDeleteRegisteredFlowSignsTheListShown', async () => {
+  // the describe list arrives in another order than sorted: the hash is the same (the browser sorts)
+  const shuffled = { ...REG_DESCRIBE['reg/two'], registered: [REG_TWO[1], REG_TWO[0]] };
+  const ctx = await mountReg({ describe: { 'reg/two': shuffled }, applyOver: { removed_registered: ['test-1', 'test-2'], local: { 'test-1': { clone: 'removed', key: 'removed' }, 'test-2': { clone: 'absent', key: 'removed' } } } });
+  await signReg(ctx, 'reg/two');
+  await until(() => resultText(ctx) !== null && ctx.events.length === 6, 'result');
+  // propose -> the browser's check -> passkey -> apply, and the list read again
+  assert.deepEqual(ctx.events, ['overview', 'describe', 'propose', 'sign', 'apply', 'overview']);
+  const [pp, pa] = ctx.posts;
+  assert.deepEqual(pp.body, { path: 'reg/two', confirm_name: 'reg/two' }, 'the request body is as before');
+  assert.deepEqual(Object.keys(pa.body).sort(), ['change', 'confirm_name', 'issued', 'path', 'request', 'signature']);
+  const want = await P.computeChange('delete_group', 'gl', regFields('reg/two', 80, 'reg/two', 3, 1, ['test-1', 'test-2']));
+  assert.equal(pa.body.change, want);
+  assert.equal(regFields('reg/two', 80, 'reg/two', 3, 1, ['test-1', 'test-2']).registered_sha256, sha('test-1\ntest-2'));
+  const msg = 'aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: ' + want + '\nrequest: ' + pa.body.request + '\nissued: ' + pa.body.issued + '\n';
+  assert.deepEqual(Buffer.from(ctx.auth.gets[0].publicKey.challenge).toString('hex'), sha(msg));
+  assert.equal(resultText(ctx), '삭제를 요청했습니다. 안의 프로젝트 3개와 하위 그룹 1개도 GitLab이 지웁니다. 이 서버의 등록 프로젝트 2개와 클론도 지웠습니다');
+  assert.equal(byData(ctx.root, 'warn', 'local-partial').length, 0, 'everything removed: no second line');
+  assert.equal(inlinePanel(ctx), undefined);
+  // the sentences: K only when registered projects were signed; 0 keeps the docs/55 and the empty ones
+  assert.equal(P.groupDelOkText(3, 1, 2), resultText(ctx));
+  assert.equal(P.groupDelOkText(25, 2, 0), '삭제를 요청했습니다. 안의 프로젝트 25개와 하위 그룹 2개도 GitLab이 지웁니다');
+  assert.equal(P.groupDelOkText(0, 0, 0), P.GROUP_DEL_OK);
+  ctx.leave();
+});
+
+test('TestGroupDeleteStopsWhenTheRegisteredProjectsChanged', async () => {
+  const cases = {
+    'another id hashed': (f) => ({ fields: { ...f, registered_sha256: sha('test-1\ntest-3') } }),
+    'one registered more': (f) => ({ fields: { ...f, expected_registered: '3', registered_sha256: sha('test-1\ntest-2\ntest-3') } }),
+    'one registered less': (f) => ({ fields: { ...f, expected_registered: '1', registered_sha256: sha('test-1') } }),
+    'none registered any more': (f) => ({ fields: { ...f, expected_registered: '0', registered_sha256: P.EMPTY_SHA256 } }),
+    'same ids, unsorted join': (f) => ({ fields: { ...f, registered_sha256: sha('test-2\ntest-1') } }),
+  };
+  for (const [name, over] of Object.entries(cases)) {
+    const ctx = await mountReg({ proposeOver: over });
+    await signReg(ctx, 'reg/two');
+    await until(() => byData(ctx.root, 'warn', 'changed').length > 0, 'changed ' + name);
+    await sleep(5);
+    assert.equal(text(byData(ctx.root, 'warn', 'changed')[0]), '그룹 안의 내용이 바뀌었습니다. 목록을 다시 읽어 주세요.', name);
+    assert.equal(byData(ctx.root, 'warn', 'mismatch').length, 0, name + ': its own sentence');
+    assert.deepEqual(ctx.events, ['overview', 'describe', 'propose'], name);
+    assert.equal(ctx.auth.gets.length, 0, name + ': no passkey prompt');
+    assert.ok(signBtn(ctx).hasAttribute('disabled'), name);
+    assert.equal(byLabel(inlinePanel(ctx), '목록 다시 읽기').length, 1, name);
+    ctx.leave();
+  }
+  // a group with nothing registered must be answered with 0 and the empty hash, or nothing is signed
+  const ctx = await mountBig({ proposeOver: (f) => ({ fields: { ...f, expected_registered: '1', registered_sha256: sha('ghost') } }) });
+  await openDelete(ctx, 'team/big');
+  type(ctx, 'team/big');
+  tick(ctx, true);
+  click(signBtn(ctx));
+  await until(() => byData(ctx.root, 'warn', 'changed').length > 0, 'changed (none on screen)');
+  assert.equal(ctx.auth.gets.length, 0);
+  ctx.leave();
+  // an answer without the two fields at all is a mismatch (never signed either)
+  const c2 = await mountReg({ proposeOver: (f) => { const g = { ...f }; delete g.expected_registered; delete g.registered_sha256; return { fields: g }; } });
+  await signReg(c2, 'reg/two');
+  await until(() => byData(c2.root, 'warn', 'mismatch').length > 0, 'mismatch');
+  assert.equal(c2.auth.gets.length, 0);
+  c2.leave();
+});
+
+test('TestGroupDeleteRegisteredListUnreadIsNeverSigned', async () => {
+  // docs/56 (decided here): an id the page could not check is left out and the list is marked incomplete; the
+  // panel still opens (nothing blocked), but the sign press stops with the generic mismatch, before any propose
+  const ctx = await mountReg();
+  await openDelete(ctx, 'reg/bad');
+  const reg = byData(inlinePanel(ctx), 'warn', 'registered')[0];
+  assert.deepEqual(pathsIn(reg), ['ok-one']);
+  assert.equal(text(byData(inlinePanel(ctx), 'warn', 'incomplete')[0]), P.GROUP_DEL_INCOMPLETE);
+  assert.ok(!text(ctx.root).includes('SERVER-WORDS'));
+  assert.equal(byTag(ctx.root, 'img').length, 0);
+  type(ctx, 'reg/bad');
+  tick(ctx, true);
+  assert.ok(!signBtn(ctx).hasAttribute('disabled'));
+  click(signBtn(ctx));
+  await until(() => text(inlinePanel(ctx)).includes('서명할 수 없습니다'), 'refused');
+  await sleep(5);
+  assert.deepEqual(ctx.events, ['overview', 'describe'], 'no propose, no passkey, no apply');
+  assert.equal(ctx.posts.length, 0);
+  assert.equal(ctx.auth.gets.length, 0);
+  ctx.leave();
+});
+
+test('TestGroupDeleteLocalPartialResult', async () => {
+  const partial = { removed_registered: ['test-1', 'test-2'], local_partial: true, remaining: { 'test-2': ['clone', 'key'] },
+    local: { 'test-1': { clone: 'removed', key: 'already_gone' }, 'test-2': { clone: 'kept_in_place', key: 'moved_aside' } } };
+  const ctx = await mountReg({ applyOver: partial });
+  await signReg(ctx, 'reg/two');
+  await until(() => resultText(ctx) !== null && ctx.events.length === 6, 'result');
+  assert.equal(resultText(ctx), P.groupDelOkText(3, 1, 2), 'the group is deleted: the success sentence first');
+  const left = byData(ctx.root, 'warn', 'local-partial')[0];
+  assert.equal(text(left), '일부 서버 파일을 지우지 못했습니다: test-2 클론 폴더, test-2 키 폴더');
+  assert.equal(left.getAttribute('role'), 'alert');
+  // the result stays (with the way back to the groups) after the list is read again
+  await sleep(5);
+  assert.ok(byData(ctx.root, 'warn', 'local-partial')[0]);
+  assert.ok(byData(ctx.root, 'focus-key', 'gv-again')[0]);
+  ctx.leave();
+  // what the sentence may name: only the signed ids, in fixed words; anything else gives the sentence without a list
+  const ids = ['test-1', 'test-2'];
+  assert.equal(P.groupDelLocalPartial({ local_partial: false, local: partial.local }, ids), null);
+  assert.equal(P.groupDelLocalPartial({ local: partial.local }, ids), null);
+  assert.equal(P.groupDelLocalPartial({ local_partial: true, local: { 'test-1': { clone: 'failed', key: 'removed' } } }, ids), '일부 서버 파일을 지우지 못했습니다: test-1 클론 폴더');
+  const plain = '일부 서버 파일을 지우지 못했습니다. 어느 파일인지는 서버 기록에서 확인하세요';
+  for (const local of [undefined, [], { [HOSTILE]: { clone: 'kept_in_place', key: 'removed' } }, { 'test-9': { clone: 'kept_in_place', key: 'removed' } },
+    { 'test-1': { clone: 1, key: 'removed' } }, { 'test-1': 'kept' }, { 'test-1': { clone: 'removed', key: 'removed' } }]) {
+    assert.equal(P.groupDelLocalPartial({ local_partial: true, local }, ids), plain, JSON.stringify(local));
+  }
+  // hostile words in the answer never reach the screen
+  const c2 = await mountReg({ applyOver: { ...partial, local: { [HOSTILE]: { clone: HOSTILE, key: HOSTILE } }, remaining: [HOSTILE] } });
+  await signReg(c2, 'reg/two');
+  await until(() => byData(c2.root, 'warn', 'local-partial').length > 0, 'partial');
+  assert.equal(text(byData(c2.root, 'warn', 'local-partial')[0]), plain);
+  assert.ok(!text(c2.root).includes('SERVER-WORDS'));
+  assert.equal(byTag(c2.root, 'img').length, 0);
+  c2.leave();
+});
+
+test('TestGroupDeleteRegisteredErrorTexts', async () => {
+  assert.equal(P.GROUP_DEL_TEXT.group_in_use, '다른 제공자에 등록된 프로젝트가 같은 경로에 있습니다');
+  assert.equal(P.GROUP_DEL_BUSY_REGISTERED, '등록된 프로젝트에 진행 중인 작업이 있습니다. 끝난 뒤 다시 시도하세요');
+  assert.equal(P.groupDelProposeText(apiError(409, 'busy', HOSTILE)), P.GROUP_DEL_BUSY_REGISTERED);
+  assert.equal(P.groupDelProposeText(apiError(409, 'group_in_use', HOSTILE)), P.GROUP_DEL_TEXT.group_in_use);
+  // the other mappings are kept
+  assert.equal(P.groupDelText(apiError(409, 'busy', HOSTILE)), '같은 그룹에 다른 변경이 진행 중입니다. 아무것도 지우지 않았습니다\n잠시 후 다시 시도하세요');
+  assert.equal(P.groupDelProposeText(apiError(409, 'group_changed', HOSTILE)), P.GROUP_DEL_TEXT.group_changed);
+  assert.equal(P.groupDelProposeText(apiError(504, 'outcome_unknown', HOSTILE)), P.GROUP_DEL_UNKNOWN);
+  // refused before signing: said in the panel, nothing signed, the panel stays
+  for (const [code, want] of [['busy', P.GROUP_DEL_BUSY_REGISTERED], ['group_in_use', P.GROUP_DEL_TEXT.group_in_use]]) {
+    const ctx = await mountReg({ proposeErr: apiError(409, code, HOSTILE) });
+    await signReg(ctx, 'reg/two');
+    await until(() => text(inlinePanel(ctx)).includes(want), 'propose ' + code);
+    assert.equal(ctx.auth.gets.length, 0, code);
+    assert.ok(!ctx.events.includes('apply'), code);
+    assert.ok(!text(ctx.root).includes('SERVER-WORDS'), code);
+    ctx.leave();
+  }
+  // an apply's busy keeps the old sentence
+  const ctx = await mountReg({ applyErr: apiError(409, 'busy', HOSTILE) });
+  await signReg(ctx, 'reg/two');
+  await until(() => resultText(ctx) !== null, 'apply busy');
+  assert.equal(resultText(ctx), P.GROUP_DEL_TEXT.busy);
+  ctx.leave();
+});
+
+test('TestGroupDeleteRegisteredCssBlock', () => {
+  const css = readFileSync(new URL('../static/style.css', import.meta.url), 'utf8');
+  const at = css.indexOf('/* ---- phase 9: group delete with registered projects ---- */');
+  const end = css.indexOf('/* ---- end phase 9 ---- */');
+  assert.ok(at > css.indexOf('/* ---- end phase 8 ---- */'), 'phase 9 comes after phase 8 closed');
+  assert.ok(end > at);
+  const later = css.indexOf('/* ---- phase', at + 1);
+  assert.ok(later === -1 || later > end, 'phase 9 ends before the next block');
+  const block = css.slice(at, end).replace(/\/\*[^]*?\*\//g, '');
+  // tokens only: no colour, no px but the touch size, no movement
+  assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
+  assert.deepEqual([...block.matchAll(/(\d+)px/g)].map((m) => m[0]), ['760px', '44px']);
+  assert.doesNotMatch(block, /animation|transition|@keyframes/);
+  assert.doesNotMatch(block, /outline:\s*(none|0)/);
+  // the classes it styles are used by the page
+  const src = readFileSync(new URL('../static/views/providers.js', import.meta.url), 'utf8');
+  for (const c of ['ui-gdel-reg', 'ui-gdel-reg-ids', 'ui-gv-partial']) assert.ok(src.includes("'" + c + "'"), c);
+  // no inline style anywhere in the page's code (CSP)
+  assert.doesNotMatch(src, /style:\s*['"{]|setAttribute\('style'/);
 });
