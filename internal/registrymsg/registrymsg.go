@@ -141,7 +141,9 @@ var schema = map[string]map[string]fieldKind{
 	// docs/47 (R-D2): all three fields are strings (repair.go).
 	ActionRepairTask: {"task": kindString, "base": kindString, "prompt_sha256": kindString},
 	// docs/52 (G-D4): all three fields are strings; group_id is the decimal
-	// GitLab group id, confirm_name the typed last segment of group_path.
+	// GitLab group id, confirm_name the typed confirmation: the last segment of
+	// group_path (a recorded group) or the full group path (docs/53: a group
+	// this tool did not create).
 	ActionDeleteGroup: {"group_path": kindString, "group_id": kindString, "confirm_name": kindString},
 }
 
@@ -237,7 +239,7 @@ func validateNewField(action, name, s string) error {
 	case ActionDeleteGroup + ".group_id":
 		ok = ValidRemoteID(s) // a positive decimal of at most 15 digits, no leading zero
 	case ActionDeleteGroup + ".confirm_name":
-		ok = ValidName(s) // one group path segment
+		ok = ValidGroupPath(s) // one segment or a full group path (docs/53); one segment is a group path too
 	}
 	if !ok {
 		return errors.New("registrymsg: bad " + name)
