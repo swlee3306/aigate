@@ -17,7 +17,11 @@ const { renderOverview, el } = await import('../static/render.js');
 const { startRouteFade, replaceContent, ROUTE_FADE_CLASS } = await import('../static/shell.js');
 
 const CSS = src('style.css');
-const P4 = CSS.slice(CSS.indexOf('/* ---- phase 4: approvals, overview, ops, diff, login, shell ---- */'));
+// the phase 4 block only: from its marker to the next `/* ---- phase` marker (a later phase's
+// block is appended after it) or the end of the file
+const P4_START = CSS.indexOf('/* ---- phase 4: approvals, overview, ops, diff, login, shell ---- */');
+const P4_NEXT = CSS.indexOf('/* ---- phase ', P4_START + 1);
+const P4 = CSS.slice(P4_START, P4_NEXT === -1 ? undefined : P4_NEXT);
 const cls = (e) => (e.getAttribute('class') || '').split(/\s+/).filter(Boolean);
 const byCls = (root, c) => findAll(root, (e) => cls(e).includes(c));
 const text = (n) => n.textContent;

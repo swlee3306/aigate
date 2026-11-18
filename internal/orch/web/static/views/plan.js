@@ -15,6 +15,7 @@ import {
 } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
+import { openDialog } from '../ui.js';
 import {
   PromptError, PROMPT_MAX_BYTES, newIdempotencyKey, submitErrorText, repoLabel, CLASS_RE, BASE_RE, AGENTS,
   cleanRepos, classChoices,
@@ -247,7 +248,6 @@ function renderPlan(env) {
     err: null, // preview-step message {text, stale}
     plan: null,
     busy: false,
-    discard: false,
     released: false, // the person agreed to leave, or the task was submitted
     finalOpen: false,
     shown: null,
@@ -307,9 +307,8 @@ function renderPlan(env) {
     }, busy ? '미리보기 만드는 중…' : '미리보기');
     return el('div', { class: 'ws' }, [
       el('div', { class: ['panel', 'canvas', 'form'] }, [
-        el('h1', { id: 'h-plan' }, 'AI로 계획서 만들기'),
-        el('p', { class: 'lead' }, '요구사항 한 줄로 AI가 체크리스트 계획서를 만듭니다. 보내기 전에 나갈 파일을 먼저 보여 줍니다'),
-        el('div', { class: 'sec' }, [
+        el('div', { class: 'ui-page-head' }, el('div', {}, [el('h1', { id: 'h-plan' }, 'AI로 계획서 만들기'), el('p', { class: 'ui-sub' }, '요구사항 한 줄로 AI가 체크리스트 계획서를 만듭니다. 보내기 전에 나갈 파일을 먼저 보여 줍니다')])),
+        el('div', { class: 'ui-section' }, [
           el('div', { class: 'field' }, [el('label', { for: 'p-repo' }, '저장소'), h.repo]),
           el('div', { class: 'field' }, [
             el('label', { for: 'p-text' }, '요구사항(한 줄)'),
@@ -317,7 +316,7 @@ function renderPlan(env) {
             el('small', { class: 'hint', id: 'p-text-hint' }, '최대 2000자. 글 그대로 AI로 전송됩니다. 비밀번호·키는 적지 마세요'),
           ]),
           h.problem,
-          el('div', { class: 'row' }, [go, el('a', { class: 'btn', href: '#/new' }, '← 일반 작성으로')]),
+          el('div', { class: 'ui-actions' }, [go, el('a', { class: 'btn', href: '#/new' }, '← 일반 작성으로')]),
         ]),
       ]),
       aside(),
@@ -384,7 +383,7 @@ function renderPlan(env) {
   function buildPreview() {
     const pv = st.preview;
     const back = el('button', { type: 'button', class: 'btn', id: 'p-back', 'data-focus-key': 'p-back', on: { click: () => { st.stage = 'input'; st.err = null; st.problem = null; paint(); } } }, '← 다시 입력');
-    const summary = el('div', { class: 'sec' }, [
+    const summary = el('div', { class: 'ui-section' }, [
       el('h2', {}, '요구사항'),
       el('p', { class: 'lead' }, inline(st.text, 300)),
       note('저장소: ' + repoLabel(st.repo)),
@@ -392,10 +391,10 @@ function renderPlan(env) {
     if (!pv.allowed) {
       return el('div', { class: 'ws' }, [
         el('div', { class: ['panel', 'canvas', 'form'] }, [
-          el('h1', { id: 'h-plan' }, 'AI 전송 미리보기'),
+          el('div', { class: 'ui-page-head' }, el('h1', { id: 'h-plan' }, 'AI 전송 미리보기')),
           summary,
           el('p', { class: 'todo', role: 'status' }, '이 저장소는 AI 전송이 허용되어 있지 않습니다. 아무것도 전송되지 않았습니다'),
-          el('div', { class: 'row' }, [back, el('a', { class: 'btn', href: '#/new' }, '일반 작성으로')]),
+          el('div', { class: 'ui-actions' }, [back, el('a', { class: 'btn', href: '#/new' }, '일반 작성으로')]),
         ]),
         aside(),
       ]);
@@ -419,16 +418,16 @@ function renderPlan(env) {
       }, CONFIRM_TEXT);
     return el('div', { class: 'ws' }, [
       el('div', { class: ['panel', 'canvas', 'form'] }, [
-        el('h1', { id: 'h-plan' }, 'AI 전송 미리보기'),
+        el('div', { class: 'ui-page-head' }, el('h1', { id: 'h-plan' }, 'AI 전송 미리보기')),
         summary,
-        el('div', { class: 'sec' }, [
+        el('div', { class: 'ui-section' }, [
           el('h2', {}, 'AI로 보낼 파일 ' + pv.files.length + '개 · 총 ' + pv.total + ' 바이트'),
           pv.files.length ? files : note('보낼 파일이 없습니다. 요구사항 글만 전송됩니다.'),
         ]),
-        pv.excluded.length ? el('div', { class: 'sec' }, [el('h2', {}, '제외된 파일 ' + pv.excluded.length + '개'), excluded]) : null,
+        pv.excluded.length ? el('div', { class: 'ui-section' }, [el('h2', {}, '제외된 파일 ' + pv.excluded.length + '개'), excluded]) : null,
         el('p', { class: ['note', 'plan-warn'] }, '위 파일 내용과 요구사항 글이 AI 서비스로 전송됩니다. 확인 단추 전에는 아무것도 보내지 않습니다'),
         st.err ? el('p', { class: ['note', 'err'], role: 'alert', 'data-focus-key': 'p-err' }, st.err.text) : null,
-        el('div', { class: 'row' }, [action, back]),
+        el('div', { class: 'ui-actions' }, [action, back]),
       ]),
       aside(),
     ]);
@@ -507,9 +506,8 @@ function renderPlan(env) {
   // --- loading ---------------------------------------------------------------
   function buildLoading() {
     return el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-plan' }, 'AI 계획서 만드는 중'),
-      el('p', { class: 'lead', role: 'status' }, 'AI가 계획서를 만들고 있습니다(최대 약 1분). 이 화면을 닫지 마세요'),
-      el('div', { class: 'row' }, [el('button', { type: 'button', class: 'btn', id: 'p-cancel', 'data-focus-key': 'p-cancel', on: { click: onCancel } }, '취소')]),
+      el('div', { class: 'ui-page-head' }, el('div', {}, [el('h1', { id: 'h-plan' }, 'AI 계획서 만드는 중'), el('p', { class: 'ui-sub', role: 'status' }, 'AI가 계획서를 만들고 있습니다(최대 약 1분). 이 화면을 닫지 마세요')])),
+      el('div', { class: 'ui-actions' }, [el('button', { type: 'button', class: 'btn', id: 'p-cancel', 'data-focus-key': 'p-cancel', on: { click: onCancel } }, '취소')]),
     ]);
   }
 
@@ -593,7 +591,7 @@ function renderPlan(env) {
     h.agent = el('select', { id: 'p-agent', 'data-focus-key': 'p-agent', on: { change: onEdit } }, AGENTS.map((a) => el('option', { value: a }, a)));
     h.agent.value = st.submit.agent;
     h.submit = el('button', { type: 'button', class: ['btn', 'primary'], id: 'p-submit', 'data-focus-key': 'p-submit', on: { click: onSubmit } }, '작업으로 제출');
-    h.finalSec = el('div', { class: 'sec' }, [
+    h.finalSec = el('div', { class: 'ui-section' }, [
       el('h2', {}, '전송될 요청 문장'),
       el('p', { class: 'note' }, '아래 문장이 그대로 작업 하나로 제출됩니다. 고치려면 위의 항목을 바꾸세요.'),
       h.final,
@@ -604,38 +602,25 @@ function renderPlan(env) {
         labeled('p-agent', '에이전트', h.agent),
       ]),
       h.problem,
-      el('div', { class: 'row' }, [h.submit]),
+      el('div', { class: 'ui-actions' }, [h.submit]),
       h.result,
     ]);
 
     h.finalSec.hidden = !st.finalOpen;
-    const discard = st.discard
-      ? el('div', { class: 'confirm', role: 'group', 'aria-label': '계획서 버리기', on: { keydown: (ev) => { if (ev && ev.key === 'Escape') { if (typeof ev.preventDefault === 'function') ev.preventDefault(); closeDiscard(); } } } }, [
-        el('p', { class: 'q' }, '계획서를 버릴까요?'),
-        el('p', { class: 'meaning' }, '지금까지 고친 내용과 AI가 만든 계획서가 사라지고, 새로 만들려면 AI를 다시 호출해야 합니다.'),
-        el('div', { class: 'row' }, [
-          el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'p-discard-yes', on: { click: onDiscardYes } }, '버리기'),
-          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'p-discard', on: { click: closeDiscard } }, '계속 편집'),
-        ]),
-      ])
-      : null;
-
     const main = el('div', { class: ['panel', 'canvas', 'form'] }, [
-      el('h1', { id: 'h-plan' }, '계획서 확인'),
-      el('p', { class: 'lead' }, '필요 없는 항목은 체크를 푸세요(에이전트에게 "하지 말 것"으로 전달). 제목·설명은 고칠 수 있습니다'),
-      el('div', { class: 'sec' }, [el('h2', {}, '목표 요약'), el('p', { class: 'plan-summary' }, pl.summary || '(요약 없음)')]),
-      el('div', { class: 'sec' }, [el('h2', {}, '항목 ' + pl.items.length + '개'), ...itemNodes]),
-      el('div', { class: 'sec' }, [el('h2', {}, '추가한 항목'), ...extraNodes, add]),
-      pl.questions.length ? el('div', { class: 'sec' }, [el('h2', {}, 'AI의 질문'), ...questions]) : null,
+      el('div', { class: 'ui-page-head' }, el('div', {}, [el('h1', { id: 'h-plan' }, '계획서 확인'), el('p', { class: 'ui-sub' }, '필요 없는 항목은 체크를 푸세요(에이전트에게 "하지 말 것"으로 전달). 제목·설명은 고칠 수 있습니다')])),
+      el('div', { class: 'ui-section' }, [el('h2', {}, '목표 요약'), el('p', { class: 'plan-summary' }, pl.summary || '(요약 없음)')]),
+      el('div', { class: 'ui-section' }, [el('h2', {}, '항목 ' + pl.items.length + '개'), ...itemNodes]),
+      el('div', { class: 'ui-section' }, [el('h2', {}, '추가한 항목'), ...extraNodes, add]),
+      pl.questions.length ? el('div', { class: 'ui-section' }, [el('h2', {}, 'AI의 질문'), ...questions]) : null,
       pl.outOfScope.length
-        ? el('div', { class: 'sec' }, [el('h2', {}, '범위 밖(하지 않을 일)'), el('ul', { class: 'plan-oos', 'aria-label': '범위 밖 목록' }, pl.outOfScope.map((o) => el('li', {}, o)))])
+        ? el('div', { class: 'ui-section' }, [el('h2', {}, '범위 밖(하지 않을 일)'), el('ul', { class: 'plan-oos', 'aria-label': '범위 밖 목록' }, pl.outOfScope.map((o) => el('li', {}, o)))])
         : null,
-      el('div', { class: 'sec' }, [labeled('p-notes', '전체 추가 의견', h.notes, '에이전트에게 따로 전할 말이 있으면 적으세요.')]),
-      el('div', { class: 'row' }, [
+      el('div', { class: 'ui-section' }, [labeled('p-notes', '전체 추가 의견', h.notes, '에이전트에게 따로 전할 말이 있으면 적으세요.')]),
+      el('div', { class: 'ui-actions' }, [
         el('button', { type: 'button', class: ['btn', 'primary'], id: 'p-finalize', 'data-focus-key': 'p-finalize', on: { click: onFinalize } }, '확정'),
         el('button', { type: 'button', class: 'btn', id: 'p-discard', 'data-focus-key': 'p-discard', on: { click: openDiscard } }, '계획서 버리기'),
       ]),
-      discard,
       h.finalSec,
     ]);
     const info = el('aside', { class: ['panel', 'insp'], 'aria-label': '안내' }, [
@@ -702,8 +687,22 @@ function renderPlan(env) {
     };
     return walk(ctx.root);
   }
-  function openDiscard() { syncFromDom(); st.discard = true; paint(); }
-  function closeDiscard() { st.discard = false; paint(); }
+  // Throwing the plan away signs nothing: a plain confirmation in a dialog (docs/51 D-8). ESC, the
+  // backdrop and "계속 편집" keep everything; focus goes back to "계획서 버리기".
+  let discardDlg = null;
+  ctx.onLeave(() => { if (discardDlg) discardDlg.close('leave'); });
+  function openDiscard(ev) {
+    syncFromDom();
+    if (discardDlg) return;
+    discardDlg = openDialog({
+      title: '계획서를 버릴까요?',
+      size: 'sm',
+      body: '지금까지 고친 내용과 AI가 만든 계획서가 사라지고, 새로 만들려면 AI를 다시 호출해야 합니다.',
+      returnFocusTo: (ev && ev.currentTarget) || findById('p-discard'),
+      actions: [{ label: '계속 편집' }, { label: '버리기', kind: 'danger', onClick: onDiscardYes }],
+      onClose: () => { discardDlg = null; },
+    });
+  }
   function onDiscardYes() {
     st.released = true;
     syncGuard();
@@ -853,8 +852,7 @@ export async function planView(ctx) {
       if (ctx.signal && ctx.signal.aborted) return;
       if (cleanRepos(repos).length === 0) {
         replaceContent(ctx.root, el('div', { class: ['panel', 'canvas'] }, [
-          el('h1', { id: 'h-plan' }, 'AI로 계획서 만들기'),
-          el('p', { class: 'lead', role: 'status' }, '계획서를 만들 수 있는 저장소가 없습니다. 서버의 허용 경로 아래에 git 저장소가 있는지 확인하세요.'),
+          el('div', { class: 'ui-page-head' }, el('div', {}, [el('h1', { id: 'h-plan' }, 'AI로 계획서 만들기'), el('p', { class: 'ui-sub', role: 'status' }, '계획서를 만들 수 있는 저장소가 없습니다. 서버의 허용 경로 아래에 git 저장소가 있는지 확인하세요.')])),
           el('button', { type: 'button', class: 'btn', 'data-focus-key': 'retry', on: { click: load } }, '다시 불러오기'),
         ]));
         return;

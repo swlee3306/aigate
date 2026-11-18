@@ -16,10 +16,11 @@
 // words are never shown, only fixed sentences chosen by code. Nothing is
 // stored in the browser, and this view never navigates or reads the clock.
 
-import { el, inline, clear, findHostile, errorPane, whyBox } from '../render.js';
+import { el, inline, clear, findHostile, errorPane, whyBox, sanitize } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
-import { expiryBanner } from '../expiry.js';
+import { expiryBanner, foldBanner } from '../expiry.js';
+import { skeleton, openDialog, openTextDialog } from '../ui.js';
 import {
   signRegistryChange, checkRegistryMessage, sha256Hex, activeSigners, rememberedPasskey, supported, waText,
 } from '../webauthn.js';
@@ -301,6 +302,11 @@ async function analyze(sent, resp) {
 // --- the view ----------------------------------------------------------------
 
 const MAX_ORPHANS = 50;
+// docs/51 D-5: a path or remote longer than this many characters is cut on its line (about what the
+// column holds at 1024px) and opens whole in a dialog; a shorter one is never a button.
+export const ID_FULL_AT = 11;
+export const PATH_FULL_AT = 16;
+export const REMOTE_FULL_AT = 16;
 const ORPHAN_AT_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
 
 // validOrphan: a half-made project row of the registry list, every member checked
@@ -359,7 +365,7 @@ export function projectsView(ctx) {
     orphans: [], // half-made or half-linked repositories the server remembers (shape-checked rows only)
     regProviders: [], // the providers of the registry list: the kind of an orphan's provider
     policy: null, // docs/42: policyLimits() of GET /policy, null while unknown
-    offAsk: null, // {id, flag}: the switch whose "turn off" line is open
+    offAsk: null, // {id, flag, key}: the switch whose "turn off" dialog is open or running
     offBusy: false,
     menu: null, // docs/44: the id of the row whose ⋯ menu is open
   };
@@ -385,6 +391,10 @@ export function projectsView(ctx) {
     toList: () => { toList(); },
   });
   let signerP = null;
+  // docs/51 phase 3: how the person left each warning banner (open or shut) survives repaints
+  const folds = { expiry: {}, orphans: {} };
+  let offDlg = null; // the open "turn this switch off?" dialog
+  ctx.onLeave(() => { if (offDlg) offDlg.close('leave'); });
   let expiry = null; // {rows, warn}: the tokens that are due, for the banner on top of the list
   let listSeq = 0; // list loads: a newer load or an apply makes older answers stale
   let propSeq = 0; // proposals: a cancel or a newer proposal makes older answers stale
@@ -463,27 +473,38 @@ export function projectsView(ctx) {
   function onSwitch(p, flag, on, key) {
     if (st.busy || st.offBusy) return;
     if (on) {
-      st.offAsk = { id: p.id, flag, key };
-      st.note = null;
-      paint();
+      askOff(p, flag, key);
       return;
     }
     st.offAsk = null;
     propose({ action: ACTION_SET_FLAG, subject: p.id, fields: { flag, value: true } }, { path: typeof p.path === 'string' ? p.path : '', old: false });
   }
 
-  function cancelOff() {
-    if (st.offBusy) return;
-    const key = st.offAsk && st.offAsk.key;
-    st.offAsk = null;
+  // askOff (docs/51 D-8): turning a switch off signs nothing, so it is a plain confirmation in a
+  // dialog. The menu closes first; closing the dialog any way but "끄기" sends nothing, and focus
+  // goes back to the row's ⋯ button.
+  function askOff(p, flag, key) {
+    if (offDlg) return;
+    const label = SWITCH_LABELS[flag];
+    st.offAsk = { id: p.id, flag, key };
+    st.note = null;
+    st.menu = null;
     paint();
-    focusItem(key);
-  }
-
-  // focusItem: back to a switch of the open menu after its "turn off" line closes.
-  function focusItem(key) {
-    const b = key && menuRefs ? menuRefs.items.find((x) => x.getAttribute('data-focus-key') === key) : null;
-    if (b && !b.hasAttribute('disabled')) b.focus();
+    offDlg = openDialog({
+      title: "'" + label + "' 스위치를 끌까요?",
+      size: 'sm',
+      body: el('p', { 'data-ask': 'off' }, [
+        el('span', { class: 'mono' }, inline(p.id, 64)), ' 프로젝트에서 바로 꺼집니다. 다시 켜려면 패스키 승인이 필요합니다',
+      ]),
+      returnFocusTo: triggers.get(p.id),
+      actions: [{ label: '취소' }, { label: '끄기', kind: 'primary', onClick: () => { confirmOff(); } }],
+      onClose: () => {
+        offDlg = null;
+        if (!st.offBusy) st.offAsk = null;
+        const t = triggers.get(p.id);
+        if (t && typeof t.focus === 'function' && !gone()) t.focus();
+      },
+    });
   }
 
   async function confirmOff() {
@@ -505,7 +526,7 @@ export function projectsView(ctx) {
     st.offBusy = false;
     st.offAsk = null;
     paint();
-    focusItem(ask.key);
+    focusTrigger(ask.id);
     await loadList();
   }
 
@@ -1083,22 +1104,31 @@ export function projectsView(ctx) {
     return el('span', { class: ['chip', 'c-idle'] }, '복제 안 됨');
   }
 
+  // The half-made list (docs/51 phase 3): one summary line with a toggle, shut when there is more
+  // than one record; the records and their "기록 지우기" buttons are in the detail.
   function orphansBlock() {
     if (st.orphans.length === 0) return null;
-    return el('div', { class: 'trunc', role: 'note', 'data-orphans': 'list' }, [
-      el('p', {}, '중간에 멈춘 만들기·연결 ' + st.orphans.length + '개 (제공자에 일부가 남았을 수 있음)'),
-      el('ul', {}, st.orphans.map((o) => {
+    return foldBanner({
+      cls: ['trunc', 'ui-banner'],
+      attrs: { role: 'note', 'data-orphans': 'list' },
+      summary: '중간에 멈춘 만들기·연결 ' + st.orphans.length + '개 (제공자에 일부가 남았을 수 있음)',
+      count: st.orphans.length,
+      key: 'orphans',
+      state: folds.orphans,
+      detail: el('ul', { class: 'ui-fold-list' }, st.orphans.map((o) => {
         const kind = kindFor(o.provider);
         // a missing or unknown origin is never guessed: it says "origin unknown" and does not tell anyone to delete
         const origin = ORPHAN_ORIGINS.includes(o.origin) ? o.origin : 'unknown';
         return el('li', { 'data-origin': origin }, [
-          el('span', { class: 'mono' }, o.project),
-          ' (프로젝트 ID ' + (o.project_id === null ? '알 수 없음' : String(o.project_id)) + ', 멈춘 단계: ' + stepLabel(o.step, kind) + ', ' + o.at + ')',
-          el('div', { class: 'note' }, orphanNotice(origin, kind)),
+          el('div', { class: 'ui-fold-text' }, [
+            el('span', { class: 'mono' }, o.project),
+            ' (프로젝트 ID ' + (o.project_id === null ? '알 수 없음' : String(o.project_id)) + ', 멈춘 단계: ' + stepLabel(o.step, kind) + ', ' + o.at + ')',
+            el('div', { class: 'note' }, orphanNotice(origin, kind)),
+          ]),
           el('button', { type: 'button', class: 'btn', 'data-focus-key': 'orphan-' + o.provider + '-' + o.project.replace(/[^A-Za-z0-9_-]/g, '-'), 'data-action': 'clear-orphan', disabled: st.busy || flow.busy || cp.cloneBusy || del.busy, on: { click: () => del.startOrphan(o, kind) } }, ['기록 지우기', el('span', { class: 'sr' }, ' (' + inline(o.project, 120) + ')')]),
         ]);
       })),
-    ]);
+    });
   }
 
   function renderCreateForm() {
@@ -1565,8 +1595,24 @@ export function projectsView(ctx) {
       case 'list':
         return renderList();
       default:
-        return el('div', { class: ['panel', 'canvas'] }, [el('p', { class: 'lead' }, '불러오는 중…')]);
+        return renderLoading();
     }
+  }
+
+  // The page head (docs/51 D-4): title and one line under it, the lead action on the right.
+  function pageHead(sub, action) {
+    return el('div', { class: 'ui-page-head' }, [
+      el('div', {}, [el('h1', { id: 'h-projects' }, '프로젝트'), el('p', { class: 'ui-sub' }, sub)]),
+      action ? el('div', { class: 'ui-actions' }, [action]) : null,
+    ]);
+  }
+
+  // First paint and every re-read from a result: a skeleton under the same head (D-6).
+  function renderLoading() {
+    return el('div', { class: ['panel', 'canvas', 'ui-list-page'] }, [
+      pageHead('불러오는 중…', null),
+      skeleton(5, '프로젝트 목록을 불러오는 중'),
+    ]);
   }
 
   function renderList() {
@@ -1574,34 +1620,36 @@ export function projectsView(ctx) {
     triggers = new Map();
     menuRefs = null;
     const rows = st.list.map((p, i) => projectRow(p, i));
+    // docs/51 D-4: a fixed table that fits 1024px without a sideways scroll. The clone state rides
+    // under the remote, every long value is cut to one line and opens whole in a dialog.
+    const th = (c, label) => el('th', { scope: 'col', class: c }, label);
     const table = el('div', { class: 'tscroll' }, [
-      el('table', { class: 'ptable' }, [
+      el('table', { class: ['ptable', 'ui-table', 'ui-ptable'] }, [
         el('caption', { class: 'sr' }, '등록된 프로젝트'),
         el('thead', {}, [el('tr', {}, [
-          el('th', { scope: 'col' }, 'ID'), el('th', { scope: 'col' }, '경로'), el('th', { scope: 'col' }, '종류'),
-          el('th', { scope: 'col' }, 'AI 전송 허용'), el('th', { scope: 'col' }, '원격 연결'), el('th', { scope: 'col' }, '복제'),
-          el('th', { scope: 'col' }, '자동 병합'), el('th', { scope: 'col' }, 'PR·AI 리뷰'), el('th', { scope: 'col' }, el('span', { class: 'sr' }, '관리')),
+          th('ui-pc-id', 'ID'), th('ui-pc-path', '경로'), th('ui-pc-kind', '종류'),
+          th('ui-pc-ai', 'AI 전송 허용'), th('ui-pc-remote', '원격 연결 · 복제'),
+          th('ui-pc-merge', '자동 병합'), th('ui-pc-sw', 'PR·AI 리뷰'), th('ui-pc-menu', el('span', { class: 'sr' }, '관리')),
         ])]),
         el('tbody', {}, rows),
       ]),
     ]);
-    return el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-projects' }, '프로젝트'),
-      expiry ? expiryBanner(expiry.rows, expiry.warn, { link: true }) : null,
-      el('p', { class: 'lead' }, st.list.length === 0 ? '등록된 프로젝트가 없습니다.'
-        : st.list.length + '개 · 변경은 패스키 서명이 필요합니다(스위치 끄기는 바로 적용)'),
-      el('div', { class: 'row' }, [
-        el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'create', disabled: st.busy || flow.busy, on: { click: startCreate } }, '새 프로젝트 만들기'),
-        ' ',
+    const busy = st.busy || flow.busy;
+    return el('div', { class: ['panel', 'canvas', 'ui-list-page'] }, [
+      pageHead(st.list.length === 0 ? '등록된 프로젝트가 없습니다.'
+        : st.list.length + '개 · 변경은 패스키 서명이 필요합니다(스위치 끄기는 바로 적용)',
+      el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'create', disabled: busy, on: { click: startCreate } }, '새 프로젝트 만들기')),
+      expiry ? expiryBanner(expiry.rows, expiry.warn, { link: true, state: folds.expiry }) : null,
+      orphansBlock(),
+      el('div', { class: 'ui-toolbar', role: 'group', 'aria-label': '프로젝트 목록 동작' }, [
         el('button', { type: 'button', class: 'btn', 'data-focus-key': 'add', on: { click: startRegister } }, '프로젝트 추가'),
-        ' ',
-        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'link', disabled: st.busy || flow.busy, on: { click: () => startRemote('link', null) } }, '기존 저장소 연결'),
-        ' ',
-        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'reload', disabled: st.busy, on: { click: reload } }, '목록 새로고침'),
+        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'link', disabled: busy, on: { click: () => startRemote('link', null) } }, '기존 저장소 연결'),
+        el('div', { class: 'ui-toolbar-end' }, [
+          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'reload', disabled: st.busy, on: { click: reload } }, '목록 새로고침'),
+        ]),
       ]),
       noteNode(),
-      orphansBlock(),
-      st.list.length > 0 ? el('div', { class: 'card' }, [table]) : null,
+      st.list.length > 0 ? table : null,
       el('p', { class: 'note' }, '원격이 없는 프로젝트는 "원격 연결"로 연결합니다. 자동 병합은 여기서 바꾸지 않습니다'),
     ]);
   }
@@ -1612,22 +1660,41 @@ export function projectsView(ctx) {
     await loadList();
   }
 
-  // docs/44: a row holds facts only; every action of the row is in its ⋯ menu.
+  // docs/44: a row holds facts only; every action of the row is in its ⋯ menu. docs/51 D-5: a value
+  // longer than its column is one cut line that opens whole in a dialog (the only other buttons).
   function projectRow(p, i) {
     const idOk = typeof p.id === 'string' && SUBJECT_RE.test(p.id);
     const ai = p.ai_context === true;
-    const gl = isObj(p.gitlab) && typeof p.gitlab.project === 'string' ? inline(p.gitlab.project, 120) : '연결 없음';
+    const gl = isObj(p.gitlab) && typeof p.gitlab.project === 'string' ? codeCell(p.gitlab.project, 120, REMOTE_FULL_AT, '원격 저장소', 'remote-' + i, false) : '연결 없음';
+    const clone = cloneCell(p);
     return el('tr', {}, [
-      el('td', { class: 'mono', 'data-label': 'ID' }, inline(p.id, 64)),
-      el('td', { class: 'mono', 'data-label': '경로' }, inline(p.path, 200)),
-      el('td', { class: 'mono', 'data-label': '종류' }, inline(p.kind, 64)),
+      el('td', { class: 'mono', 'data-label': 'ID' }, codeCell(p.id, 64, ID_FULL_AT, '프로젝트 ID', 'id-' + i, false)),
+      el('td', { 'data-label': '경로' }, codeCell(p.path, MAX_PATH_BYTES, PATH_FULL_AT, '프로젝트 경로', 'path-' + i, true)),
+      el('td', { 'data-label': '종류' }, el('span', { class: 'ui-code' }, inline(p.kind, 64))),
       el('td', { 'data-label': 'AI 전송 허용' }, el('span', { class: ['chip', ai ? 'c-wait' : 'c-idle'] }, ai ? '예' : '아니오')),
-      el('td', { 'data-label': '원격 연결' }, gl),
-      el('td', { 'data-label': '복제' }, cloneCell(p)),
+      el('td', { 'data-label': '원격 연결' }, [
+        el('div', { class: 'ui-pc-line' }, gl),
+        clone === '-' ? null : el('div', { class: 'ui-pc-line', 'data-label': '복제' }, clone),
+      ]),
       el('td', { 'data-label': '자동 병합' }, isObj(p.auto_merge) && p.auto_merge.enabled === true ? '켜짐' : '꺼짐'),
       el('td', { 'data-label': 'PR·AI 리뷰', 'data-summary': 'switches' }, switchSummary(p, idOk)),
       el('td', { class: 'rowmenu-cell' }, idOk ? rowMenu(p, i) : el('span', { class: 'note' }, '-')),
     ]);
+  }
+
+  // codeCell: a path-like value on one line (ui-code). Longer than `at` characters it is a quiet
+  // button that shows the whole value in a dialog (a text node; sanitize() drops control and bidi
+  // characters exactly like inline()). `tail` cuts a path at its start, so the folder name shows
+  // (…/repos/docs): the box runs right to left, the text inside stays an isolated left-to-right run.
+  function codeCell(v, max, at, title, key, tail) {
+    const text = inline(v, max);
+    const code = () => (tail ? el('span', { class: ['ui-code', 'ui-code-tail'] }, el('span', {}, text)) : el('span', { class: 'ui-code' }, text));
+    if (text.length <= at) return code();
+    const full = sanitize(v).slice(0, max);
+    return el('button', {
+      type: 'button', class: 'ui-cellbtn', 'aria-haspopup': 'dialog', 'data-focus-key': key,
+      on: { click: (ev) => openTextDialog({ title, text: full, code: true, returnFocusTo: ev && ev.currentTarget }) },
+    }, code());
   }
 
   // A provider-linked row: the switches in one line ("PR 켜짐 · AI 리뷰 OpenAI, Claude"); others '-'.
@@ -1713,8 +1780,7 @@ export function projectsView(ctx) {
       const allowed = st.policy ? st.policy[f] === true : null;
       const label = SWITCH_LABELS[f];
       const key = 'sw-' + f + '-' + i;
-      const asking = !!st.offAsk && st.offAsk.id === p.id && st.offAsk.flag === f;
-      const onClick = on ? () => onSwitch(p, f, on, key) : closeThen(() => onSwitch(p, f, on, key));
+      const onClick = closeThen(() => onSwitch(p, f, on, key));
       return el('div', { class: 'rowmenu-swi', 'data-switch': f, 'data-state': on ? 'on' : 'off' }, [
         item({
           role: 'menuitemcheckbox', 'aria-checked': on ? 'true' : 'false', 'data-focus-key': key,
@@ -1725,12 +1791,6 @@ export function projectsView(ctx) {
           el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')'),
           allowed === false ? [' ', el('span', { class: 'rowmenu-why', 'data-policy': 'off' }, '정책에서 허용되지 않음')] : null,
         ]),
-        asking ? el('p', { class: ['note', 'rowmenu-ask'], role: 'status', 'data-ask': 'off' }, [
-          '바로 꺼집니다. 다시 켜려면 패스키 승인이 필요합니다 ',
-          item({ class: 'rowmenu-yes', 'data-focus-key': 'sw-off-yes', disabled: st.offBusy, on: { click: confirmOff } }, st.offBusy ? '끄는 중…' : '끄기'),
-          ' ',
-          item({ class: 'rowmenu-no', 'data-focus-key': 'sw-off-no', disabled: st.offBusy, on: { click: cancelOff } }, '취소'),
-        ]) : null,
       ]);
     });
   }
@@ -1953,7 +2013,7 @@ export function projectsView(ctx) {
     ]);
   }
 
-  ctx.root.append(el('p', { class: 'lead' }, '불러오는 중…'));
+  ctx.root.append(renderLoading());
   // One read per visit and after each change: the page never polls, so a
   // refresh can not wipe a confirmation.
   loadExpiry();
