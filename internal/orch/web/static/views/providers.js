@@ -61,6 +61,8 @@ export const ACTION_REMOVE_PROJECT = 'remove_project';
 export const ACTION_DELETE_REMOTE_REPO = 'delete_remote_repo';
 export const ACTION_REMOVE_DEPLOY_KEY = 'remove_deploy_key';
 export const ACTION_CLEAR_ORPHAN = 'clear_orphan';
+// docs/52: deleting a GitLab group this tool created (registrymsg.ActionDeleteGroup; TestConstantsAgreeWithWeb).
+export const ACTION_DELETE_GROUP = 'delete_group';
 export const DELETE_ACTIONS = [ACTION_REMOVE_PROJECT, ACTION_DELETE_REMOTE_REPO, ACTION_REMOVE_DEPLOY_KEY, ACTION_CLEAR_ORPHAN];
 // remote_id of delete_remote_repo: 1 to 15 digits, no leading zero (registrymsg.ValidRemoteID).
 export const REMOTE_ID_RE = /^[1-9][0-9]{0,14}$/;
@@ -140,6 +142,7 @@ const SCHEMA = {
   [ACTION_DELETE_REMOTE_REPO]: { remote_path: 's', remote_id: 's', confirm_name: 's', also_local: 'b' },
   [ACTION_REMOVE_DEPLOY_KEY]: { remote_path: 's' },
   [ACTION_CLEAR_ORPHAN]: { project: 's' },
+  [ACTION_DELETE_GROUP]: { group_path: 's', group_id: 's', confirm_name: 's' },
 };
 // Fields that may be present or absent (registrymsg's optionalFields): `visibility` of a GitHub
 // create. Whether it must be there is the server's call per provider kind; this page sends it
