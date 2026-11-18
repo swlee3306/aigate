@@ -113,11 +113,13 @@ test('TestSharedUiClassesAreOwnAndResponsive', () => {
 // D-6/D-7: every new movement is switched off for reduced motion
 test('TestReducedMotionCoversNewAnimations', () => {
   const block = CSS.slice(CSS.indexOf('/* ---- docs/51 phase 1'));
-  const rm = /@media \(prefers-reduced-motion: reduce\) \{([^]*?)\n\}/.exec(block);
-  assert.ok(rm, 'a reduced-motion block for the ui- rules');
-  const off = rm[1];
-  assert.match(off, /transition:\s*none;\s*animation:\s*none/);
-  const animated = rules(block.replace(rm[0], '').replace(/\/\*[^]*?\*\//g, ''))
+  // every later phase may add its own reduced-motion block next to its rules (phase 4 appends one)
+  const rms = [...block.matchAll(/@media \(prefers-reduced-motion: reduce\) \{([^]*?)\n\}/g)];
+  assert.ok(rms.length >= 1, 'a reduced-motion block for the ui- rules');
+  const rm = rms[0];
+  assert.match(rm[1], /transition:\s*none;\s*animation:\s*none/);
+  const off = rms.map((m) => m[1]).join('\n');
+  const animated = rules(rms.reduce((css, m) => css.replace(m[0], ''), block).replace(/\/\*[^]*?\*\//g, ''))
     .filter(([sel, body]) => !sel.startsWith('@keyframes') && !/^(from|to|\d+%)/.test(sel) && /(^|;)\s*(animation|transition)(-name)?\s*:/.test(body))
     .flatMap(([sel]) => sel.replace(/^@media[^{]*\{/, '').split(',').map((s) => s.trim()));
   assert.ok(animated.length >= 8, 'found the animated rules: ' + animated.length);

@@ -68,6 +68,26 @@ export function replaceContent(root, node) {
   if (target) target.focus();
 }
 
+// startRouteFade gives <main> a short fade-in (150 ms, docs/51 D-6) when the
+// route changes. app.js calls it from show() only, never from replaceContent,
+// so live polling repaints do not flash. With reduced motion it does nothing
+// (and the CSS switches the animation off as well). Returns true when the
+// fade was started.
+export const ROUTE_FADE_CLASS = 'ui-route-in';
+export function startRouteFade(main, win) {
+  const w = win || globalThis;
+  if (!main || typeof main.getAttribute !== 'function') return false;
+  const cls = (main.getAttribute('class') || '').split(/\s+/).filter((c) => c && c !== ROUTE_FADE_CLASS);
+  const reduce = !!(w && typeof w.matchMedia === 'function' && w.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const set = (list) => { if (list.length) main.setAttribute('class', list.join(' ')); else main.removeAttribute('class'); };
+  set(cls);
+  if (reduce) return false;
+  // restart the animation: reading the layout makes the browser see the class go away first
+  if (typeof main.getBoundingClientRect === 'function') main.getBoundingClientRect();
+  set([...cls, ROUTE_FADE_CLASS]);
+  return true;
+}
+
 // renderBootFailure is shown when the boot probe fails for a reason other
 // than "not logged in" (429 after its retry, network down): not the login
 // screen. The retry button runs onRetry once per click and ignores clicks
