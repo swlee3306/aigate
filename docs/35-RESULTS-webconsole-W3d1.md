@@ -887,3 +887,24 @@ CSP 확인: `style-src 'self'`(`internal/orch/api/secure.go`)는 `style` 속성�
 - 잘린 칸 판정은 글자 수 기준이라 실제로 안 잘린 칸도 버튼일 수 있다(누르면 같은 글이 보일 뿐). 실제 넘침 측정은 넣지 않았다.
 - 모의 서버의 작업은 7건뿐이라 페이저는 브라우저 안에서 `fetch`를 45건으로 바꿔 끼워 확인했다(저장소 파일은 안 바꿈). `#/tasks/40`(적대 행)은 모의 서버에 상세가 없어 404 화면이다(바꾸기 전과 같음).
 - 개발 서버는 정적 파일을 빌드 때 임베드하므로 고칠 때마다 다시 띄워 확인했다.
+
+### 콘솔 UI 프로젝트·제공자·토큰·새 작업 (impl/ui-projects)
+계획 `docs/51` 3단계를 로컬 브랜치 `impl/ui-projects`에 구현(병합·서버 반영 전). 바뀐 곳은 `internal/orch/web`(정적 파일·시험)뿐이고 Go 코드·API는 그대로다.
+바뀐 것:
+- **공통 배치**: `#/projects`·`#/providers`·`#/tokens`·`#/new`·`#/new/plan`이 `ui-page-head`(제목+부제 왼쪽, 주 동작 오른쪽, 좁으면 아래로)·`ui-toolbar`(8px 간격, 본문과 같은 왼쪽선)·`ui-section`(사이 24, 제목 아래 12)·`ui-actions`를 쓴다. 제목과 배너 사이 24px(전에는 2px).
+- **경고 배너 접기**(`expiry.js` `foldBanner`): 토큰 만료 배너와 중간에 멈춘 만들기·연결 목록이 한 줄 요약(건수 포함)+`자세히/접기` 단추(`aria-expanded`/`aria-controls`)가 됐다. 항목이 2개 이상이면 처음에 접혀 있고, 펼친 상태는 다시 그려도 유지된다. 내용·호박색·`기록 지우기` 단추는 그대로(접힌 동안은 `hidden`). 단추 상태는 `setAttribute` 없이 `el()`로 다시 그려 바꾼다(기존 `expiry.js` 시험 규칙).
+- **프로젝트 표**: `ptable ui-table ui-ptable` 고정 배치, 8열(ID 11%·경로·종류 11%·AI 전송 96·원격 연결·복제·자동 병합 80·PR·AI 리뷰 20%·⋯ 48). `복제`는 원격 칸 둘째 줄(`data-label="복제"` 유지)로 합쳤다. ID·경로·원격은 한 줄 `ui-code` 말줄임이고 기준 길이(11/16/16자)를 넘으면 눌러서 전체를 대화상자로 본다(텍스트 노드). 경로는 **앞쪽을 자른다**(`…/repos/docs`, `direction: rtl` 상자 + 안쪽 ltr 격리). `⋯` 메뉴 그대로. 1024px에서 표 폭 872=872(가로 스크롤 없음, 전에는 907>872).
+- **제공자·토큰 표**: 같은 고정 배치(`ui-vtable`·`ui-ttable`), 행 단추는 한 줄 `ui-actions`, 제공자 주소는 코드 줄바꿈(`ui-code-wrap`), 만료일은 `ui-time`. 제공자 화면의 `토큰 화면` 링크는 도구줄 단추로 옮겼다.
+- **스켈레톤**: 프로젝트·제공자·토큰 목록과 새 작업 첫 로딩에 제목+스켈레톤(`skeleton()`).
+- **대화상자로 바꾼 확인(서명 없음)**: ① 프로젝트 스위치 끄기(`POST /projects/disable`, 서명 없음): 메뉴 안 한 줄 → `openDialog`(sm, "'PR 만들기' 스위치를 끌까요?", `취소`/`끄기`). 메뉴를 닫고 열며 닫히면 그 행의 `⋯` 단추로 포커스, 화면을 떠나면 닫힘, 중복 열림 없음. 전송·결과 문구·목록 다시 읽기는 그대로. ② AI 계획서 버리기: 인라인 확인 → `openDialog`(`계속 편집`/`버리기`(위험, 마지막)), ESC·배경은 계획 유지.
+- **인라인으로 둔 것(서명 흐름)**: 프로젝트 등록·AI 전송 켜기/끄기·스위치 켜기(`set_flag` 서명), 새 프로젝트·그룹·연결·원격 연결, `delete.js`의 모든 삭제와 `기록 지우기`(`clear_orphan` 서명), 제공자 추가·수정·삭제(바로 서명 제안), 토큰 추가·교체·삭제(이름 입력 후 서명). 사실 줄·해시 재확인 DOM은 손대지 않았다. "만들기 취소"는 지금 확인 화면이 없는 단순 `목록으로` 단추라 대화상자를 만들지 않았다.
+- **CSS**: `style.css` 끝 `/* ---- phase 3: projects, providers, tokens, new task ---- */` 블록 하나(토큰만, 격자 밖 값·새 색·새 움직임 없음).
+시험: 새 `test/ui_projects.test.js` 5개(배너 접힘 기본값·펼침/접힘·`aria-expanded`·다시 그려도 유지·적대 이름은 텍스트, 프로젝트 화면의 두 배너와 배치 순서, 표 열·역할 너비·잘린 경로 대화상자에 전체 글/적대 경로가 텍스트, 네 화면 스켈레톤, 서명 흐름 4종이 인라인이고 대화상자 0개)와 `plan.test.js`에 `TestPlanDiscardIsADialog`, `switches.test.js`에 `TestSwitchOffDialogClosesOnLeave`. 기존 시험 갱신: `switches.test.js`(끄기 확인을 대화상자에서: 취소·ESC 무전송, 확인 시 disable 1회·서명/제안 0), `rowmenu.test.js`(끄기는 메뉴를 닫고 대화상자, 행에는 `⋯` 외에 전체 보기 칸 단추만), `plan.test.js`(버리기를 대화상자에서). 보안 단언은 전부 그대로 통과.
+게이트: `node --test "internal/orch/web/test/*.test.js"` 403개 통과(396 + 7), `go test ./internal/orch/web ./internal/orch/api -count=1 -race` 통과, `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...` 통과.
+캡처로 본 것(개발용 모의 서버, ego-browser, `/Users/sampleuser/.claude/jobs/7017a766/tmp/ui3-shots/`): `before-*`/`after-*-{1280,1024,390}.png`(5화면), `after-dialog-switchoff-{1280,390}.png`, `after-dialog-path-*`, `after-projects-banners-open-*`. `getBoundingClientRect`: 다섯 화면 모두 1280·1024·390에서 문서 가로 스크롤 없음, 표 `scrollWidth == clientWidth`, 머리글·단추 잘림 없음, 제목·배너·도구줄·표 왼쪽 x 동일(1280: 268, 1024: 116, 390: 28), 머리 아래 배너까지 24px. 대화상자: 1280 가운데 431px(sm), 390 아래 시트, ESC로 닫히고 `관리 (billing)` 단추로 포커스 복귀. 감소 모션 에뮬레이션에서 대화상자 애니메이션 0개(일반 1개).
+판단한 것·불확실한 점:
+- `expiry.js`는 지시의 소유 목록에 없지만 토큰·프로젝트 화면만 쓰는 파일이라 고쳤다(다른 에이전트 파일 아님).
+- 프로젝트 표 셀 좌우 안쪽 여백은 8열이라 D-2의 16 대신 12(`--sp-3`)로 했다.
+- 잘린 칸 판정은 tasks와 같이 글자 수 기준(실제 넘침 측정 없음). 1280에서는 다 보이는 경로도 단추일 수 있다.
+- 모의 서버 정책이 모든 스위치를 막아서, 스위치 끄기 대화상자 캡처는 브라우저 안에서 `/policy` 응답만 바꿔 끼워 찍었다(파일은 안 바꿈).
+- 서명 화면(확인·결과)과 등록·만들기 폼의 제목/리드 배치는 이번에 바꾸지 않았다(보안 시험이 가정하는 DOM, 화면 구조 유지).
