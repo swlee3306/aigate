@@ -73,6 +73,12 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+v1Prefix+"/providers/{id}/created-groups", h.createdGroups)
 	mux.HandleFunc("POST "+v1Prefix+"/providers/{id}/created-groups/delete/propose", h.requireWrite(h.groupDeletePropose))
 	mux.HandleFunc("POST "+v1Prefix+"/providers/{id}/created-groups/delete/apply", h.requireWrite(h.groupDeleteApply))
+	// docs/53: the groups panel: two reads and the delete of any empty group
+	// (the created-groups/delete/* routes above are aliases of these handlers).
+	mux.HandleFunc("GET "+v1Prefix+"/providers/{id}/groups/overview", h.groupsOverview)
+	mux.HandleFunc("GET "+v1Prefix+"/providers/{id}/groups/describe", h.groupsDescribe)
+	mux.HandleFunc("POST "+v1Prefix+"/providers/{id}/groups/delete/propose", h.requireWrite(h.groupDeletePropose))
+	mux.HandleFunc("POST "+v1Prefix+"/providers/{id}/groups/delete/apply", h.requireWrite(h.groupDeleteApply))
 	mux.HandleFunc("GET "+v1Prefix+"/settings/tokens", h.tokensList)
 	mux.HandleFunc("POST "+v1Prefix+"/tokens/begin", h.requireWrite(h.tokensBegin))
 	mux.HandleFunc("POST "+v1Prefix+"/tokens/message", h.requireWrite(h.tokensMessage))
