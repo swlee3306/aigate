@@ -1001,6 +1001,8 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-home-ovhead > .lead { margin: var(--sp-1) 0 0; }
 @media (max-width: 760px) {
   .ui-home-step { flex-wrap: wrap; padding: var(--sp-3); }
+  /* the text takes the rest of the mark's line; the button goes under it */
+  .ui-home-step-body { flex: 1 1 calc(100% - 24px - var(--sp-3)); }
   .ui-home-step > .btn { margin-left: calc(24px + var(--sp-3)); }
 }
 @media (max-width: 760px), (pointer: coarse) {
