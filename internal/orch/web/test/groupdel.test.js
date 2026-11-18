@@ -691,8 +691,9 @@ test('TestGroupDeleteNeverSignsWhatTheScreenDoesNotSay', async () => {
     'preview without the id': { preview: ['그룹을 지웁니다', STAMP] },
     // the server thinks this tool did not make it (so the whole path would have been the confirmation)
     'tool_created differs': { tool_created: false },
-    'tool_created missing': { tool_created: undefined },
+    'tool_created said nowhere': { tool_created: undefined, group: { ...ROWS[3], tool_created: undefined } },
     'group says not tool made': { group: { ...ROWS[3], tool_created: false } },
+    'group says not tool made, top level missing': { tool_created: undefined, group: { ...ROWS[3], tool_created: false } },
   };
   for (const [name, over] of Object.entries(cases)) {
     const ctx = await mount({ proposeOver: over });
@@ -703,6 +704,18 @@ test('TestGroupDeleteNeverSignsWhatTheScreenDoesNotSay', async () => {
     await sleep(5);
     assert.deepEqual(ctx.events, ['overview', 'describe', 'propose'], name);
     assert.equal(ctx.auth.gets.length, 0, name);
+    ctx.leave();
+  }
+});
+
+test('TestGroupDeleteToolCreatedMaySitOnTheGroupRowOnly', async () => {
+  for (const over of [{ tool_created: undefined }, { group: { path: 'team/empty-one', id: 31 } }]) {
+    const ctx = await mount({ proposeOver: over });
+    await openDelete(ctx, 'team/empty-one');
+    type(ctx, 'empty-one');
+    click(signBtn(ctx));
+    await until(() => resultText(ctx) !== null, 'result');
+    assert.equal(resultText(ctx), P.GROUP_DEL_OK, JSON.stringify(over));
     ctx.leave();
   }
 });

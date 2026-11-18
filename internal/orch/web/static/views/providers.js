@@ -1384,6 +1384,7 @@ export function providersView(ctx) {
     const my = ++ps.seq;
     ps.status = 'loading';
     ps.menu = null;
+    ps.note = null;
     paintPanel();
     let body;
     let failed = false;
@@ -1484,6 +1485,7 @@ export function providersView(ctx) {
     ps.countBusy = path;
     ps.counts[path] = { status: 'loading' };
     ps.menu = null;
+    ps.note = null;
     paintPanel();
     let d = null;
     try {
@@ -1502,6 +1504,7 @@ export function providersView(ctx) {
     const ps = panels[id];
     if (!ps) return;
     ps.menu = ps.menu === path ? null : path;
+    ps.note = null;
     paintPanel();
     if (ps.menu !== null && dlg) {
       const first = findAll1(dlg.host, (e) => e.getAttribute('role') === 'menuitem' && !e.hasAttribute('disabled'));
@@ -1621,8 +1624,10 @@ export function providersView(ctx) {
     const resp = gflow.resp || {};
     const g = resp.group;
     if (gflow.problems.length === 0) {
-      if (g !== undefined && (!isObj(g) || g.path !== row.path || g.id !== row.id || (g.tool_created !== undefined && g.tool_created !== row.tool_created))) gflow.problems.push('group');
-      if (resp.tool_created !== row.tool_created) gflow.problems.push('tool_created');
+      if (g !== undefined && (!isObj(g) || g.path !== row.path || g.id !== row.id)) gflow.problems.push('group');
+      // whether this tool made it is said at least once (on the answer or on its group row), and wherever it is said it agrees
+      const said = [resp.tool_created, isObj(g) ? g.tool_created : undefined].filter((x) => x !== undefined);
+      if (said.length === 0 || said.some((x) => x !== row.tool_created)) gflow.problems.push('tool_created');
     }
     if (!gflow.canSign()) {
       paintKeep();
