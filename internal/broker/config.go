@@ -439,10 +439,7 @@ func (o *OpenAIConfig) UnmarshalJSON(b []byte) error {
 
 // ---------- gitlab_web_urls (docs/49) ----------
 
-const (
-	maxGitLabWebURLs   = 20
-	maxGitLabWebURLLen = 200
-)
+const maxGitLabWebURLs = 20
 
 var errBadGitLabWebURLs = errors.New("gitlab_web_urls 설정이 올바르지 않습니다(제공자 id → http(s)://주소[:포트], 경로·끝 '/' 없음, 200바이트 이하, 20개 이하, 중복 없음)")
 
@@ -488,29 +485,16 @@ func (g *GitLabWebURLs) UnmarshalJSON(b []byte) error {
 }
 
 // valid: at most maxGitLabWebURLs entries, each key a provider id and each
-// value a web root.
+// value a web root: registrymsg.ValidProviderWebURL (the one rule shared with
+// a provider's signed web_url, docs/59), except that a setting cannot be "".
 func (g GitLabWebURLs) valid() bool {
 	if len(g) > maxGitLabWebURLs {
 		return false
 	}
 	for id, v := range g {
-		if !registrymsg.ValidProviderID(id) || !validWebRoot(v) {
+		if !registrymsg.ValidProviderID(id) || v == "" || !registrymsg.ValidProviderWebURL(v) {
 			return false
 		}
 	}
 	return true
-}
-
-// validWebRoot: printable ASCII, at most maxGitLabWebURLLen bytes, exactly
-// "http(s)://host[:port]" (no path, trailing '/', query, fragment or user
-// information; the string must be what scheme and host rebuild).
-func validWebRoot(v string) bool {
-	if v == "" || len(v) > maxGitLabWebURLLen || !printableASCII(v) {
-		return false
-	}
-	u, err := url.Parse(v)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Scheme+"://"+u.Host != v {
-		return false
-	}
-	return !strings.HasSuffix(u.Host, ":")
 }

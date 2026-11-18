@@ -9,7 +9,7 @@ import (
 func hex64() string { return strings.Repeat("ab", 32) }
 
 func providerFields() map[string]any {
-	return map[string]any{"kind": "gitlab", "base_url": "http://100.64.0.10:18082", "ssh_url": "ssh://git@100.64.0.10:22", "token_ref": "gitlab-admin"}
+	return map[string]any{"kind": "gitlab", "base_url": "http://100.64.0.10:18082", "ssh_url": "ssh://git@100.64.0.10:22", "token_ref": "gitlab-admin", "web_url": ""}
 }
 
 func groupFields() map[string]any {
@@ -38,7 +38,7 @@ func TestNewActionsInSchema(t *testing.T) {
 		emptyOK         []string
 	}
 	cases := []tc{
-		{ActionSetProvider, "gl", providerFields, nil},
+		{ActionSetProvider, "gl", providerFields, []string{"web_url"}},
 		{ActionDeleteProvider, "gl", func() map[string]any { return map[string]any{} }, nil},
 		{ActionCreateGroup, "gl", groupFields, []string{"parent_path"}},
 		{ActionCreateProject, "my-app", projectFields, []string{"description"}},

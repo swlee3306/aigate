@@ -260,7 +260,7 @@ func TestExistingActionsUnchangedByW3f(t *testing.T) {
 		fields          map[string]any
 		want            string
 	}{
-		{ActionSetProvider, "gl", providerFields(), `{"action":"set_provider","fields":{"base_url":"http://100.64.0.10:18082","kind":"gitlab","ssh_url":"ssh://git@100.64.0.10:22","token_ref":"gitlab-admin"},"subject":"gl"}`},
+		{ActionSetProvider, "gl", providerFields(), `{"action":"set_provider","fields":{"base_url":"http://100.64.0.10:18082","kind":"gitlab","ssh_url":"ssh://git@100.64.0.10:22","token_ref":"gitlab-admin","web_url":""},"subject":"gl"}`},
 		{ActionCreateGroup, "gl", groupFields(), `{"action":"create_group","fields":{"name":"team","parent_path":"","path":"team"},"subject":"gl"}`},
 		{ActionCreateProject, "my-app", projectFields(), `{"action":"create_project","fields":{"ai_context":false,"deploy_key_sha256":"` + hex64() + `","description":"한글 설명 ok","group_path":"team/sub","provider":"gl","publish":"read","template":"basic"},"subject":"my-app"}`},
 		{ActionDeleteProvider, "gl", nil, `{"action":"delete_provider","fields":{},"subject":"gl"}`},
