@@ -23,7 +23,8 @@ import { get, post, session, logout, onSessionExpired, setCsrf, ApiError } from 
 import { el, clear, poll, formatLive, renderStageMenu, renderOverview } from './render.js';
 import { registerView, getView, parseRoute, navItem, shouldRoute } from './router.js';
 import { makeHashGuard } from './guard.js';
-import { bindSkipLink, showNotice, replaceContent, renderBootFailure } from './shell.js';
+import { bindSkipLink, showNotice, replaceContent, renderBootFailure, startRouteFade } from './shell.js';
+import { skeleton } from './ui.js';
 
 export { registerView };
 
@@ -147,6 +148,7 @@ async function show() {
   state.hash = location.hash;
   leave();
   const main = clear($('main'));
+  startRouteFade(main); // a short fade on a route change only: polling repaints go through replaceContent
   banner('');
   let route = parseRoute(location.hash) || { name: 'overview', params: [] };
   const authed = state.session !== null;
@@ -183,7 +185,7 @@ function paintMenu(stages, pending) {
 
 registerView('overview', (ctx) => {
   ctx.setCrumb('개요');
-  ctx.root.append(el('p', { class: 'lead' }, '불러오는 중…'));
+  ctx.root.append(skeleton(5, '불러오는 중…'));
   let last = '';
   ctx.poll(async () => {
     try {

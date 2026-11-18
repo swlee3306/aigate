@@ -11,6 +11,7 @@ import {
 } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
+import { skeleton } from '../ui.js';
 
 const LINE_CHUNK = 300;
 const FILE_CHUNK = 200;
@@ -112,7 +113,7 @@ function fileLabel(e) {
 
 function renderBody(entry, sections, truncated) {
   if (!entry) return el('p', { class: 'note' }, '파일을 고르세요.');
-  const head = el('h2', {}, [inline(entry.path, 160)]);
+  const head = el('h2', { class: ['ui-diff-name', 'ui-code-wrap'] }, [inline(entry.path, 160)]);
   if (!entry.kind) {
     return el('div', {}, [head, el('p', { class: 'note' },
       '보호 대상이 아니라서 이 화면에는 변경 줄이 없습니다. 위 숫자는 추가·삭제된 줄 수입니다.')]);
@@ -123,9 +124,10 @@ function renderBody(entry, sections, truncated) {
     return el('div', {}, [head, el('p', { class: 'note' },
       '보호 파일이지만 잘린 부분에 있어 표시되지 않았습니다\n전체 diff는 저장소에서 `git diff <base> <head>`로 확인하세요')]);
   }
-  const pre = el('div', { class: 'diff', role: 'region', tabindex: '0', 'aria-label': inline(entry.path, 80) + ' 변경 내용' });
+  // long lines stay whole: only this block scrolls sideways, never the page (.ui-diff-block)
+  const pre = el('div', { class: ['diff', 'ui-diff-block'], role: 'region', tabindex: '0', 'aria-label': inline(entry.path, 80) + ' 변경 내용' });
   chunked(pre, sec.lines, LINE_CHUNK, (l) => el('div', { class: ['dl', KIND_CLASS[l.kind]] }, capLine(l.text) || ' '), '줄');
-  return el('div', {}, [head, pre]);
+  return el('section', { class: 'ui-section' }, [head, pre]);
 }
 
 // renderDiff: view is the diff response; state {selected: index}; onSelect(i).
@@ -146,10 +148,14 @@ export function renderDiff(view, state, onSelect, opts) {
   }, fileLabel(e))), '파일');
 
   const hash = typeof view.hash === 'string' && HASH_RE.test(view.hash) ? view.hash : null;
-  return el('div', { class: 'ws' }, [
-    el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-diff' }, '변경 내용'),
-      el('p', { class: 'lead' }, '읽기 전용입니다. 보호 파일 ' + pending + '개가 승인 대상입니다. 승인은 승인 화면에서 합니다.'),
+  return el('div', { class: ['ws', 'ui-split'] }, [
+    el('div', { class: ['panel', 'canvas', 'ui-diff'] }, [
+      el('div', { class: 'ui-page-head' }, [
+        el('div', {}, [
+          el('h1', { id: 'h-diff' }, '변경 내용'),
+          el('p', { class: ['lead', 'ui-sub'] }, '읽기 전용입니다. 보호 파일 ' + pending + '개가 승인 대상입니다. 승인은 승인 화면에서 합니다.'),
+        ]),
+      ]),
       truncated
         ? el('div', { class: 'trunc', role: 'alert' }, [
           el('b', {}, '일부만 표시됨'),
@@ -162,11 +168,14 @@ export function renderDiff(view, state, onSelect, opts) {
       renderBody(entries[selected], sections, truncated),
     ]),
     el('aside', { class: ['panel', 'insp'], 'aria-label': '파일 목록' }, [
-      el('h2', {}, '파일 ' + entries.length + '개'),
-      list,
-      el('p', { class: 'note' }, [
-        '해시 ', el('span', { class: 'mono' }, hash || '-'),
-        ' · 이 해시는 서버가 계산한 값이며 웹은 다시 계산하지 않습니다.',
+      el('section', { class: 'ui-section' }, [
+        el('h2', {}, '파일 ' + entries.length + '개'),
+        list,
+      ]),
+      el('section', { class: 'ui-section' }, [
+        el('h2', {}, '해시'),
+        el('p', { class: ['mono', 'ui-code-wrap', 'ui-diff-hash'] }, hash || '-'),
+        el('p', { class: 'note' }, '이 해시는 서버가 계산한 값이며 웹은 다시 계산하지 않습니다.'),
       ]),
     ]),
   ]);
@@ -195,7 +204,7 @@ export function diffView(ctx) {
       replaceContent(ctx.root, errorPane(err, '#/tasks/' + id, '← 작업 상세'));
     }
   };
-  ctx.root.append(el('p', { class: 'lead' }, '불러오는 중…'));
+  ctx.root.append(skeleton(6, '불러오는 중…'));
   // One request per visit (the server runs git for it): no polling.
   return load();
 }

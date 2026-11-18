@@ -19,6 +19,7 @@ import { registerView } from '../router.js';
 import { replaceContent, copyButton } from '../shell.js';
 import { checkMessage, consistency, signApproval, activeSigners, rememberedPasskey, supported, waText, WA_TEXT } from '../webauthn.js';
 import { fileEntries } from './diff.js';
+import { skeleton } from '../ui.js';
 
 const POLL_MS = 10000;
 const MAX_DETAILS = 10; // details fetched for the list (each runs git on the server)
@@ -79,6 +80,12 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const kindLabel = (k) => (typeof k === 'string' && has(KIND_LABEL, k) ? KIND_LABEL[k] : inline(k, 60) || '?');
 const HEX_RE = /^[0-9a-f]{7,64}$/;
 const short = (s) => (typeof s === 'string' && HEX_RE.test(s) ? s.slice(0, 12) : inline(s, 16) || '-');
+const HASH_RE = /^[0-9a-f]{64}$/;
+// fullHash: the diff hash whole (it is what the approval is bound to), or null
+const fullHash = (s) => (typeof s === 'string' && HASH_RE.test(s) ? s : null);
+// code: a hash, id or path shown whole in monospace; it may break anywhere
+// inside its own box, never widening the card (docs/51 D-5)
+const code = (s) => el('span', { class: 'ui-code-wrap' }, s);
 
 // longText: server text that must not be cut silently (meaning carries the
 // full hash): sanitized, cut only past a large cap with a marker.
@@ -122,27 +129,29 @@ export function analyze(detail) {
 
 // --- list ------------------------------------------------------------------
 
-function keyOf(a) {
+export function keyOf(a) {
   return [idOf(a.id), a.hash, a.head, a.status].map((x) => String(x)).join('|');
 }
 
 function snippet(text) {
   if (typeof text !== 'string' || text === '') return null;
   const { lines, total } = splitLines(text, SNIPPET_LINES);
-  return el('div', {}, [
+  return el('div', { class: 'ui-appr-snippet' }, [
     el('div', { class: 'block', role: 'region', tabindex: '0', 'aria-label': '변경 내용 일부' },
       lines.map((l) => el('div', {}, capLine(l) || ' '))),
-    total > lines.length ? el('p', { class: 'note' }, '처음 ' + lines.length + '줄만 보입니다 (전체 ' + total + '줄). 열어서 전체를 읽습니다.') : null,
+    total > lines.length ? el('p', { class: ['note', 'ui-appr-caption'] }, '처음 ' + lines.length + '줄만 보입니다 (전체 ' + total + '줄). 열어서 전체를 읽습니다.') : null,
   ]);
 }
 
-function fileList(files) {
+// fileList: the protected files as a list, each path whole in monospace with
+// a marker (a protected name is never cut to an ellipsis: it is what is signed)
+export function fileList(files) {
   const list = Array.isArray(files) ? files.filter((p) => typeof p === 'string') : [];
   if (list.length === 0) return null;
   const shown = list.slice(0, MAX_FILES);
-  return el('ul', { class: 'pfiles', 'aria-label': '보호 파일' }, [
-    shown.map((p) => el('li', { class: 'mono' }, inline(p, 200))),
-    list.length > shown.length ? el('li', { class: 'note' }, '외 ' + (list.length - shown.length) + '개') : null,
+  return el('ul', { class: ['pfiles', 'ui-filelist'], 'aria-label': '보호 파일' }, [
+    shown.map((p) => el('li', { class: ['mono', 'ui-code-wrap'] }, inline(p, 200))),
+    list.length > shown.length ? el('li', { class: ['note', 'ui-filelist-more'] }, '외 ' + (list.length - shown.length) + '개') : null,
   ]);
 }
 
@@ -151,22 +160,29 @@ function card(item, entry) {
   const d = entry && entry.detail && typeof entry.detail === 'object' ? entry.detail : null;
   const task = idOf(item.task_id);
   const cut = d ? analyze(d).cut : false;
-  return el('article', { class: ['card', 'appr'], 'aria-labelledby': 'appr-' + id }, [
-    el('div', { class: 'card-h' }, [
+  const hash = d ? fullHash(d.hash) || fullHash(item.hash) : fullHash(item.hash);
+  // one card: a head line, then every block on the same 12px rhythm (.ui-appr-body)
+  return el('article', { class: ['ui-panel', 'appr'], 'aria-labelledby': 'appr-' + id }, [
+    el('div', { class: 'ui-appr-head' }, [
       el('h2', { id: 'appr-' + id }, '승인 #' + id + (task ? ' · 작업 #' + task : '')),
       el('span', { class: ['tag', 'prot'] }, kindLabel(item.kind)),
     ]),
-    el('div', { class: 'card-b' }, [
-      el('p', { class: 'q' }, '무엇을 허용하나요?'),
-      d ? el('p', { class: 'meaning' }, longText(d.meaning))
-        : el('p', { class: 'note' }, entry && entry.error ? '상세를 불러오지 못했습니다. 열어서 다시 시도하세요.' : '상세를 불러오는 중이거나 목록이 길어 생략했습니다. 열어서 확인하세요.'),
-      d ? el('dl', {}, [
-        el('dt', {}, '저장소'), el('dd', { class: 'mono' }, inline(d.repo, 200) || '-'),
+    el('div', { class: 'ui-appr-body' }, [
+      el('div', { class: 'ui-appr-ask' }, [
+        el('p', { class: 'q' }, '무엇을 허용하나요?'),
+        d ? el('p', { class: 'meaning' }, longText(d.meaning))
+          : el('p', { class: 'note' }, entry && entry.error ? '상세를 불러오지 못했습니다. 열어서 다시 시도하세요.' : '상세를 불러오는 중이거나 목록이 길어 생략했습니다. 열어서 확인하세요.'),
+      ]),
+      d || hash ? el('dl', { class: 'ui-kv' }, [
+        d ? [el('dt', {}, '저장소'), el('dd', {}, code(inline(d.repo, 200) || '-'))] : null,
+        hash ? [el('dt', {}, 'diff 해시'), el('dd', {}, code(hash))] : null,
       ]) : null,
       d ? fileList(d.protected_files) : null,
       d ? snippet(d.hashed_text) : null,
       cut ? el('p', { class: 'trunc' }, CUT_REFUSAL) : null,
-      el('a', { class: 'btn', href: '#/approvals/' + id, 'data-focus-key': 'open-' + id }, '열어서 읽고 서명 →'),
+      el('div', { class: 'ui-actions' }, [
+        el('a', { class: 'btn', href: '#/approvals/' + id, 'data-focus-key': 'open-' + id }, '열어서 읽고 서명 →'),
+      ]),
     ]),
   ]);
 }
@@ -175,11 +191,15 @@ export function renderApprovals(items, details) {
   items = Array.isArray(items) ? items.filter((a) => a && idOf(a.id)) : [];
   details = details || new Map();
   return el('div', { class: ['panel', 'canvas'] }, [
-    el('h1', { id: 'h-approvals' }, '승인'),
-    el('p', { class: 'lead' }, '항목을 열어 읽고 패스키로 서명합니다'),
+    el('div', { class: 'ui-page-head' }, [
+      el('div', {}, [
+        el('h1', { id: 'h-approvals' }, '승인'),
+        el('p', { class: ['lead', 'ui-sub'] }, '항목을 열어 읽고 패스키로 서명합니다'),
+      ]),
+    ]),
     items.length === 0
       ? el('p', { class: 'note', role: 'status' }, '대기 중인 승인이 없습니다.')
-      : el('div', { class: 'cards' }, items.map((a) => card(a, details.get(keyOf(a))))),
+      : el('div', { class: ['cards', 'ui-cards'] }, items.map((a) => card(a, details.get(keyOf(a))))),
   ]);
 }
 
@@ -187,7 +207,7 @@ export function approvalsView(ctx) {
   ctx.setCrumb('승인');
   const details = new Map(); // keyOf(item) -> {detail} | {error}; once per item per visit
   let last = null;
-  ctx.root.append(el('p', { class: 'lead' }, '불러오는 중…'));
+  ctx.root.append(skeleton(4, '불러오는 중…'));
   ctx.poll(async () => {
     try {
       const list = await ctx.get('/api/v1/approvals', { polling: true });
@@ -247,38 +267,38 @@ export function renderApproval(st, h) {
   const mr = /\nrepo: ([0-9a-f]{12})\n/.exec(msgText);
   const msgRepo = mr ? mr[1] : null; // the message's repo id, shown verbatim
 
-  const facts = el('dl', {}, [
+  const hash = fullHash(d.hash);
+  const facts = el('dl', { class: 'ui-kv' }, [
     el('dt', {}, '작업'), el('dd', {}, idOf(d.task_id) ? '#' + idOf(d.task_id) : '-'),
-    el('dt', {}, '저장소'), el('dd', { class: 'mono' }, inline(d.repo, 200) || '-'),
-    el('dt', {}, '저장소 ID'), el('dd', { class: 'mono' }, msgRepo || '-'),
+    el('dt', {}, '저장소'), el('dd', {}, code(inline(d.repo, 200) || '-')),
+    el('dt', {}, '저장소 ID'), el('dd', {}, code(msgRepo || '-')),
     el('dt', {}, '종류'), el('dd', {}, kindLabel(d.kind)),
     d.kind === 'publish_outside_allowlist'
       ? [el('dt', {}, '행위'), el('dd', {}, st.action ? actionLabel(st.action) : '해시에서 찾지 못함')]
       : null,
-    el('dt', {}, 'base'), el('dd', { class: 'mono' }, short(d.base)),
-    el('dt', {}, 'head'), el('dd', { class: 'mono' }, short(d.head)),
+    el('dt', {}, 'base'), el('dd', {}, code(short(d.base))),
+    el('dt', {}, 'head'), el('dd', {}, code(short(d.head))),
+    hash ? [el('dt', {}, 'diff 해시'), el('dd', {}, code(hash))] : null,
   ]);
 
   const text = typeof d.hashed_text === 'string' ? d.hashed_text : '';
   const diffSec = text
-    ? el('section', { class: 'sec', 'aria-labelledby': 'h-hashed' }, [
+    ? el('section', { class: ['sec', 'ui-section'], 'aria-labelledby': 'h-hashed' }, [
       el('h2', { id: 'h-hashed' }, '해시 대상 diff (보호 파일)'),
       textBlock(text, '해시 대상 diff', { maxLines: MAX_BLOCK_LINES }),
     ])
     : null;
 
-  const msgSec = el('section', { class: 'sec', 'aria-labelledby': 'h-msg' }, [
+  const msgSec = el('section', { class: ['sec', 'ui-section'], 'aria-labelledby': 'h-msg' }, [
     el('h2', { id: 'h-msg' }, '서명할 메시지 (서버가 만든 원문 그대로)'),
     msgText
       ? el('pre', { class: 'msg', role: 'region', tabindex: '0', 'aria-label': '서명할 메시지' },
         sanitize(clip(msgText, 2048).text, { keepNewline: true }))
       : el('p', { class: 'note' }, '(서버가 서명할 메시지를 주지 않았습니다)'),
     digest
-      ? el('p', { class: 'note' }, [
-        '다이제스트(SHA-256, 패스키가 서명하는 값) ',
-        el('span', { class: 'mono' }, digest.slice(0, 16) + '…'), ' ',
-        el('span', { class: ['mono', 'full'] }, digest), ' ',
-        copyButton(digest),
+      ? el('div', { class: ['note', 'ui-appr-digest'] }, [
+        el('p', {}, ['다이제스트(SHA-256, 패스키가 서명하는 값) ', el('span', { class: 'mono' }, digest.slice(0, 16) + '…')]),
+        el('div', { class: 'ui-appr-digest-row' }, [el('span', { class: ['mono', 'full', 'ui-code-wrap'] }, digest), copyButton(digest)]),
       ])
       : null,
     el('p', { class: 'note' }, '시각(issued)은 서버 값 그대로 서명합니다. 5분이 지나면 다시 불러와야 합니다'),
@@ -312,10 +332,14 @@ export function renderApproval(st, h) {
     ]);
   }
 
-  return el('div', { class: 'ws' }, [
-    el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-approval' }, '승인 #' + id + ' 서명'),
-      el('p', { class: 'lead' }, '끝까지 읽고 서명하세요. 서명은 이 메시지 하나에만 적용됩니다'),
+  return el('div', { class: ['ws', 'ui-split'] }, [
+    el('div', { class: ['panel', 'canvas', 'ui-appr-detail'] }, [
+      el('div', { class: 'ui-page-head' }, [
+        el('div', {}, [
+          el('h1', { id: 'h-approval' }, '승인 #' + id + ' 서명'),
+          el('p', { class: ['lead', 'ui-sub'] }, '끝까지 읽고 서명하세요. 서명은 이 메시지 하나에만 적용됩니다'),
+        ]),
+      ]),
       el('div', { class: ['ask', 'appr-main'] }, [
         el('p', { class: 'k' }, '무엇을 허용하나요?'),
         el('p', { class: 'meaning' }, longText(d.meaning)),
@@ -328,10 +352,11 @@ export function renderApproval(st, h) {
       st.msg ? el('p', { class: st.msg.error ? 'note err' : 'note ok', role: st.msg.error ? 'alert' : 'status' }, st.msg.text) : null,
     ]),
     el('aside', { class: ['panel', 'insp'], 'aria-label': '승인 항목 정보' }, [
-      el('h2', {}, '항목'),
-      facts,
-      el('h2', { class: 'sec' }, '보호 파일'),
-      fileList(d.protected_files) || el('p', { class: 'note' }, '없음'),
+      el('section', { class: 'ui-section' }, [el('h2', {}, '항목'), facts]),
+      el('section', { class: 'ui-section' }, [
+        el('h2', {}, '보호 파일'),
+        fileList(d.protected_files) || el('p', { class: 'note' }, '없음'),
+      ]),
     ]),
   ]);
 }
@@ -464,7 +489,7 @@ export function approvalView(ctx) {
     paint();
   }
 
-  ctx.root.append(el('p', { class: 'lead' }, '불러오는 중…'));
+  ctx.root.append(skeleton(6, '불러오는 중…'));
   // One request per visit: the detail runs git on the server, and a refresh
   // would wipe the confirmation. Never polled.
   return load(null);

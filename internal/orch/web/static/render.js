@@ -297,16 +297,23 @@ export function renderOverview(ov) {
   ]);
 
   const rows = Object.keys(by).filter((k) => count(by, k) > 0).sort().map((k) =>
-    el('li', {}, [el('span', {}, STATE_LABELS[k] || k), el('span', { class: 'mono' }, String(by[k]))]));
+    el('li', {}, [el('span', {}, STATE_LABELS[k] || k), el('span', { class: ['mono', 'ui-num'] }, String(by[k]))]));
   const insp = el('aside', { class: ['panel', 'insp'], 'aria-label': '상태별 건수' }, [
-    el('h2', {}, '상태별 건수'),
-    rows.length ? el('ul', { class: 'rows' }, rows) : el('p', { class: 'note' }, '집계할 작업이 없습니다.'),
+    el('section', { class: 'ui-section' }, [
+      el('h2', {}, '상태별 건수'),
+      rows.length ? el('ul', { class: 'rows' }, rows) : el('p', { class: 'note' }, '집계할 작업이 없습니다.'),
+    ]),
   ]);
 
-  return el('div', { class: 'ws' }, [
-    el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-overview' }, '개요'),
-      el('p', { class: 'lead' }, lead),
+  // docs/51: page head, then the todo bar and the tree on the 16px card grid (.ws.ui-split)
+  return el('div', { class: ['ws', 'ui-split'] }, [
+    el('div', { class: ['panel', 'canvas', 'ui-overview'] }, [
+      el('div', { class: 'ui-page-head' }, [
+        el('div', {}, [
+          el('h1', { id: 'h-overview' }, '개요'),
+          el('p', { class: ['lead', 'ui-sub'] }, lead),
+        ]),
+      ]),
       todoBar,
       tree,
     ]),

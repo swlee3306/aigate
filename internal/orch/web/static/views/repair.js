@@ -377,14 +377,14 @@ const noteNode = (note) => (note ? el('p', { class: note.error ? ['note', 'err']
 // already has a repair task). Nothing else, and nothing at all otherwise.
 export function repairBlock(t, dg, status, onOpen) {
   if (repairShown(t, dg, status)) {
-    return el('div', { class: 'sec', 'data-section': 'repair' }, [
+    return el('div', { class: ['sec', 'ui-repair-open'], 'data-section': 'repair' }, [
       el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'repair-open', on: { click: () => onOpen && onOpen() } }, REPAIR_TEXT.button),
       el('p', { class: 'note' }, '서명한 지시문으로 이 base를 고치는 작업을 하나 만듭니다'),
     ]);
   }
   if (t && t.state === 'failed' && isObj(status) && status.code === 'already_repaired') {
     const n = Number.isSafeInteger(status.repair_task) && status.repair_task > 0 ? status.repair_task : 0;
-    return el('div', { class: 'sec', 'data-section': 'repair' }, [
+    return el('div', { class: ['sec', 'ui-repair-open'], 'data-section': 'repair' }, [
       el('p', { class: 'note' }, REPAIR_TEXT.already),
       n ? el('a', { class: 'btn', href: '#/tasks/' + n, 'data-focus-key': 'repair-task' }, '복구 작업 #' + n + ' 보기') : null,
     ]);
@@ -415,7 +415,7 @@ export function repairPanel(f) {
       lead: REPAIR_TEXT.rule,
       facts: facts(f),
       extra: [
-        el('section', { class: 'sec', 'aria-labelledby': 'h-repair-prompt' }, [
+        el('section', { class: ['sec', 'ui-section'], 'aria-labelledby': 'h-repair-prompt' }, [
           el('h2', { id: 'h-repair-prompt' }, '서명할 지시문'),
           el('pre', { class: 'block-pre', 'data-field': 'prompt' }, f.sent),
         ]),
@@ -426,12 +426,12 @@ export function repairPanel(f) {
   }
   if (f.phase === 'sending' || f.phase === 'done') {
     const r = f.result;
-    return el('div', { class: ['panel', 'canvas'] }, [
+    return el('div', { class: ['panel', 'canvas', 'ui-repair'] }, [
       el('h1', { id: 'h-repair' }, REPAIR_TEXT.title),
       f.phase === 'sending' ? noteNode(f.note) : null,
       r && r.ok ? el('p', { class: ['note', 'ok'], role: 'status' }, REPAIR_TEXT.done + (r.task ? ' (작업 #' + r.task + ')' : '')) : null,
       r && !r.ok ? el('p', { class: ['note', 'err'], role: 'alert' }, r.text) : null,
-      el('div', { class: 'row' }, [
+      el('div', { class: ['row', 'ui-actions'] }, [
         r && r.ok && r.task ? el('a', { class: ['btn', 'primary'], href: '#/tasks/' + r.task, 'data-focus-key': 'repair-new' }, '복구 작업 #' + r.task + ' 보기') : null,
         f.phase === 'done' ? el('button', { type: 'button', class: 'btn', 'data-focus-key': 'repair-close', on: { click: () => f.close() } }, REPAIR_TEXT.close) : null,
       ]),
@@ -439,7 +439,7 @@ export function repairPanel(f) {
   }
   // edit / proposing
   const busy = f.phase === 'proposing';
-  return el('div', { class: ['panel', 'canvas', 'form'] }, [
+  return el('div', { class: ['panel', 'canvas', 'form', 'ui-repair'] }, [
     el('h1', { id: 'h-repair' }, REPAIR_TEXT.title),
     el('p', { class: 'lead' }, '작업 #' + String(f.task && f.task.id) + '의 빨간 base를 고치는 작업을 하나 만듭니다'),
     el('ul', { class: ['pfacts', 'cfacts'], 'aria-label': '복구 대상' }, facts(f)),
@@ -451,7 +451,7 @@ export function repairPanel(f) {
     noteNode(f.note),
     el('div', { class: 'confirm' }, [
       el('p', { class: 'hint' }, REPAIR_TEXT.rule),
-      el('div', { class: 'row' }, [
+      el('div', { class: ['row', 'ui-actions'] }, [
       el('button', {
         type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'repair-next', 'aria-disabled': busy ? 'true' : 'false', 'aria-busy': busy ? 'true' : 'false',
         on: { click: () => f.propose() },

@@ -609,3 +609,103 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-req { margin: 0; white-space: pre-wrap; }
 .ui-req + .btn { margin-top: var(--sp-2); }
 /* ---- end docs/51 phase 2 ---- */
+
+/* ---- phase 4: approvals, overview, ops, diff, login, shell ---- */
+/* approvals list: each approval is a ui-panel; one 12px rhythm between its blocks (D-2) */
+.ui-cards { gap: var(--sp-4); }
+.appr.ui-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.ui-appr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+.ui-appr-head h2 { font-size: var(--fs-sm); }
+.ui-appr-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); min-width: 0; }
+.ui-appr-body > * { margin: 0; min-width: 0; }
+.ui-appr-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
+.ui-appr-ask > p, .appr .q { margin: 0; }
+/* the meaning sentence carries the full diff hash: it moves to its own line whole, and breaks only when wider than the card */
+.meaning { overflow-wrap: break-word; }
+.ui-appr-snippet { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.ui-appr-snippet > .block { margin: 0; padding: var(--sp-2) 0; }
+.ui-appr-caption { margin: 0; }
+/* the protected files: a list of whole paths, each with a left marker, 4px apart */
+.ui-filelist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
+.ui-filelist > li { position: relative; padding-left: var(--sp-4); font-size: var(--fs-sm); }
+.ui-filelist > li::before { content: ""; position: absolute; left: var(--sp-1); top: calc(var(--lh) * .5em - var(--sp-1) / 2); width: var(--sp-1); height: var(--sp-1); border-radius: 50%; background: var(--amber); }
+.ui-filelist > li.ui-filelist-more::before { background: var(--faint); }
+/* signing screen: the same left edge and 24px between sections; the digest wraps inside its own box */
+.ui-appr-detail > .ask { margin: 0 0 var(--sp-5); padding: var(--sp-4); }
+.ui-appr-detail > .ask .k { margin: 0 0 var(--sp-1); }
+.ui-appr-detail > .ask .meaning { margin: 0; }
+.appr-main { font-size: var(--fs-lg); }
+.ui-appr-detail > .ui-section > h2 { margin-bottom: var(--sp-3); }
+.ui-appr-detail > .trunc, .ui-appr-detail > .not-recomputed, .ui-appr-detail > .confirm { margin: var(--sp-5) 0 0; }
+.ui-appr-detail > .note:last-child { margin-top: var(--sp-3); }
+.ui-appr-digest { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); margin: var(--sp-3) 0 0; }
+.ui-appr-digest > p { margin: 0; }
+.ui-appr-digest-row { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.ui-appr-digest-row > .ui-code-wrap { flex: 1 1 auto; }
+.ui-appr-digest-row > .btn { flex: none; }
+.ui-section > pre.msg { margin: 0; }
+.insp > .ui-section > h2 { margin-bottom: var(--sp-3); }
+.insp > .ui-section + .ui-section { margin-top: var(--sp-5); }
+/* overview and server status: page head, then sections 24px apart; the aside card's title sits 12px above its list */
+.ui-overview > .todo { margin: 0 0 var(--sp-5); }
+.ui-overview > .tree { margin-top: 0; }
+.tbranch { gap: var(--sp-4); margin-top: var(--sp-5); }
+.insp > .ui-section > .rows li:first-child { padding-top: 0; }
+.rows li > .ui-num { flex: none; }
+.ui-ops > .ui-page-head + .ui-section { margin-top: 0; }
+.ui-ops .quota { margin: 0 0 var(--sp-3); }
+.ui-ops .quota-r .bar-t { height: 8px; border-radius: var(--r-sm); }
+.ui-ops .quota-warn { margin: 0 0 var(--sp-3); }
+.ui-ops-kv { margin-top: var(--sp-3); }
+.ui-ops .rows li { align-items: center; }
+.ui-ops .rows li > .ui-time { flex: none; }
+/* diff: the page never scrolls sideways; long lines scroll inside the block, and each row's color spans the whole line */
+.ui-diff-block { padding: var(--sp-2) 0; overflow: auto; overscroll-behavior-x: contain; }
+.ui-diff-block > .dl { width: max-content; min-width: 100%; padding: 0 var(--sp-4); }
+.ui-diff-block > .btn { margin: var(--sp-2) var(--sp-4); }
+.ui-diff > .trunc { margin: 0 0 var(--sp-5); }
+.ui-diff > .ui-page-head + .ui-section { margin-top: 0; }
+.ui-diff-name { font-size: var(--fs-sm); color: var(--text); }
+.ui-diff-hash { margin: 0 0 var(--sp-2); color: var(--text); }
+.insp > .ui-section > .files { display: grid; gap: var(--sp-1); }
+/* login and the repair flow: the same section rhythm (24 between sections, 12 under a title, 8 inside) */
+.ui-login .ui-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); margin-top: var(--sp-5); }
+.ui-login > .ui-page-head + .ui-section { margin-top: 0; }
+.ui-login .ui-section > * { margin: 0; }
+.ui-login .ui-section > h2 { margin: 0; }
+.ui-login .files { display: grid; gap: var(--sp-1); }
+.ui-login .ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); margin: 0; }
+.ui-login .ask > * { margin: 0; }
+.ui-login .ask .cmd { margin: 0; }
+.ui-repair > h1 { margin: 0 0 var(--sp-1); }
+.ui-repair > .lead { margin: 0 0 var(--sp-5); }
+.ui-repair > .cfacts { margin: 0 0 var(--sp-5); gap: var(--sp-2); }
+.ui-repair > .field { margin: 0 0 var(--sp-4); }
+.ui-repair > .note { margin: 0 0 var(--sp-3); }
+.ui-repair > .confirm { margin: 0; gap: var(--sp-3); }
+.ui-repair > .confirm > .hint { margin: 0; }
+.ui-repair-open { display: grid; justify-items: start; gap: var(--sp-2); }
+.ui-repair-open > .note { margin: 0; }
+/* app shell: the live pill and the two buttons are one 32px row, 8px apart, on the content edges */
+.top .pills { gap: var(--sp-2); }
+.top .pill { height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-xs); line-height: 1; border-radius: var(--r-sm); }
+.top .pill.live { border-radius: 999px; }
+.top button.pill { font-weight: 500; }
+.top button.pill:focus-visible { outline-offset: 2px; }
+/* a route change fades the new screen in (150ms, D-6); live repaints never do */
+.ui-route-in { animation: ui-route-fade var(--t-fast) var(--ease) both; }
+@keyframes ui-route-fade { from { opacity: 0; } }
+@media (max-width: 760px), (pointer: coarse) {
+  /* phones: compact 32px buttons that still take a 44px+ tap (the hit area grows past the box, not the box) */
+  .top .pill.pausebtn { min-height: 32px; min-width: 0; position: relative; }
+  .top .pill.pausebtn::after { content: ""; position: absolute; inset: calc(-1 * var(--sp-2)) calc(-1 * var(--sp-1)); }
+}
+@media (max-width: 760px) {
+  .top .pills { gap: var(--sp-2); }
+  /* the menu row: one line that scrolls sideways with no visible scrollbar */
+  .rail nav { scrollbar-width: none; flex-wrap: nowrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-route-in { animation: none; }
+}
+/* ---- end phase 4 ---- */

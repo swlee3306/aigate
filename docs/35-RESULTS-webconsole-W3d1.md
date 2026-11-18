@@ -887,3 +887,22 @@ CSP 확인: `style-src 'self'`(`internal/orch/api/secure.go`)는 `style` 속성�
 - 잘린 칸 판정은 글자 수 기준이라 실제로 안 잘린 칸도 버튼일 수 있다(누르면 같은 글이 보일 뿐). 실제 넘침 측정은 넣지 않았다.
 - 모의 서버의 작업은 7건뿐이라 페이저는 브라우저 안에서 `fetch`를 45건으로 바꿔 끼워 확인했다(저장소 파일은 안 바꿈). `#/tasks/40`(적대 행)은 모의 서버에 상세가 없어 404 화면이다(바꾸기 전과 같음).
 - 개발 서버는 정적 파일을 빌드 때 임베드하므로 고칠 때마다 다시 띄워 확인했다.
+
+### 콘솔 UI 승인·개요·서버 상태·셸 (impl/ui-approvals)
+계획 `docs/51` 4단계 중 승인·개요·서버 상태·diff·로그인·복구 흐름·셸을 로컬 브랜치 `impl/ui-approvals`에 구현(병합·서버 반영 전). 바뀐 곳은 `internal/orch/web`(정적 파일·시험)뿐이고 Go 코드·API는 그대로다. CSS는 `style.css` 끝의 `/* ---- phase 4: … ---- */` 블록에만 추가했다(토큰만, 격자 밖 값·새 색·인라인 스타일 없음).
+바뀐 것:
+- **승인 목록(`views/approvals.js`)**: `ui-page-head`, 승인 하나가 `ui-panel` 한 장. 머리 줄(승인 번호·작업 번호, `보호 파일 수정` 태그) 아래 모든 블록(질문+설명, `ui-kv` 저장소·diff 해시, 보호 파일 목록, diff 미리보기+줄 수 안내, `ui-actions`의 `열어서 읽고 서명`)이 12px 한 간격. 보호 파일은 왼쪽 점 표시가 있는 목록, 경로는 모노 `ui-code-wrap`(4px 간격). diff 해시(64자리 전체)는 새 `diff 해시` 줄에 `ui-code-wrap`. 설명 문장은 `overflow-wrap: break-word`로 바꿔 해시가 줄 중간에서 쪼개지지 않고 다음 줄로 통째로 넘어간다(줄보다 길 때만 쪼갬). 첫 응답 전 스켈레톤.
+- **서명 화면**: 문구·확인 상자·서명 단추·흐름은 그대로 인라인(대화상자 아님, `pre.msg` 하나 그대로). `ui-page-head`, 섹션 `ui-section`(24/12), 오른쪽 `항목`은 `ui-kv`이고 저장소·저장소 ID·base·head·diff 해시(새 줄)가 `ui-code-wrap`, 다이제스트 전체도 `ui-code-wrap`에 복사 단추를 옆에 둠. `무엇을 허용하나요?` 상자의 15px 글자는 16px 토큰으로.
+- **개요(`render.js renderOverview`, `app.js`)·서버 상태(`views/ops.js`)**: `ui-page-head`, 두 카드 `.ws.ui-split`(간격 16, 1000px 아래에서 쌓임), 오른쪽 카드 제목 아래 12px(`ui-section`), 개요의 분기 카드 간격 16. 서버 상태의 쿼터 막대는 1단계 `progressBar`(`bar-t`/`bar-f` 클래스 유지, 트랙 8px)로 바꾸고 `holdBars`로 폴링 때 이전 너비에서 새 너비로 미끄러진다. 정보 목록은 `ui-kv`, 시각은 `ui-time`. 두 화면 모두 첫 응답 전 스켈레톤.
+- **diff(`views/diff.js`)**: `ui-page-head`, 파일 이름은 `ui-code-wrap` 제목, 코드 블록(`ui-diff-block`)만 가로 스크롤하고 각 행은 `max-content` 너비라 긴 줄이 통째로 남고 추가·삭제 색이 줄 끝까지 칠해진다. 해시는 오른쪽 카드의 `해시` 섹션에 `ui-code-wrap`.
+- **로그인·복구**: 로그인은 `ui-page-head`, 섹션 24/12, 로그인 단추를 `ui-actions`에(전에는 폭 전체), 등록 결과 ID·지문은 `ui-code-wrap`. 복구 흐름은 간격 클래스만 붙였고 id·`data-*`·인라인 서명은 그대로.
+- **셸**: 상단의 실시간 표시와 `일시정지`·`로그아웃`을 모두 32px 높이, 8px 간격으로(전에는 24/21px), 왼쪽·오른쪽 끝이 본문 카드와 같은 x. 760px 미만·터치 화면에서도 단추는 32px로 작게 두고 `::after`로 누르는 영역만 위아래 8px 넓혀 48px 이상(D-10 44px 유지). 휴대폰 메뉴 줄은 원래대로 한 줄 가로 스크롤·스크롤바 숨김. 화면 전환 150ms 페이드: `shell.js startRouteFade`를 `app.js show()`에서만 호출(실시간 갱신은 `replaceContent`라 페이드 없음), 감소 모션이면 클래스를 붙이지 않고 CSS도 끈다.
+시험: 새 `test/ui_approvals.test.js` 9개(승인 카드 구조와 블록 순서·파일 목록·`ui-code-wrap` 해시, 적대 문자열이 텍스트 노드로 남음·64자리가 아닌 해시는 보이지 않음, 서명 화면 `ui-kv` 코드 칸·다이제스트·`pre` 하나·인라인 서명 단추 그대로·대화상자 없음, 개요·서버 상태 카드 격자, 쿼터 막대가 공용 컴포넌트이고 폴링에서 새 너비로 이동, 셸 단추 크기·터치 영역, 페이드는 화면 전환에서만·감소 모션에서 꺼짐, diff 가로 스크롤이 블록 안에만, 로그인·복구 훅 유지). 기존 시험 변경은 `ui_foundation.test.js`의 감소 모션 검사 하나: 1단계 블록 하나만 읽던 것을 1단계 이후의 모든 감소 모션 블록을 읽도록 바꿨다(4단계 CSS를 끝 블록에만 넣으라는 조건 때문). 일부러 `.ui-route-in`을 빼면 실패하는 것, `hold.play()`를 지우거나 파일 목록을 말줄임 `ui-code`로 바꾸면 새 시험이 실패하는 것을 확인했다. 다른 기존 단언(보안 포함)은 손대지 않고 통과.
+게이트: `node --test "internal/orch/web/test/*.test.js"` 405개 통과(396 + 9), `go test ./internal/orch/web ./internal/orch/api -count=1 -race` 통과, `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...` 통과.
+캡처로 본 것(개발용 모의 서버, ego-browser, `/Users/sampleuser/.claude/jobs/7017a766/tmp/ui4-shots/`): `before-*`/`after-*`로 `#/approvals`, `#/approvals/9`, `#/overview`, `#/ops`, `#/diff/38`, `#/tasks/61`, 로그인(`ORCH_WEB_LOGGEDOUT=1`)을 1280·1024·390px에서, 추가로 서명 영역(`after-approvals-9-sign-*`)과 복구 양식(`after-repair-*`). `getBoundingClientRect`: 모든 화면·폭에서 문서 가로 스크롤 없음(390 승인 목록에서 처음 한 번 553px로 넘쳐 격자 열을 `minmax(0, 1fr)`로 고친 뒤 390), 본문 h1 왼쪽 x가 화면마다 같음(268/116/28), 실시간 표시·두 단추 높이 모두 32, 단추 사이 8, 실시간 표시 왼쪽=본문 왼쪽(244), 로그아웃 오른쪽=본문 오른쪽(1268), 승인 카드 머리→본문 12·본문 블록 사이 12/12/12/12·파일 항목 사이 4, `ui-code-wrap` 4곳 모두 `overflow-wrap: anywhere`. 감소 모션 에뮬레이션(`Emulation.setEmulatedMedia`)에서 `main`에 페이드 클래스 없음·애니메이션 0개, 보통 모드에서는 `ui-route-fade` 0.15s.
+판단한 것·불확실한 점:
+- 보호 파일 경로를 지시의 `ui-code`(한 줄 말줄임) 대신 `ui-code-wrap`으로 했다: 서명 대상인 보호 파일 이름이 말줄임으로 가려지면 안 된다(보이는 것이 서명하는 것).
+- 휴대폰 상단 단추를 32px로 줄이면서 44px 터치 규칙(D-10)은 `::after` 넓힌 영역으로 지켰다(기존 44px 규칙은 남기고 4단계 블록에서 덮어씀).
+- `renderOverview`는 `render.js`에 있어 그 함수만 고쳤다(클래스 추가 위주, 기존 `todo`·`lead`·`tnode`·`ws` 유지).
+- 자동화 탭은 화면에 그려지지 않아 프레임이 거의 돌지 않으므로 전환 중 페이드의 중간 값은 캡처로 확인하지 못했다(클래스·애니메이션 이름·0.15s와 완료 상태만 확인). 폴링 중 페이드가 다시 돌지 않는 것은 단위 시험과 코드 구조(`replaceContent` 경로)로 확인.
+- 개요에는 원래 막대가 없어 진행 막대를 새로 넣지 않았다.
