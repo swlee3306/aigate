@@ -2125,3 +2125,11 @@ os.close(dfd)
 print("removed", n, "switch fields; version 5")
 ```
 그다음 옛 broker·orchd 바이너리를 복원하고 `-check` 후 시작한다(18장 단계 4와 같은 순서). 다시 올리면 새 broker가 v5 → v6을 또 하고, `registry.json.v5.bak`이 이미 있으면 그 파일은 그대로 둔다(새 백업이 필요하면 미리 옮긴다). 옛 orchd는 `mr_code=switch` 행을 그대로 읽는다(저장 검증은 쓸 때만).
+
+## 21. GitLab 그룹 삭제: 등록부 v7과 롤백 메모 (docs/52, **아직 서버에서 실행하지 않음**)
+
+**바뀌는 것.** 새 broker는 시작할 때 등록부를 **v6 → v7**로 한 번 올린다(원자적 교체, 그 전에 `registry.json.v6.bak`을 0600으로 **한 번만** 쓰고 이미 있으면 덮어쓰지 않는다: 18·20장과 같은 방식). 행은 그대로이고 `"version"`만 7이 된다. 등록부에 선택 목록 `groups`(이 도구가 `create_group`으로 만든 GitLab 그룹의 기록 `{provider, path, id, created_at}`, 최대 200개)가 생길 수 있다. **없으면 기록 없음**이고 기록이 없으면 파일에 쓰지도 않는다. 기록이 가리키는 제공자는 "사용 중"이라 삭제하거나 주소·종류를 바꿀 수 없다(`provider_in_use`). 새 broker op `list_created_groups`(읽기)·`delete_group`(서명, 비어 있는 기록된 그룹 하나만, `DELETE /groups/{숫자 id}` 한 번), 설정 `limits.delete_group_per_hour`(선택, 기본 5), orchd의 `/api/v1/providers/{id}/created-groups`(읽기)와 `…/created-groups/delete/propose|apply`(쓰기 권한·CSRF·사용자별 시간당 5)가 생긴다. 이미 있던 그룹(기록 없음)은 이 기능으로 지울 수 없다.
+
+**사전 점검.** `sudo ls -la /var/lib/orch-broker/`에 **`registry.json.v6.bak`이 없어야 한다**(있으면 `/root/backup-…/`로 옮긴다. 그대로 두면 broker는 새 백업을 쓰지 않는다). 반영 뒤 `"version":7`과 `registry.json.v6.bak`의 sha256이 전환 직전 사본과 같은지 본다.
+
+**롤백 (20장의 v6 broker로).** 옛 broker는 v7을 읽지 못한다(버전 거부: 시작은 하지만 등록부가 필요한 모든 op가 `registry_unavailable`). 그래서 **broker 바이너리와 `registry.json.v6.bak`을 함께 복원한다**: orchd 정지 → broker 정지 → 지금 등록부의 사본(`sudo cp -a /var/lib/orch-broker/registry.json /root/backup-…/registry.json.v7-$(date +%Y%m%d-%H%M%S)`) → `sudo install -o orch-broker -g orch-broker -m 0600 /var/lib/orch-broker/registry.json.v6.bak /var/lib/orch-broker/registry.json` → 옛 broker·orchd 바이너리 → `-check` → 시작(18장 단계 4와 같은 순서). **그동안 만든 그룹 기록은 사라진다**(그 그룹은 GitLab에 남고, 다시 올려도 기록이 없어 이 도구로 지울 수 없다: GitLab에서 직접 지운다). `.v6.bak` 복원은 전환 뒤의 다른 등록부 변경(프로젝트 추가·삭제, 스위치)도 함께 되돌린다: 전환 뒤 그런 변경이 있었고 그룹 기록이 **없다면**, `.v6.bak` 대신 지금 등록부의 `"version"`만 7 → 6으로 바꾸는 편집을 써도 같은 파일이 된다(`groups`가 없을 때만. 있으면 그 목록을 지운 뒤 6으로). 다시 올리면 새 broker가 v6 → v7을 또 하고, `registry.json.v6.bak`이 이미 있으면 그 파일은 그대로 둔다(새 백업이 필요하면 미리 옮긴다).
