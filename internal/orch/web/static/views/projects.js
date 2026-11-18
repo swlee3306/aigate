@@ -71,7 +71,9 @@ const MAX_KINDS = 64;
 const MAX_GROUPS = 500;
 const NAME_MAX_CHARS = 40;
 const KEY_PREFIX_CHARS = 64;
-const TEMPLATE_TEXT = { basic: 'basic — README, .gitignore, .aigate.yml (검사는 README가 비어 있지 않은지 하나뿐)', go: 'go — Go 모듈, main.go, 시험, .aigate.yml', python: 'python — app.py, pytest 시험, .aigate.yml (표준 라이브러리만)', node: 'node — index.js, 내장 시험(node --test), .aigate.yml (의존성 없음)' };
+const TEMPLATE_TEXT = { basic: 'basic — README, .gitignore, .aigate.yml (검사는 README가 비어 있지 않은지 하나뿐)', go: 'go — Go 모듈, main.go, 시험, .aigate.yml', python: 'python — app.py, pytest 시험, .aigate.yml (표준 라이브러리만)', node: 'node — index.js, 내장 시험(node --test), .aigate.yml (의존성 없음)' , expo: 'expo — React Native(Expo) 앱, jest 시험, GitHub Actions 검사·EAS 빌드 (GitHub 전용)' };
+const EXPO_TEMPLATE = 'expo';
+const EXPO_SECRET_NOTE = '코드에 고정된 파일들이 첫 커밋으로 들어갑니다. EAS 빌드를 쓰려면 만든 뒤 GitHub 저장소의 Secrets에 EXPO_TOKEN을 직접 넣어야 합니다(이 도구는 토큰 값을 받지 않습니다). 없으면 빌드만 건너뜁니다.';
 const PUBLISH_TEXT = { write: '쓰기 — 이 서버가 브랜치를 올릴 수 있음', read: '읽기 — 읽기 전용' };
 
 const utf8Len = (s) => new TextEncoder().encode(s).length;
@@ -1271,7 +1273,7 @@ export function projectsView(ctx) {
     f.newGroup = el('button', { type: 'button', class: 'btn', 'data-focus-key': 'newgroup', on: { click: openGroupForm } }, '새 그룹 만들기');
     f.name = el('input', { type: 'text', id: 'cp-name', class: 'mono', autocomplete: 'off', spellcheck: 'false', maxlength: String(NAME_MAX_CHARS), 'data-focus-key': 'name' });
     f.desc = el('input', { type: 'text', id: 'cp-desc', autocomplete: 'off', 'data-focus-key': 'desc' });
-    f.template = el('select', { id: 'cp-template', 'data-focus-key': 'template' }, TEMPLATES.map((t) => el('option', { value: t }, TEMPLATE_TEXT[t])));
+    f.template = el('select', { id: 'cp-template', 'data-focus-key': 'template', on: { change: () => { setProblem(f, ''); paint(); } } }, TEMPLATES.map((t) => el('option', { value: t }, TEMPLATE_TEXT[t])));
     f.template.value = TEMPLATES[0];
     f.ai = el('input', { type: 'checkbox', id: 'cp-ai', 'data-focus-key': 'ai' });
     f.ai.checked = false; // default: the repository's contents are NOT sent to an AI service
@@ -1292,6 +1294,7 @@ export function projectsView(ctx) {
   // previous one is never carried over (no default, ever).
   function onProviderChange() {
     if (cp.f) cp.f.visibility.value = '';
+    if (cp.f && createKind() !== 'github' && cp.f.template.value === EXPO_TEMPLATE) cp.f.template.value = TEMPLATES[0]; // expo is GitHub-only
     scheduleGroups();
   }
 
@@ -1384,6 +1387,7 @@ export function projectsView(ctx) {
     if (gh && !VISIBILITIES.includes(f.visibility.value)) return setProblem(f, '공개(public) 또는 비공개(private)를 반드시 고르세요. 기본값이 없습니다.');
     if (!validDescription(desc)) return setProblem(f, '설명은 200자(글자 수) 이내여야 하고 줄바꿈·제어 문자·보이지 않는 문자·방향 전환 문자를 쓸 수 없습니다.');
     if (!TEMPLATES.includes(f.template.value) || !PUBLISH_MODES.includes(f.publish.value)) return setProblem(f, '템플릿과 게시 권한을 목록에서 고르세요.');
+    if (f.template.value === EXPO_TEMPLATE && !gh) return setProblem(f, 'expo 템플릿은 GitHub 제공자에서만 쓸 수 있습니다(GitHub Actions 파일이 들어갑니다).');
     setProblem(f, '');
     const fields = { provider, group_path: group, template: f.template.value, description: desc, ai_context: f.ai.checked === true, publish: f.publish.value };
     if (gh) fields.visibility = f.visibility.value; // GitLab never gets this field (the server refuses it)
@@ -1558,7 +1562,7 @@ export function projectsView(ctx) {
           : '소문자·숫자·하이픈, 2~40자. 프로젝트 이름·ID·폴더 이름으로 쓰입니다(예약된 이름은 GitLab이 거부)'),
         gh ? field('공개 여부(필수)', 'cp-visibility', f.visibility, '공개: 누구나 코드를 읽음. 비공개: 초대받은 사람만. 기본값 없음') : null,
         field('설명(선택)', 'cp-desc', f.desc, '200자 이내.'),
-        field('템플릿', 'cp-template', f.template, '코드에 고정된 파일들이 첫 커밋으로 들어갑니다.'),
+        field('템플릿', 'cp-template', f.template, f.template.value === EXPO_TEMPLATE ? EXPO_SECRET_NOTE : '코드에 고정된 파일들이 첫 커밋으로 들어갑니다.'),
         el('div', { class: 'field' }, [
           el('div', { class: 'row' }, [f.ai, ' ', el('label', { for: 'cp-ai' }, 'AI 전송 허용 (기본: 꺼짐)')]),
           el('span', { class: 'hint' }, '켜면 AI 계획 기능이 파일 일부를 OpenAI로 보낼 수 있습니다'),

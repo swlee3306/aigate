@@ -496,7 +496,7 @@ func ParseFields(raw []byte) (map[string]any, error) {
 }
 
 // Templates lists the project templates a create_project may name.
-var Templates = []string{"basic", "go", "python", "node"}
+var Templates = []string{"basic", "go", "python", "node", "expo"}
 
 // ValidTemplate reports whether s names a project template.
 func ValidTemplate(s string) bool {

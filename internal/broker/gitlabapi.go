@@ -77,6 +77,9 @@ const (
 	apiPerPage     = 100
 	maxCommitFiles = 20
 	maxFileBytes   = 64 << 10
+	// maxLockfileBytes is the cap for the one file that may be larger: the
+	// package-lock.json of the expo template (about 0.5 MB).
+	maxLockfileBytes = 1 << 20
 )
 
 // Fixed error codes of the provider layer (C3 registers their messages).
@@ -939,7 +942,11 @@ func validCommitFiles(files []CommitFile) bool {
 	seen := map[string]bool{}
 	for _, f := range files {
 		segs := strings.Split(f.Path, "/")
-		if len(segs) > 4 || seen[f.Path] || len(f.Content) > maxFileBytes || !utf8.ValidString(f.Content) || strings.ContainsRune(f.Content, 0) {
+		limit := maxFileBytes
+		if f.Path == "package-lock.json" {
+			limit = maxLockfileBytes
+		}
+		if len(segs) > 4 || seen[f.Path] || len(f.Content) > limit || !utf8.ValidString(f.Content) || strings.ContainsRune(f.Content, 0) {
 			return false
 		}
 		for _, s := range segs {

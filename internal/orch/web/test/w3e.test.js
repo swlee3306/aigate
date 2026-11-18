@@ -1548,3 +1548,27 @@ test('TestNameDiffersNoteIsCaseInsensitiveBehaviourW3f', async () => {
   await waitSignable(c2);
   assert.equal(byData(c2.root, 'note', 'name-differs').length, 1, 'Repo.js vs repo-js differs');
 });
+
+// expo (docs/60): GitHub only, and the secret note is shown when it is chosen
+test('TestExpoTemplateGitHubOnly', async () => {
+  const gl = await mountProjects();
+  await openCreateForm(gl);
+  fillCreate(gl, { group: 'team/sub', name: 'app-two', template: 'expo', publish: 'write' });
+  click(proposeBtn(gl));
+  assert.match(problemText(gl), /GitHub 제공자에서만/);
+  assert.equal(posts(gl, '/api/v1/projects/create/propose').length, 0, 'nothing is proposed for gitlab + expo');
+  // switching to github keeps nothing selected that github cannot use, and the note appears
+  const gh = await mountProjects();
+  await openCreateForm(gh);
+  await pickProvider(gh, 'gh');
+  fillCreate(gh, { template: 'expo' });
+  assert.match(text(gh.root), /EXPO_TOKEN/);
+  // switching back to gitlab resets expo to the first template
+  await pickProvider(gh, 'gl');
+  assert.equal(byId(gh.root, 'cp-template').value, P.TEMPLATES[0]);
+  // github + expo goes on the wire
+  const ok = await mountProjects();
+  await toCreateConfirm(ok, 'gh', { ...GH_CREATE, template: 'expo', visibility: 'private' });
+  await waitSignable(ok);
+  assert.equal(bodyOf(ok, '/api/v1/projects/create/propose').fields.template, 'expo');
+});

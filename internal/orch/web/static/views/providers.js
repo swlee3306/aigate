@@ -45,7 +45,7 @@ export const NAME_MAX = 40;
 export const MAX_GROUP_DEPTH = 4;
 export const MAX_DESCRIPTION_RUNES = 200;
 export const URL_MAX = 200;
-export const TEMPLATES = ['basic', 'go', 'python', 'node'];
+export const TEMPLATES = ['basic', 'go', 'python', 'node', 'expo'];
 export const PUBLISH_MODES = ['write', 'read'];
 // How an orphan record came to be: a half-made repository ('created') or an existing
 // one that may hold this server's deploy key ('linked'). Absent = created (older server).

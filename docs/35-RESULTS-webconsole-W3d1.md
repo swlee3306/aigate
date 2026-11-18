@@ -1281,3 +1281,18 @@ main(`a87a2df`: docs/56 Go `df174d4` + 웹)을 broker와 orchd에 반영(실행 
 **게이트**: `node --test "internal/orch/web/test/*.test.js"` 475개 통과(469 − 1 단계 메뉴 + 7 새 시험), `go test ./internal/orch/web ./internal/orch/api -count=1 -race` 통과(`TestConstantsAgreeWithWeb` 포함, 서버 복사본 문구를 건드리지 않아 Go 쪽 변경 없음), `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...` 통과.
 
 **캡처** (모의 개발 서버, ego-browser, `/Users/sampleuser/.claude/jobs/7017a766/tmp/ia1-shots/`): `#/overview`, `#/tasks`, `#/tasks/38`, `#/projects`(+행 메뉴), `#/providers`(+GitHub `그룹 보기` 패널), `#/tokens`, `#/approvals`, `#/ops`를 1280·1024·390에서. 비교용 main 캡처 `main-*`. `getBoundingClientRect`: 세 폭 모두 문서 가로 스크롤 없음, 새 버튼 이름 잘림 0, 바뀐 버튼 모두 한 줄(높이 37px, 휴대폰 44px; main과 같음). 1280 사이드바: 메뉴 끝 382px, 꼬리말 738–772px(레일 끝 788px)로 바닥에 붙고 사이 빈 블록 없음(main은 단계 블록 때문에 레일에 스크롤바가 생겼음). 1024는 꼬리말이 원래 숨겨짐, 390은 위쪽 가로 메뉴 그대로(높이 59px). 헤더 `일시정지`/`로그아웃` 알약의 4px 넘침(scrollWidth 70 > clientWidth 66, 390)은 main에도 똑같이 있는 것이라 이번 변경과 무관.
+
+## MR 명령 권한 시험 (실서버, 2026-11-19)
+
+**목적**: `/orch review` 등 MR 댓글 명령이 그룹 멤버 레벨(Developer 이상, 30)만 통과하는지 실제 GitLab에서 확인한다(`docs/50`).
+**방법**: GitLab 관리자 세션으로 시험 계정 `perm-test`(id 15)를 만들어 그룹 `orch-test`(id 28)에 레벨을 바꿔 가며 추가하고, 그 계정 토큰으로 프로젝트 13의 MR !1에 `/orch review`를 댓글로 달았다. 토큰은 600 권한 파일에만 두고 `curl -H @파일`로만 썼다(명령줄·출력에 값 없음).
+
+| 레벨 | 결과 | 근거 |
+|---|---|---|
+| Reporter (20) | **거절** | 6회 이상 `list_commands` 폴링 뒤에도 orchd 로그에 `pr command` 줄 없음, `73.commands.json`의 processed 불변(`[799,803]`), 리뷰 작업 0건, AI 리뷰 댓글 없음 |
+| Guest (10) | 시험 불가(GitLab이 먼저 막음) | 비공개 프로젝트라 Guest는 MR 조회·댓글이 404. 댓글 자체가 생기지 않아 우리 게이트까지 오지 않음 |
+| Developer (30) | **수락** | `pr command review task 73 comment 811 reviewer all: accepted`, AI 리뷰 댓글 4개(812~815) 게시 |
+
+**관찰**: 거절된 댓글은 "처리 완료"로 기록되지 않아 다음 폴링에서 다시 평가된다. 그래서 Reporter 때 달았던 댓글 810이 같은 계정이 Developer로 올라간 뒤 수락됐다(권한은 댓글을 단 시점이 아니라 처리 시점의 멤버 레벨로 판정). 의도한 동작인지는 사용자 판단 사항(권한이 올라가면 예전 명령이 뒤늦게 실행될 수 있음).
+
+**정리**: 가장자리 토큰 폐기(204), 그룹 멤버 제거(204), 사용자 삭제 요청(204). GitLab은 삭제를 비동기로 처리해 계정이 `blocked` 상태로 남아 있다(곧 지워짐). 토큰 파일 삭제 완료.

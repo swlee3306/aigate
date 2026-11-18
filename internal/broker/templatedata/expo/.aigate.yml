@@ -1,0 +1,23 @@
+version: 1
+protected:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "package.json"
+  - "package-lock.json"
+  - "app.json"
+  - "eas.json"
+  - "tsconfig.json"
+  - ".github/**"
+  - ".aigate.yml"
+checks:
+  - id: unit
+    preset: jest
+    setup: [npm, ci, --ignore-scripts, --no-audit, --no-fund]
+    required: true
+    timeout: 10m
+  - id: typecheck
+    adapter: exit-code
+    command: npx --no-install tsc --noEmit
+    setup: [npm, ci, --ignore-scripts, --no-audit, --no-fund]
+    required: true
+    timeout: 10m

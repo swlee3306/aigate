@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"embed"
 	"strings"
 
 	"aigate/internal/registrymsg"
@@ -18,6 +19,32 @@ type File = CommitFile
 const nameMarker = "@@NAME@@"
 
 type tmplFile struct{ path, content string }
+
+// expoFS holds the files of the expo template (the lockfile is too large for a
+// string constant). It is part of the binary: no file is read at run time and no
+// request text reaches it; only the name marker is replaced.
+//
+//go:embed all:templatedata/expo
+var expoFS embed.FS
+
+// expoPaths is the commit order of the expo template; README.md is first.
+var expoPaths = []string{
+	"README.md", ".gitignore", "package.json", "package-lock.json", "app.json", "eas.json", "tsconfig.json",
+	"index.ts", "App.tsx", "src/greeting.ts", "src/greeting.test.ts", ".aigate.yml",
+	".github/workflows/check.yml", ".github/workflows/eas-build.yml",
+}
+
+func expoFiles() []tmplFile {
+	out := make([]tmplFile, 0, len(expoPaths))
+	for _, p := range expoPaths {
+		b, err := expoFS.ReadFile("templatedata/expo/" + p)
+		if err != nil {
+			panic("broker: expo template file missing: " + p) // a build-time embed, never a run-time condition
+		}
+		out = append(out, tmplFile{p, string(b)})
+	}
+	return out
+}
 
 // Order matters: README.md is first because it creates `main` on the empty
 // project (see GitLab.CommitFiles).
@@ -64,6 +91,9 @@ var templateSets = map[string][]tmplFile{
 // the name rule.
 func TemplateFiles(template, name string) []File {
 	set, ok := templateSets[template]
+	if template == "expo" {
+		set, ok = expoFiles(), true
+	}
 	if !ok || !registrymsg.ValidName(name) {
 		return nil
 	}

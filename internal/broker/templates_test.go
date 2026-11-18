@@ -12,7 +12,7 @@ import (
 )
 
 func TestTemplatesParseWithGateConfig(t *testing.T) {
-	for _, tpl := range []string{"basic", "go", "python", "node"} {
+	for _, tpl := range []string{"basic", "go", "python", "node", "expo"} {
 		files := TemplateFiles(tpl, "my-app")
 		if len(files) == 0 || files[0].Path != "README.md" {
 			t.Fatalf("%s: README.md must come first: %v", tpl, files)
@@ -88,7 +88,7 @@ func TestTemplateContentFixed(t *testing.T) {
 	// only the validated name is substituted: two different names yield the
 	// same files except where the name stands
 	const a, b = "alpha-one", "beta-two-xx"
-	for _, tpl := range []string{"basic", "go", "python", "node"} {
+	for _, tpl := range []string{"basic", "go", "python", "node", "expo"} {
 		fa, fb := TemplateFiles(tpl, a), TemplateFiles(tpl, b)
 		if len(fa) != len(fb) {
 			t.Fatalf("%s: file sets differ", tpl)
@@ -112,7 +112,7 @@ func TestTemplateContentFixed(t *testing.T) {
 		t.Fatal("unknown template accepted")
 	}
 	// every file passes the GitLab client's own file rules (<= 20 files, paths, size, text)
-	for _, tpl := range []string{"basic", "go", "python", "node"} {
+	for _, tpl := range []string{"basic", "go", "python", "node", "expo"} {
 		var cf []CommitFile
 		for _, f := range TemplateFiles(tpl, "ok-name") {
 			cf = append(cf, f)
@@ -160,5 +160,75 @@ func TestEveryTemplateIgnoresTheGateReportFolder(t *testing.T) {
 		if !found {
 			t.Errorf("%s: .gitignore does not list .aigate/", tpl)
 		}
+	}
+}
+
+// The expo template: embedded files, a lockfile larger than the usual file cap,
+// secrets only in the workflow that never runs on pull requests.
+func TestExpoTemplate(t *testing.T) {
+	files := TemplateFiles("expo", "my-app")
+	if len(files) != len(expoPaths) || files[0].Path != "README.md" {
+		t.Fatalf("unexpected file set: %d files, first %q", len(files), files[0].Path)
+	}
+	got := map[string]string{}
+	for _, f := range files {
+		got[f.Path] = f.Content
+		if strings.Contains(f.Content, nameMarker) {
+			t.Fatalf("%s: name marker left in the content", f.Path)
+		}
+	}
+	for _, p := range []string{"package.json", "package-lock.json", "app.json"} {
+		if !strings.Contains(got[p], "my-app") {
+			t.Fatalf("%s does not carry the project name", p)
+		}
+	}
+	lock := got["package-lock.json"]
+	if len(lock) <= maxFileBytes || len(lock) > maxLockfileBytes {
+		t.Fatalf("lockfile size %d should be above the normal cap and within the lockfile cap", len(lock))
+	}
+	var cf []CommitFile
+	for _, f := range files {
+		cf = append(cf, f)
+	}
+	if !validCommitFiles(cf) {
+		t.Fatal("expo files rejected by the client rules")
+	}
+	// the lockfile cap is for that one path only
+	if validCommitFiles([]CommitFile{{Path: "big.txt", Content: lock}}) {
+		t.Fatal("a big file other than the lockfile was accepted")
+	}
+	cfg, err := config.Parse([]byte(got[".aigate.yml"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{".github/**", "package.json", "package-lock.json", "eas.json", "app.json", "**/*.test.ts", ".aigate.yml"} {
+		found := false
+		for _, p := range cfg.Protected {
+			found = found || p == want
+		}
+		if !found {
+			t.Fatalf("%s is not protected: %v", want, cfg.Protected)
+		}
+	}
+	// the secret is read only by the workflow that does not run on pull requests
+	if strings.Contains(got[".github/workflows/check.yml"], "secrets.") {
+		t.Fatal("the pull request workflow reads a secret")
+	}
+	eas := got[".github/workflows/eas-build.yml"]
+	if strings.Contains(eas, "pull_request") || !strings.Contains(eas, "secrets.EXPO_TOKEN") || !strings.Contains(eas, "workflow_dispatch") {
+		t.Fatalf("eas-build.yml triggers or secret use are wrong:\n%s", eas)
+	}
+	if !strings.Contains(got[".github/workflows/check.yml"], "pull_request") {
+		t.Fatal("check.yml does not run on pull requests")
+	}
+}
+
+// expo has GitHub Actions files only: GitLab refuses it before any ID is burnt.
+func TestExpoTemplateRefusedOnGitLab(t *testing.T) {
+	if code := createProviderRules(createProjectArgs{Template: "expo", GroupPath: "grp"}, Provider{Kind: "gitlab"}); code != "not_supported_for_provider" {
+		t.Fatalf("gitlab + expo: %q", code)
+	}
+	if code := createProviderRules(createProjectArgs{Template: "node", GroupPath: "grp"}, Provider{Kind: "gitlab"}); code != "" {
+		t.Fatalf("gitlab + node: %q", code)
 	}
 }

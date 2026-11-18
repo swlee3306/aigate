@@ -1,0 +1,46 @@
+# Expo(모바일) 프로젝트 템플릿 + GitHub Actions 빌드 검증 — 계획
+
+상태: 계획 초안, 구현 전(사용자 승인 대기). 결정일 2026-11-19.
+
+## 사용자 결정
+- **E1 범위**: 프로젝트 템플릿 + 게이트 시험 + GitHub Actions 빌드 검증(EAS 클라우드 빌드 포함).
+- **E2 EAS 빌드 트리거**: 사람이 병합한 **main 푸시와 수동 실행(workflow_dispatch)에서만** EAS 토큰을 쓴다. PR에서는 시크릿 없는 검사만 돌린다.
+
+## 원칙
+- 템플릿 파일은 기존 템플릿처럼 코드 상수이고, 이름만 치환한다(`templates.go`, 이름 규칙 통과 뒤).
+- EAS 토큰은 **이 도구가 다루지 않는다**(broker·orchd·로그·화면에 값이 없다). 사용자가 GitHub 저장소의 Secrets(`EXPO_TOKEN`)에 직접 넣는다. 도구는 시크릿 API를 호출하지 않으므로 허용 API 표는 바뀌지 않는다.
+- AI가 만든 PR이 워크플로를 고쳐 토큰을 읽는 경로를 막는다: `.github/**`를 게이트 보호 경로(`protected`)에 넣고, EAS 빌드 워크플로는 `push: main`·`workflow_dispatch`에서만 돌고 `pull_request` 트리거에는 시크릿을 쓰는 단계가 없다. PR 워크플로의 `permissions`는 `contents: read`.
+- GitHub 제공자 전용이다(GitLab은 Actions가 없다). GitLab 제공자에서 이 템플릿을 고르면 사유를 보이고 막는다.
+
+## 결정 (구현자가 다시 정하지 않는다)
+- **E-D1 템플릿 `expo`**: `app.json`, `package.json`(Expo SDK 고정 버전, jest-expo, typescript), `App.tsx`, `src/greeting.ts`와 시험, `tsconfig.json`, `eas.json`(profile `preview`), `.gitignore`, `README.md`, `.aigate.yml`. 의존성 버전은 구현자가 공식 문서(Context7)로 확인해 한 곳에 고정한다.
+- **E-D2 게이트 시험**: 검사 VM(비밀 없음)에서 `npm ci` → 타입 검사(`tsc --noEmit`) → jest. 시험 파일·`package.json`·`eas.json`·`.github/**`는 보호 경로. 검사 VM에 Node·npm 레지스트리 접근이 있는지 구현 전에 확인한다(없으면 사용자에게 보고).
+- **E-D3 워크플로 2개**: `check.yml`(pull_request, 시크릿 없음: `npm ci`, tsc, jest, `npx expo export`), `eas-build.yml`(push main + workflow_dispatch, `EXPO_TOKEN` 사용, `eas build --profile preview --non-interactive`). 워크플로 파일은 GitHub 쪽 저장소 생성 때 커밋하며, 토큰에 `workflow` 권한이 필요한지 구현 전에 확인한다.
+- **E-D4 시크릿 안내**: 프로젝트 만들기 결과 화면에 "`EXPO_TOKEN`을 GitHub 저장소 Settings → Secrets에 넣어야 EAS 빌드가 돕니다" 고정 문장을 보인다(값은 입력받지 않는다).
+- **E-D5 하지 않는 것**: 시크릿 자동 등록, PR에서 EAS 빌드, 스토어 제출, 서버 반영, 서버 설정 변경.
+
+## 구현 전에 확인할 것 (사실 확인, 사용자 결정 아님)
+1. 검사 VM의 Node/npm 사용 가능 여부와 레지스트리 접근.
+2. broker의 GitHub 토큰 범위로 `.github/workflows/*` 커밋이 되는지(`workflow` 권한).
+3. Expo SDK·jest-expo 호환 버전(공식 문서 기준).
+
+## 시험
+- Go: 템플릿 파일 목록·치환·이름 규칙, GitLab 제공자에서 거절, 보호 경로에 `.github/**`와 시험·설정 파일, 허용 API 표 불변.
+- 웹: 템플릿 선택지(GitHub일 때만), 시크릿 안내 문장.
+- 템플릿 자체: 새 시험 저장소를 만들어 게이트가 초록이 되는지, 시크릿 없이 `check.yml`이 초록이 되는지(실서버 시험은 별도 승인).
+- 게이트: gofmt, go vet(+GOOS linux), `go test ./internal/... ./cmd/... -count=1 -race`(종료 코드 직접 확인), `node --test`.
+
+## 사실 확인 결과 (2026-11-19)
+1. **검사 실행 위치와 Node**: 게이트는 별도 검사 VM이 아니라 **orchd가 도는 orch-vm 자신**에서 돈다(`executor_local.go`가 유일한 실행기). orch-vm에는 **Node/npm이 설치돼 있지 않다**(`/usr/local/bin`엔 `orch-broker`만, `which node` 없음). npm 레지스트리(`registry.npmjs.org`)는 접근된다(HTTP 200). 자원: 디스크 여유 4.0GB(전체 8.7GB), 메모리 2GB. 게이트는 base와 head 워크트리 각각에서 `setup: npm ci`를 하므로 node_modules가 두 벌 생긴다. Expo가 요구하는 Node는 `^22.13 || ^24.3 …`.
+2. **`.github/workflows` 커밋 권한**: 토큰 값을 읽을 수 없어 확인하지 못했다. 새 시험 저장소를 실제로 만들어 커밋해 보면 알 수 있다(승인 필요). 클래식 토큰은 `workflow` 범위, 세분화 토큰은 Workflows 쓰기 권한이 있어야 한다.
+3. **버전(npm 레지스트리, 오늘)**: jest-expo 58.0.15(peer: jest ^29||^30, `@react-native/jest-preset ^0.88.1`), jest 30.5.2, react-native 0.88.1, react 19.3.1, typescript 7.0.2. 구현 때 `npx expo install`이 정하는 SDK 호환 버전을 기준으로 고정한다(위는 참고값).
+
+## 막힌 점
+orch-vm에 Node를 설치하지 않으면 expo 템플릿의 게이트 시험이 돌지 않는다. 서버 변경이라 사용자 승인이 필요하다(결정 대기).
+
+## 구현·시험 결과 (2026-11-19)
+- **Node 설치(승인됨)**: orch-vm에 공식 바이너리 Node v22.23.5(sha256 검증)를 `/opt/node-v22.23.5-linux-x64`에 풀고 `/opt/node22`와 `/usr/local/bin/{node,npm,npx}` 심볼릭 링크를 만들었다. 되돌리기: 링크 3개와 `/opt/node*` 삭제. apt는 건드리지 않았다.
+- **자원 시험(서비스 사용자 orch, 서버)**: `npm ci --ignore-scripts` 51초·최대 450MB, tsc 4초·205MB, jest 6초·206MB, 한 벌 디스크 786MB, OOM 없음. 게이트는 검사 2개 × base·head로 `npm ci`를 4번 하므로 약 3.5분, 디스크는 워크트리가 정리되는지에 따라 최대 1.6GB(여유 3.0GB, 스왑 없음). 실제 게이트 실행은 시험 저장소가 필요해 아직 하지 않았다.
+- **구현**: `registrymsg.Templates`에 `expo`, `broker/templatedata/expo/`(go:embed, 파일 14개), `package-lock.json`만 한도 1MiB(`maxLockfileBytes`), GitLab 제공자에서 `not_supported_for_provider`, 웹 폼은 expo가 GitHub 전용이며 선택하면 EXPO_TOKEN 안내 문장을 보인다.
+- **시험**: broker·registrymsg·web·api Go 시험 통과, node 476개 통과, gofmt·vet 통과. 맥에서 템플릿 파일 그대로 `npm ci`·tsc·jest-junit·`expo export` 통과.
+- **미확인**: `.github/workflows` 커밋 권한(토큰 범위), 실제 게이트 초록, GitHub Actions 실행, EAS 첫 빌드(`eas init`과 자격 증명 필요, README에 안내).

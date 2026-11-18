@@ -1,0 +1,41 @@
+name: eas-build
+
+# Runs only on main (after a person merged) or by hand. Never on pull requests:
+# the EXPO_TOKEN secret must not be readable from a pull request workflow.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eas-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: No token
+        if: env.EXPO_TOKEN == ''
+        run: echo "::notice::EXPO_TOKEN secret is not set, skipping the EAS build"
+      - uses: actions/checkout@v4
+        if: env.EXPO_TOKEN != ''
+      - uses: actions/setup-node@v4
+        if: env.EXPO_TOKEN != ''
+        with:
+          node-version: 22
+          cache: npm
+      - uses: expo/expo-github-action@v8
+        if: env.EXPO_TOKEN != ''
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci --ignore-scripts
+        if: env.EXPO_TOKEN != ''
+      - run: eas build --platform android --profile preview --non-interactive --no-wait
+        if: env.EXPO_TOKEN != ''

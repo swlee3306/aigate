@@ -142,6 +142,9 @@ func registryHasProject(r *Registry, id, p string) bool {
 func createProviderRules(a createProjectArgs, prov Provider) string {
 	switch prov.Kind {
 	case "gitlab":
+		if a.Template == "expo" { // its workflows are GitHub Actions files
+			return "not_supported_for_provider"
+		}
 		if a.Visibility != nil {
 			return "visibility_not_allowed"
 		}
