@@ -80,8 +80,11 @@ test('TestRowHasOnlyTheMenuButtonAndASummary', async () => {
   const ctx = await mount();
   for (const id of ['webapp', 'plain', 'lost']) {
     const row = rowOf(ctx.root, id);
-    const bs = buttons(row);
-    assert.equal(bs.length, 1, id + ': one button in the row');
+    // docs/51 phase 3: besides the ⋯ button a row holds only "show the whole value" cells (no action)
+    const all = buttons(row);
+    for (const c of all.filter((b) => cls(b).includes('ui-cellbtn'))) assert.equal(c.getAttribute('aria-haspopup'), 'dialog');
+    const bs = all.filter((b) => !cls(b).includes('ui-cellbtn'));
+    assert.equal(bs.length, 1, id + ': one action button in the row');
     const t = bs[0];
     assert.equal(t, menuTrigger(ctx.root, id));
     assert.equal(t.getAttribute('aria-label'), '관리 (' + id + ')');
@@ -210,7 +213,7 @@ test('TestMenuKeyboard', async () => {
   ctx.leave();
 });
 
-test('TestMenuSurvivesRepaintAndKeepsTheOffLine', async () => {
+test('TestMenuSurvivesRepaintAndAsksOffInADialog', async () => {
   const ctx = await mount();
   openMenu(ctx.root, 'webapp');
   // a list reload repaints the page: the same row's menu is still open
@@ -219,15 +222,18 @@ test('TestMenuSurvivesRepaintAndKeepsTheOffLine', async () => {
   await until(() => ctx.calls.filter((c) => c === '/api/v1/projects/registry').length > reads, 'reload');
   await ctx.settle();
   assert.deepEqual(menus(ctx.root).map((e) => e.getAttribute('id')), ['rowmenu-webapp'], 'open after the repaint');
-  // a switch that is on asks on one line inside the menu, and the menu stays open
+  // docs/51 phase 3: a switch that is on asks in a dialog; the menu closes and the dialog's 취소
+  // brings focus back to the row's ⋯ button
   click(byLabel(menus(ctx.root)[0], 'PR 만들기: 켜짐')[0]);
-  assert.equal(menus(ctx.root).length, 1);
-  const ask = findAll(menus(ctx.root)[0], (e) => e.getAttribute('data-ask') === 'off');
-  assert.equal(ask.length, 1, 'the off line is inside the menu');
-  click(byLabel(ask[0], '취소')[0]);
-  assert.equal(menus(ctx.root).length, 1, 'cancel keeps the menu');
-  assert.equal(findAll(ctx.root, (e) => e.getAttribute('data-ask') === 'off').length, 0);
-  assert.equal(doc.activeElement.getAttribute('data-focus-key'), 'sw-pr-0', 'focus back on the switch');
+  assert.equal(menus(ctx.root).length, 0, 'the menu closed as the question opened');
+  const dlg = doc.body.children.filter((c) => cls(c).includes('ui-dialog-backdrop'));
+  assert.equal(dlg.length, 1);
+  assert.equal(findAll(dlg[0], (e) => e.getAttribute('data-ask') === 'off').length, 1, 'the off question is in the dialog');
+  assert.equal(findAll(ctx.root, (e) => e.getAttribute('data-ask') === 'off').length, 0, 'not in the page');
+  click(byLabel(dlg[0], '취소')[0]);
+  assert.equal(doc.body.children.filter((c) => cls(c).includes('ui-dialog-backdrop')).length, 0);
+  assert.equal(doc.activeElement.getAttribute('data-focus-key'), 'menu-webapp', 'focus back on the ⋯ button');
+  assert.equal(ctx.posts.length, 0, 'cancel sends nothing');
   ctx.leave();
 });
 

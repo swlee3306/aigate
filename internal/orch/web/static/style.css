@@ -609,3 +609,51 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-req { margin: 0; white-space: pre-wrap; }
 .ui-req + .btn { margin-top: var(--sp-2); }
 /* ---- end docs/51 phase 2 ---- */
+
+/* ---- phase 3: projects, providers, tokens, new task ---- */
+/* folded warning banners (expiry.js foldBanner): one summary line and a toggle, the detail under it (D-2 spacing) */
+.ui-fold.expbar, .ui-fold.trunc { margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-md); color: var(--amber); }
+.ui-fold-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-width: 0; }
+.ui-fold .ui-fold-sum { margin: 0; min-width: 0; font-weight: 600; font-size: var(--fs-md); overflow-wrap: break-word; }
+.ui-fold .ui-fold-toggle { flex: none; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); }
+.ui-fold-body { margin-top: var(--sp-3); min-width: 0; }
+.ui-fold .ui-fold-detail > p { margin: 0 0 var(--sp-2); }
+.ui-fold .ui-fold-detail > p:last-child { margin-bottom: 0; }
+.ui-fold .ui-fold-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.ui-fold-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--amber-line); min-width: 0; }
+.ui-fold-list > li:first-child { padding-top: 0; border-top: 0; }
+.ui-fold-text { min-width: 0; overflow-wrap: break-word; }
+.ui-fold-text .note { margin: var(--sp-1) 0 0; }
+.ui-fold-list .btn { flex: none; }
+
+/* list pages: head, banners, toolbar, table on one left edge */
+.ui-list-page > .note:last-child { margin-top: var(--sp-4); }
+.ui-list-page > .note.err, .ui-list-page > .note.ok { margin: 0 0 var(--sp-3); }
+
+/* projects table (D-4): fixed columns that fit 1024px; long values are one cut line (D-5) */
+.ptable.ui-ptable th, .ptable.ui-ptable td { padding: var(--sp-3); min-width: 0; white-space: normal; }
+.ptable.ui-ptable th { white-space: nowrap; }
+.ui-ptable .ui-pc-id { width: 11%; }
+.ui-ptable .ui-pc-kind { width: 11%; }
+.ui-ptable .ui-pc-ai { width: 96px; }
+.ui-ptable .ui-pc-merge { width: 80px; }
+.ui-ptable .ui-pc-sw { width: 20%; }
+.ui-ptable .ui-pc-menu { width: 48px; }
+/* a path is cut at its start (…/repos/docs): the folder name is the part that tells rows apart */
+.ui-code.ui-code-tail { direction: rtl; text-align: left; }
+.ui-code-tail > span { direction: ltr; unicode-bidi: isolate; }
+.ptable.ui-ptable td.rowmenu-cell { padding: var(--sp-1) var(--sp-2); text-align: right; }
+.ui-pc-line + .ui-pc-line { margin-top: var(--sp-1); }
+.ui-ptable td .ui-code { font-size: var(--fs-sm); }
+.ui-ptable td[data-label="종류"] .ui-code { font-size: var(--fs-xs); }
+@media (max-width: 760px) {
+  .ptable.ui-ptable th, .ptable.ui-ptable td { padding: var(--sp-1) 0; }
+  .ptable.ui-ptable td.rowmenu-cell { padding: 0; text-align: left; }
+  /* a card is wide enough for the whole value: it wraps instead of being cut */
+  .ui-ptable td .ui-code { display: inline; white-space: normal; overflow-wrap: anywhere; }
+  .ui-ptable td .ui-code-tail { direction: ltr; }
+  .ui-ptable td .ui-cellbtn { display: inline; width: auto; }
+  .ui-ptable .ui-pc-line:first-child { display: inline; }
+  .ui-fold-list > li { flex-direction: column; align-items: stretch; }
+}
+/* ---- end phase 3 ---- */

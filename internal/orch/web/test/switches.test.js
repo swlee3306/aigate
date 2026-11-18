@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { findAll } from './dom-stub.js';
 import { openMenu } from './menu-helpers.js';
-import { fakeCtx, apiError } from './fake-ctx.js';
+import { fakeCtx, apiError, doc } from './fake-ctx.js';
 
 const fx = (n) => JSON.parse(readFileSync(new URL('./fixtures/' + n, import.meta.url), 'utf8'));
 const wa = await import('../static/webauthn.js');
@@ -121,27 +121,46 @@ test('TestSwitchesShownWithPolicyLimits', async () => {
   assert.deepEqual(switchDivs(ctx4.root).map((d) => d.getAttribute('data-state')), ['on', 'on', 'on', 'on']);
 });
 
+// docs/51 phase 3 (D-8): turning off signs nothing, so the question is a dialog (not a line in the menu)
+const dialogs = () => doc.body.children.filter((c) => (c.getAttribute('class') || '').split(/\s+/).includes('ui-dialog-backdrop'));
+const askOf = () => dialogs().flatMap((d) => attr(d, 'data-ask', 'off'));
+const inDialog = (label) => dialogs().flatMap((d) => byLabel(d, label));
+const keyOn = (node, k) => { for (const f of node.listeners.keydown || []) f({ key: k, preventDefault() {} }); };
+const offItem = (ctx, label) => byLabel(openMenu(ctx.root, 'webapp'), label)[0];
+
 test('TestSwitchOffIsImmediateAfterOneLine', async () => {
   const ctx = await mount();
-  click(byLabel(ctx.root, 'AI 리뷰: OpenAI: 켜짐')[0]);
-  await until(() => attr(ctx.root, 'data-ask', 'off').length === 1, 'ask line');
-  assert.match(text(attr(ctx.root, 'data-ask', 'off')[0]), /바로 꺼집니다/);
+  click(offItem(ctx, 'AI 리뷰: OpenAI: 켜짐'));
+  await until(() => askOf().length === 1, 'ask dialog');
+  assert.match(text(askOf()[0]), /바로 꺼집니다/);
+  assert.equal(attr(ctx.root, 'role', 'menu').length, 0, 'the menu closed as the dialog opened');
   assert.equal(posts(ctx, '/api/v1/projects/disable').length, 0, 'nothing sent before the confirmation');
-  // cancel sends nothing
-  click(byLabel(ctx.root, '취소')[0]);
-  await until(() => attr(ctx.root, 'data-ask', 'off').length === 0, 'cancelled');
+  // the dialog's own 취소 sends nothing
+  click(inDialog('취소')[0]);
+  await until(() => askOf().length === 0, 'cancelled');
+  assert.equal(ctx.posts.length, 0);
+  assert.equal(doc.activeElement.getAttribute('data-focus-key'), 'menu-webapp', 'focus back on the row button');
+  // ESC sends nothing either
+  click(offItem(ctx, 'AI 리뷰: OpenAI: 켜짐'));
+  await until(() => askOf().length === 1, 'ask dialog again');
+  keyOn(dialogs()[0].children[0], 'Escape');
+  await until(() => askOf().length === 0, 'esc');
   assert.equal(ctx.posts.length, 0);
   // confirm: one disable call, no proposal, no passkey
-  click(byLabel(ctx.root, 'AI 리뷰: OpenAI: 켜짐')[0]);
-  await until(() => attr(ctx.root, 'data-ask', 'off').length === 1, 'ask line');
-  click(byLabel(ctx.root, '끄기')[0]);
-  await until(() => byLabel(ctx.root, 'AI 리뷰: OpenAI: 꺼짐').length === 1, 'list re-read');
+  click(offItem(ctx, 'AI 리뷰: OpenAI: 켜짐'));
+  await until(() => askOf().length === 1, 'ask dialog');
+  assert.equal(dialogs().length, 1, 'one dialog');
+  click(inDialog('끄기')[0]);
+  await until(() => posts(ctx, '/api/v1/projects/disable').length === 1, 'disable');
+  await ctx.settle();
+  await until(() => byLabel(openMenu(ctx.root, 'webapp'), 'AI 리뷰: OpenAI: 꺼짐').length === 1, 'list re-read');
   assert.deepEqual(posts(ctx, '/api/v1/projects/disable').map((p) => p.body), [{ id: 'webapp', flag: 'review_openai' }]);
   assert.equal(posts(ctx, '/api/v1/projects/disable')[0].opts.noRetry429, true);
   assert.deepEqual(auth.events, ['disable']);
   assert.equal(posts(ctx, '/api/v1/projects/propose').length, 0);
   assert.match(text(ctx.root), /'AI 리뷰: OpenAI' 꺼짐 \(webapp\)\. 다시 켜려면 누른 뒤 패스키로 승인하세요/);
-  assert.equal(attr(ctx.root, 'data-ask', 'off').length, 0);
+  assert.equal(askOf().length, 0);
+  assert.equal(attr(ctx.root, 'data-ask', 'off').length, 0, 'never a line in the page');
 });
 
 test('TestSwitchOffFailureIsAFixedLine', async () => {
@@ -152,13 +171,23 @@ test('TestSwitchOffFailureIsAFixedLine', async () => {
   ]) {
     const ctx = await mount({ 'POST /api/v1/projects/disable': () => { throw err; } });
     const reads = ctx.calls.filter((c) => c === '/api/v1/projects/registry').length;
-    click(byLabel(ctx.root, 'AI 리뷰: Claude: 켜짐')[0]);
-    await until(() => attr(ctx.root, 'data-ask', 'off').length === 1, 'ask');
-    click(byLabel(ctx.root, '끄기')[0]);
+    click(offItem(ctx, 'AI 리뷰: Claude: 켜짐'));
+    await until(() => askOf().length === 1, 'ask');
+    click(inDialog('끄기')[0]);
     await until(() => re.test(text(ctx.root)), String(re));
     assert.doesNotMatch(text(ctx.root), /SECRET-SERVER-TEXT/);
     await until(() => ctx.calls.filter((c) => c === '/api/v1/projects/registry').length > reads, 'list re-read');
+    ctx.leave();
   }
+});
+
+test('TestSwitchOffDialogClosesOnLeave', async () => {
+  const ctx = await mount();
+  click(offItem(ctx, 'AI 리뷰: Claude: 켜짐'));
+  await until(() => askOf().length === 1, 'ask');
+  ctx.leave();
+  assert.equal(dialogs().length, 0, 'leaving the screen closes the question');
+  assert.equal(ctx.posts.length, 0);
 });
 
 test('TestSwitchOnGoesThroughSignature', async () => {
