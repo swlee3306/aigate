@@ -196,7 +196,8 @@ type ProviderList struct {
 	Providers []ProviderListRow `json:"providers"`
 }
 
-// ProviderListRow is one provider with its in-use flag.
+// ProviderListRow is one provider with its in-use flag. docs/59 (U-D5): the
+// web root members are nil when the broker predates them.
 type ProviderListRow struct {
 	ID       string `json:"id"`
 	Kind     string `json:"kind"`
@@ -204,6 +205,12 @@ type ProviderListRow struct {
 	SSHURL   string `json:"ssh_url"`
 	TokenRef string `json:"token_ref"`
 	InUse    bool   `json:"in_use"`
+	// WebURL is the provider entry's web root ("" when none),
+	// WebURLEffective the root web_url values are compared against ("" for
+	// GitHub) and WebURLSource where it comes from: provider, config or default.
+	WebURL          *string `json:"web_url"`
+	WebURLEffective *string `json:"web_url_effective"`
+	WebURLSource    *string `json:"web_url_source"`
 }
 
 // Providers reads the provider list (no signature, no side effect, no values).

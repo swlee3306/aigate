@@ -6,7 +6,10 @@
       "base_url": "http://gitlab.example:18082",
       "ssh_url": "ssh://git@gitlab.example",
       "token_ref": "gl-admin",
-      "in_use": true
+      "in_use": true,
+      "web_url": "",
+      "web_url_effective": "http://gitlab.example:18082",
+      "web_url_source": "default"
     },
     {
       "id": "gl2",
@@ -14,7 +17,10 @@
       "base_url": "https://git.example",
       "ssh_url": "ssh://git@git.example:2222",
       "token_ref": "gl2-admin",
-      "in_use": false
+      "in_use": false,
+      "web_url": "http://192.168.0.100:18082",
+      "web_url_effective": "http://192.168.0.100:18082",
+      "web_url_source": "provider"
     }
   ]
 }

@@ -142,10 +142,11 @@
         "base_url": "https://api.github.com",
         "kind": "github",
         "ssh_url": "ssh://git@github.com",
-        "token_ref": "github-main"
+        "token_ref": "github-main",
+        "web_url": ""
       },
-      "canonical": "{\"action\":\"set_provider\",\"fields\":{\"base_url\":\"https://api.github.com\",\"kind\":\"github\",\"ssh_url\":\"ssh://git@github.com\",\"token_ref\":\"github-main\"},\"subject\":\"gh\"}",
-      "change": "7f9db52a7a37186f5413f36181781ee482a9d56b6127a5a692b28c63d38010fb"
+      "canonical": "{\"action\":\"set_provider\",\"fields\":{\"base_url\":\"https://api.github.com\",\"kind\":\"github\",\"ssh_url\":\"ssh://git@github.com\",\"token_ref\":\"github-main\",\"web_url\":\"\"},\"subject\":\"gh\"}",
+      "change": "fbca6f04dbfe271ca125421e8d5d3d4d90f205e44891cd45ffc57e4fdaf17bde"
     },
     {
       "name": "create_project private",
@@ -228,11 +229,11 @@
       "name": "github set_provider",
       "action": "set_provider",
       "subject": "gh",
-      "change": "7f9db52a7a37186f5413f36181781ee482a9d56b6127a5a692b28c63d38010fb",
+      "change": "fbca6f04dbfe271ca125421e8d5d3d4d90f205e44891cd45ffc57e4fdaf17bde",
       "request": "00112233445566778899aabbccddeeff",
       "issued": "2026-11-12T10:04:05Z",
-      "text": "aigate-registry-v1\naction: set_provider\nsubject: gh\nchange: 7f9db52a7a37186f5413f36181781ee482a9d56b6127a5a692b28c63d38010fb\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-12T10:04:05Z\n",
-      "digest": "b83e2c77f1eefed5b51b621498f41210f79d502f279db805ea7957c3aa93b666"
+      "text": "aigate-registry-v1\naction: set_provider\nsubject: gh\nchange: fbca6f04dbfe271ca125421e8d5d3d4d90f205e44891cd45ffc57e4fdaf17bde\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-12T10:04:05Z\n",
+      "digest": "eee8dae5ab5c70e9376c9309f48255cd06309aad86281c5f56002c4407d1bb84"
     },
     {
       "name": "create_project private",
@@ -587,7 +588,8 @@
         "base_url": "https://api.github.com",
         "kind": "GitHub",
         "ssh_url": "ssh://git@github.com",
-        "token_ref": "github-main"
+        "token_ref": "github-main",
+        "web_url": ""
       }
     }
   ],
