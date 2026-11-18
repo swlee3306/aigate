@@ -66,10 +66,10 @@ func TestRunbookRollbackV6ToV5(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// docs/52: the live file is v7; a rollback to the docs/42 broker restores
+	// docs/52: the live file is v8; a rollback to the docs/42 broker restores
 	// registry.json.v6.bak, which (with no group record) is this file with
 	// version 6. The docs/10 edit then works on that v6 file.
-	before := bytes.Replace(mustMarshalRegistry(st.Snapshot()), []byte(`"version":7`), []byte(`"version":6`), 1)
+	before := bytes.Replace(mustMarshalRegistry(st.Snapshot()), []byte(`"version":8`), []byte(`"version":6`), 1)
 	reg := writeRegFile(t, stateDirFor(t), string(before), 0o600)
 	run := func() (string, error) {
 		cmd := exec.Command(py, "-I", "-", reg)
