@@ -275,9 +275,11 @@ type handler struct {
 	removeLimit, deleteRemoteLimit, removeKeyLimit, orphanLimit, previewRemovalLimit *actorLimiter
 	// docs/52 (groups_delete.go): the per-actor bucket of delete_group applies.
 	deleteGroupLimit *actorLimiter
-	guard            pathGuard
-	localMu          sync.Mutex
-	staticRepos      map[string]bool
+	// docs/54 (provider_repos.go): the per-actor bucket of the repository picker.
+	reposReadLimit *actorLimiter
+	guard          pathGuard
+	localMu        sync.Mutex
+	staticRepos    map[string]bool
 	// Repository sync (repo_sync.go): the publish resolver's answer for a
 	// repository (nil: every repository is unsupported), the per-actor bucket,
 	// the repositories being synced right now and the sync runner
@@ -322,6 +324,7 @@ func newHandler(st *store.Store, m *machine.Machine, allowed []string, gateHome 
 	h.orphanLimit = newActorLimiter(ClearOrphanPerActorHour, time.Hour)
 	h.previewRemovalLimit = newActorLimiter(RemovalPreviewPerActorHour, time.Hour)
 	h.deleteGroupLimit = newActorLimiter(DeleteGroupPerActorHour, time.Hour)
+	h.reposReadLimit = newActorLimiter(ListReposPerActorHour, time.Hour)
 	h.syncLimit = newActorLimiter(RepoSyncPerActorMinute, time.Minute)
 	h.syncing = map[string]bool{}
 	h.syncFn = reposync.Sync

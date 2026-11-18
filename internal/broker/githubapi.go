@@ -36,6 +36,9 @@ import (
 //	PUT  /repos/{owner}/{repo}/branches/{branch}/protection   only for a repo created in THIS flow
 //	POST /repos/{owner}/{repo}/keys                     deploy key
 //
+// docs/54 adds one row (githubRepoListRows, repo_list.go): GET /user/repos, every
+// query value pinned (the repository picker; read only).
+//
 // W3d-1 adds two rows (githubMRRows): GET and POST /repos/{owner}/{repo}/pulls,
 // to find the open pull request of an orch branch and to create a DRAFT one.
 // Nothing reads, edits, merges or closes a single pull request (/pulls/{n}...).
@@ -188,6 +191,7 @@ func githubAllowed(method, path string, q url.Values) bool {
 		}
 	}
 	rows := append(append([]allowEntry(nil), githubAllowlist...), githubDeleteRows...)
+	rows = append(rows, githubRepoListRows...)
 	for _, e := range append(rows, githubMRRows...) {
 		if e.method != method || !e.path.MatchString(path) {
 			continue
@@ -215,6 +219,9 @@ func githubAllowed(method, path string, q url.Values) bool {
 			}
 		}
 		if e.path == githubMRRows[0].path && e.method == http.MethodGet && !ghPullsQueryOK(segs[1], q) {
+			return false
+		}
+		if e.path == githubRepoListRows[0].path && !ghRepoListQueryOK(q) {
 			return false
 		}
 		return true

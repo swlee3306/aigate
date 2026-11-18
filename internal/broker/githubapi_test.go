@@ -42,6 +42,7 @@ type fakeGH struct {
 	login      string            // the authenticated account's login ("" = alice)
 	prs        []fakePR          // W3d-1: pull requests (GET/POST /repos/{o}/{r}/pulls)
 	webBase    string            // M1 fix 1: web root in the repo answer's html_url ("" = http://<host the client used>)
+	userRepos  []string          // docs/54: raw entries of GET /user/repos, served by per_page and page (no filter)
 }
 
 // fakePR is one pull request of the fake GitHub (W3d-1).
@@ -151,6 +152,16 @@ func (f *fakeGH) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == "GET" && p == "/user":
 		fmt.Fprintf(w, `{"login":%q,"id":1,"type":"User","extra":1}`, f.userLogin())
+	case r.Method == "GET" && p == "/user/repos":
+		per, page := 30, 1
+		fmt.Sscanf(r.URL.Query().Get("per_page"), "%d", &per)
+		fmt.Sscanf(r.URL.Query().Get("page"), "%d", &page)
+		f.mu.Lock()
+		all := append([]string(nil), f.userRepos...)
+		f.mu.Unlock()
+		lo, hi := min((page-1)*per, len(all)), min(page*per, len(all))
+		w.Header().Set("Link", `<`+f.URL+`/user/repos?page=99>; rel="next"`)
+		fmt.Fprint(w, "["+strings.Join(all[lo:hi], ",")+"]")
 	case r.Method == "GET" && p == "/user/orgs":
 		if f.orgPages > 0 {
 			var parts []string
@@ -365,7 +376,14 @@ func TestGitHubDoRefusesOffList(t *testing.T) {
 		{"GET", "/repos/alice/demo/contents/README.md", ""},
 		{"POST", "/repos/alice/demo/contents/README.md", ""},
 		{"DELETE", "/repos/alice/demo/contents/README.md", ""},
+		// docs/54: GET /user/repos is a githubRepoListRows row now, but only
+		// with every query value pinned (TestRepoListRowsExact); the bare
+		// list and any other query are still refused
 		{"GET", "/user/repos", ""},
+		{"GET", "/user/repos", "type=all"},
+		{"GET", "/user/repos", "per_page=100&sort=full_name&affiliation=owner%2Ccollaborator%2Corganization_member&page=6"},
+		{"PUT", "/user/repos", ""},
+		{"DELETE", "/user/repos", ""},
 		{"GET", "/user/keys", ""},
 		{"POST", "/user/keys", ""},
 		{"POST", "/user/orgs", ""},

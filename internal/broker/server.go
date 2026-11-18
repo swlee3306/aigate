@@ -220,6 +220,10 @@ var defaultOpTimeouts = map[string]time.Duration{
 	// list; describe_group reads one group and one page of its three lists.
 	"list_provider_groups": 60 * time.Second,
 	"describe_group":       30 * time.Second,
+
+	// docs/54. list_provider_repos reads one GitLab page or at most five
+	// GitHub pages.
+	"list_provider_repos": 60 * time.Second,
 }
 
 // State is the broker's mutable limit state.
@@ -442,6 +446,8 @@ func New(cfg Config, o Options) (*Server, error) {
 		// docs/53: the groups panel (reads only).
 		"list_provider_groups": s.listProviderGroupsHandler,
 		"describe_group":       s.describeGroupHandler,
+		// docs/54: the repository picker (read only).
+		"list_provider_repos": s.listProviderReposHandler,
 	}
 	return s, nil
 }

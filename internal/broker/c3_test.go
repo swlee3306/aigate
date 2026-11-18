@@ -62,12 +62,55 @@ type c3GL struct {
 	// /groups/{id} (0 = 202, the group is then gone).
 	grpActive, grpArchived, grpSubs map[int64]int
 	grpDelStatus                    int
+	// docs/54: GET /projects (the repository picker): projList holds raw
+	// project entries served like GitLab (search on the path, per_page and
+	// page); projPaths are full paths turned into entries (ids 1000+i).
+	projList  []string
+	projPaths []string
 }
 
 var (
 	fakeGroupListRE = regexp.MustCompile(`^/api/v4/groups/([0-9]+)/(projects|subgroups)$`)
 	fakeGroupDelRE  = regexp.MustCompile(`^/api/v4/groups/([0-9]+)$`)
 )
+
+// serveProjectList answers GET /projects (docs/54) from projList and
+// projPaths: an entry is kept when its path_with_namespace (or, for a raw
+// entry without one, its text) contains search case-insensitively, then the
+// page of per_page entries is served. Called with f.mu held.
+func (f *c3GL) serveProjectList(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	items := append([]string(nil), f.projList...)
+	for i, pth := range f.projPaths {
+		items = append(items, fmt.Sprintf(`{"id":%d,"name":%q,"path":%q,"path_with_namespace":%q,"description":"%s","visibility":"private","web_url":"x"}`,
+			1000+i, pth[strings.LastIndex(pth, "/")+1:], pth[strings.LastIndex(pth, "/")+1:], pth, c3Canary))
+	}
+	var kept []string
+	for _, it := range items {
+		var m struct {
+			P string `json:"path_with_namespace"`
+		}
+		_ = json.Unmarshal([]byte(it), &m)
+		hay := m.P
+		if hay == "" {
+			hay = it
+		}
+		if s := q.Get("search"); s == "" || strings.Contains(strings.ToLower(hay), strings.ToLower(s)) {
+			kept = append(kept, it)
+		}
+	}
+	per, page := 20, 1
+	fmt.Sscanf(q.Get("per_page"), "%d", &per)
+	fmt.Sscanf(q.Get("page"), "%d", &page)
+	lo, hi := (page-1)*per, page*per
+	if lo > len(kept) {
+		lo = len(kept)
+	}
+	if hi > len(kept) {
+		hi = len(kept)
+	}
+	fmt.Fprint(w, "["+strings.Join(kept[lo:hi], ",")+"]")
+}
 
 // serveGroups answers the docs/52 group endpoints. Called with f.mu held.
 func (f *c3GL) serveGroups(w http.ResponseWriter, r *http.Request) bool {
@@ -329,6 +372,8 @@ func (f *c3GL) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	switch {
 	case f.serveGroups(w, r):
+	case r.Method == "GET" && p == "/api/v4/projects":
+		f.serveProjectList(w, r)
 	case r.Method == "GET" && p == "/api/v4/groups":
 		page := r.URL.Query().Get("page")
 		if f.listAll != nil {

@@ -242,7 +242,15 @@ func TestDoRefusesOffListRequests(t *testing.T) {
 		{"GET", "/api/v4/personal_access_tokens", ""},
 		{"POST", "/api/v4/projects/21/access_tokens", ""},
 		{"POST", "/api/v4/users/1/personal_access_tokens", ""},
+		// docs/54: GET /projects is a gitlabRepoListRows row now, but only with
+		// every query value pinned (TestRepoListRowsExact); the bare list and
+		// any other filter are still refused
 		{"GET", "/api/v4/projects", ""},
+		{"GET", "/api/v4/projects", "membership=true"},
+		{"GET", "/api/v4/projects", "simple=true&order_by=path&sort=asc&per_page=50&page=1&owned=true"},
+		{"GET", "/api/v4/projects", "simple=true&order_by=path&sort=asc&per_page=100&page=1"},
+		{"PUT", "/api/v4/projects", ""},
+		{"DELETE", "/api/v4/projects", ""},
 		{"GET", "/api/v4/projects/21", ""},
 		{"POST", "/api/v4/projects/21/repository/commits", ""},
 		// docs/48: POST .../deploy_keys/{key_id}/enable is a gitlabSharedKeyRows
