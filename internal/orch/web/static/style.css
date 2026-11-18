@@ -897,3 +897,42 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-dialog.ui-drawer, .ui-dialog.ui-drawer[open], .ui-dialog.ui-drawer.is-fallback, .ui-gv-chip, .ui-gv-mbtn { transition: none; animation: none; }
 }
 /* ---- end phase 6 ---- */
+
+/* ---- phase 7: repo picker ---- */
+/* docs/54 R-D1: 프로젝트 추가 has two source tabs (서버 폴더 = the form as before, 제공자 저장소 = a list of the
+   provider's repositories to pick from). Tokens only; no new movement (nothing to switch off for reduced motion). */
+.ui-rp-tabs { display: flex; gap: var(--sp-1); margin: 0 0 var(--sp-4); border-bottom: 1px solid var(--line); }
+.ui-rp-tab { border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; padding: var(--sp-2) var(--sp-3); cursor: pointer; }
+.ui-rp-tab:hover { color: var(--text); }
+.ui-rp-tab.is-on { color: var(--text); border-bottom-color: var(--accent); }
+.ui-rp-panel { min-width: 0; }
+.ui-rp-panel > .note { margin: 0 0 var(--sp-3); }
+.ui-rp-panel > .ui-skel-group { margin-bottom: var(--sp-4); }
+.ui-rp-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0 var(--sp-4); align-items: start; }
+.ui-rp-search { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text); padding: var(--sp-2) var(--sp-3); font: inherit; width: 100%; min-width: 0; box-sizing: border-box; }
+.ui-rp-fail { margin: 0 0 var(--sp-3); }
+.ui-rp-fail > .note { margin: 0; min-width: 0; }
+.ui-rp-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.ui-rp-row { border-bottom: 1px solid var(--line); min-width: 0; }
+.ui-rp-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-1) var(--sp-3); width: 100%; min-width: 0; box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; text-align: left; padding: var(--sp-2) var(--sp-3); cursor: pointer; }
+.ui-rp-pick:hover:not([disabled]) { background: var(--raised); }
+.ui-rp-pick[disabled] { cursor: not-allowed; color: var(--muted); }
+.ui-rp-main { display: grid; gap: var(--sp-1); min-width: 0; }
+.ui-rp-main > .ui-code { font-size: var(--fs-sm); }
+.ui-rp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
+.ui-rp-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.ui-rp-badge { font-size: var(--fs-xs); }
+.ui-rp-why { margin: 0; padding: 0 var(--sp-3) var(--sp-2); font-size: var(--fs-xs); color: var(--faint); }
+.ui-rp-panel > .ui-pager { margin: var(--sp-3) 0; }
+.ui-rp-foot { margin-top: var(--sp-4); }
+@media (max-width: 760px), (pointer: coarse) {
+  .ui-rp-tab { min-height: 44px; }
+  .ui-rp-search { font-size: var(--fs-lg); min-height: 44px; }
+}
+@media (max-width: 639px) {
+  .ui-rp-tools { grid-template-columns: minmax(0, 1fr); }
+  .ui-rp-tabs > .ui-rp-tab { flex: 1 1 0; }
+  .ui-rp-pick { grid-template-columns: minmax(0, 1fr); }
+  .ui-rp-badges { justify-content: flex-start; }
+}
+/* ---- end phase 7 ---- */

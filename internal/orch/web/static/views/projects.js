@@ -25,7 +25,7 @@ import { el, inline, clear, findHostile, errorPane, whyBox, sanitize } from '../
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
 import { expiryBanner, foldBanner } from '../expiry.js';
-import { skeleton, openDialog, openTextDialog, routeQuery } from '../ui.js';
+import { skeleton, openDialog, openTextDialog, routeQuery, renderPager, paginate } from '../ui.js';
 import {
   signRegistryChange, checkRegistryMessage, sha256Hex, activeSigners, rememberedPasskey, supported, waText,
 } from '../webauthn.js';
@@ -99,6 +99,85 @@ export function parseProjectsQuery(params) {
   if (parent === null || parent === '') return { mode: 'group', provider, parent: '' };
   if (!validGroupPath(parent) || parent.split('/').length >= MAX_GROUP_DEPTH) return null;
   return { mode: 'group', provider, parent };
+}
+
+// --- docs/54 R-D1: 프로젝트 추가 → 제공자 저장소 (a read-only list to pick a repository from) ---------
+// GET /api/v1/providers/{id}/repos?search=<s>&page=<n> answers
+// {provider, repos: [{path, name, id, private: bool|null, archived: bool|null, added, project}], page, has_more, truncated}
+// with at most 50 rows a page (page 1..50). The screen shows 20 rows a page and reads the next server page
+// only when the person pages past what is already read. Picking a row opens the EXISTING link form
+// (기존 저장소 연결) with the provider and the path filled in: the signed flow after it is unchanged.
+
+// The broker reads the provider (up to 60 s) inside orchd's 70 s: the browser outwaits both, like the group reads.
+export const REPO_LIST_TIMEOUT_MS = 80000;
+export const REPO_SEARCH_SETTLE_MS = 400;
+export const REPO_PAGE_SIZE = 20;
+export const REPO_API_PAGE = 50;
+export const REPO_API_MAX_PAGE = 50;
+// The search the server accepts (R-D2); anything else is refused here and never sent.
+export const REPO_SEARCH_RE = /^[A-Za-z0-9 ._/-]{1,100}$/;
+export const REPO_TEXT = {
+  failed: '저장소 목록을 불러오지 못했습니다',
+  empty: '이 토큰으로 볼 수 있는 저장소가 없습니다',
+  none: '찾는 저장소가 없습니다',
+  badSearch: '검색어는 영문·숫자·공백과 . _ / - 만, 100자까지 쓸 수 있습니다',
+  truncated: '일부만 보입니다(GitHub는 500개까지 읽고, 모양이 맞지 않는 경로는 뺌). 찾는 저장소가 없으면 검색하거나 경로를 직접 입력하세요',
+  more: '더 있습니다. 다음 쪽을 누르면 이어서 불러옵니다',
+  added: '이미 이 서버의 프로젝트입니다',
+  archived: '보관된 저장소라 연결할 수 없습니다',
+  noProviders: '등록된 제공자가 없습니다. 먼저 제공자를 추가하세요.',
+  providersFailed: '제공자 목록을 불러오지 못했습니다',
+  badProvider: '제공자를 목록에서 다시 고르세요. 아무것도 보내지 않았습니다',
+  badPath: '이 저장소의 경로는 연결할 수 있는 모양이 아닙니다. 아무것도 보내지 않았습니다',
+};
+const REPO_WHY = {
+  provider_unreachable: '제공자에 연결하지 못했습니다. 잠시 후 다시 시도하세요',
+  provider_unknown: '등록되지 않은 제공자입니다. 제공자 화면에서 확인하세요',
+  provider_rate_limited: '제공자의 요청 한도에 걸렸습니다. 한참 뒤에 다시 시도하세요',
+  rate_limited: '요청이 너무 잦습니다. 잠시 후 다시 시도하세요',
+  bad_request: '검색어나 쪽 번호가 올바르지 않습니다',
+  bad_answer: '서버가 보낸 목록의 모양이 맞지 않습니다',
+};
+
+// repoFailWhy: the second line of a failed list read (a fixed sentence, never the server's words).
+export function repoFailWhy(err) {
+  const code = err && typeof err.code === 'string' ? err.code : '';
+  const status = err && typeof err.status === 'number' ? err.status : -1;
+  if (Object.prototype.hasOwnProperty.call(REPO_WHY, code)) return REPO_WHY[code];
+  if (status === 0) return '서버에 연결하지 못했거나 응답이 늦습니다. 잠시 후 다시 시도하세요';
+  if (status === 429) return REPO_WHY.rate_limited;
+  if (status === 404) return '서버가 아직 이 목록을 지원하지 않습니다. 경로를 직접 입력하세요';
+  return '잠시 후 다시 시도하세요';
+}
+
+// repoListPath: the address of one server page of the list. search is '' or a REPO_SEARCH_RE value
+// (an empty search sends no key); null for anything else, which is never sent.
+export function repoListPath(id, search, page) {
+  if (typeof id !== 'string' || !PROVIDER_ID_RE.test(id) || !Number.isSafeInteger(page) || page < 1 || page > REPO_API_MAX_PAGE) return null;
+  if (typeof search !== 'string' || (search !== '' && !REPO_SEARCH_RE.test(search))) return null;
+  return '/api/v1/providers/' + id + '/repos?' + (search === '' ? '' : 'search=' + encodeURIComponent(search) + '&') + 'page=' + page;
+}
+
+// repoRow: a row of the answer as this page may use it, or null. The path goes into the link form, so it
+// must already be one the provider's kind accepts (the server skips the others too); every string is only
+// ever shown as text. A project id that is not one is not shown.
+export function repoRow(x, kind) {
+  if (!isObj(x) || !validRemotePathForKind(kind, x.path) || typeof x.name !== 'string' || typeof x.added !== 'boolean') return null;
+  const tri = (v) => (v === true || v === false ? v : v === null || v === undefined ? null : undefined);
+  const priv = tri(x.private);
+  const arch = tri(x.archived);
+  if (priv === undefined || arch === undefined) return null;
+  const project = x.added && typeof x.project === 'string' && SUBJECT_RE.test(x.project) ? x.project : '';
+  return { path: x.path, name: x.name, added: x.added, project, private: priv, archived: arch };
+}
+
+// repoPickProblem: why a picked row can not fill the link form (null: it can). The provider must be one of
+// the providers this page read and the path one its kind accepts; nothing is sent when it is not.
+export function repoPickProblem(providers, id, path) {
+  const p = typeof id === 'string' && PROVIDER_ID_RE.test(id) && Array.isArray(providers) ? providers.find((x) => isObj(x) && x.id === id) : null;
+  if (!p || !PROVIDER_KINDS.includes(p.kind)) return REPO_TEXT.badProvider;
+  if (!validRemotePathForKind(p.kind, path)) return REPO_TEXT.badPath;
+  return null;
 }
 
 export function isSafeProjectPath(s) {
@@ -398,7 +477,34 @@ export function projectsView(ctx) {
     offAsk: null, // {id, flag, key}: the switch whose "turn off" dialog is open or running
     offBusy: false,
     menu: null, // docs/44: the id of the row whose ⋯ menu is open
+    source: 'folder', // docs/54 R-D1: the tab of 프로젝트 추가 (folder | provider)
+    folderNote: null, // {error, text, retry}: the 서버 폴더 tab when there is no form to show
   };
+  // docs/54 R-D1: the 제공자 저장소 tab. `query` is what the rows were read for ({id, search}); the select
+  // and the search input persist across repaints. Rows of every server page read so far, in order.
+  const rp = {
+    provStatus: 'idle', // idle | loading | ok | none | failed
+    provErr: null,
+    status: 'idle', // idle | loading | ok | failed | bad (a search the server would refuse)
+    err: null,
+    note: null, // a picked row that could not fill the form
+    sel: null,
+    input: null,
+    provider: '',
+    search: '',
+    query: null,
+    rows: [],
+    seen: new Set(),
+    apiPage: 0,
+    hasMore: false,
+    truncated: false,
+    capped: false,
+    dropped: 0,
+    page: 1,
+    want: 1,
+    seq: 0,
+  };
+  let repoTimer = null; // the settle timer of the search input and the provider select
   // W3c: a new group or project (providers.js holds the signed-change flow). W3e: `lk` is the
   // link ("기존 저장소 연결") or attach ("원격 연결") form.
   const cp = { providers: [], f: null, g: null, groups: null, truncated: false, groupsErr: null, groupsSeq: 0, which: 'create', clone: null, cloneBusy: false, pendingGroup: null, keyFailed: false };
@@ -583,6 +689,9 @@ export function projectsView(ctx) {
       groupTimer = null;
     }
     cp.clone = null;
+    resetRepos();
+    st.source = 'folder';
+    st.folderNote = null;
     st.step = 'list';
     st.note = null;
     st.sent = null;
@@ -594,10 +703,17 @@ export function projectsView(ctx) {
   }
 
   // ---- register: candidates and form ----
+  // docs/54 R-D1: the screen opens on the 서버 폴더 tab (the form as before). With nothing to register,
+  // or when the folders could not be read, that tab says so in place of the form (it used to go back to the
+  // list), so the 제공자 저장소 tab stays one click away. The answer only moves the screen when the person
+  // is still waiting on that tab.
   async function startRegister() {
     if (st.busy) return;
     st.busy = true;
     st.note = null;
+    st.source = 'folder';
+    st.form = null;
+    st.folderNote = null;
     st.step = 'candidates';
     paint();
     let r;
@@ -606,8 +722,8 @@ export function projectsView(ctx) {
     } catch (err) {
       if (gone()) return;
       st.busy = false;
-      st.step = 'list';
-      st.note = { error: true, text: failureText(err) };
+      st.folderNote = { error: true, text: failureText(err), retry: true };
+      if (st.step === 'candidates') st.step = 'form';
       paint();
       return;
     }
@@ -618,18 +734,277 @@ export function projectsView(ctx) {
     st.cands = cands;
     st.kinds = kinds;
     if (cands.length === 0 || kinds.length === 0) {
-      st.step = 'list';
-      st.note = {
+      st.folderNote = {
         error: false,
         text: cands.length === 0 ? '등록할 수 있는 저장소가 없습니다. 허용된 저장소 폴더 바로 아래의 git 저장소만 나타납니다.'
           : '고를 수 있는 종류가 없습니다. 정책에 종류(클래스)가 있어야 합니다.',
       };
-      paint();
+    } else {
+      st.form = buildForm();
+    }
+    if (st.step === 'candidates') st.step = 'form';
+    paint();
+  }
+
+  // ---- docs/54 R-D1: the source tabs and the 제공자 저장소 picker ----
+  function showFolder() {
+    if (st.source === 'folder') return;
+    clearRepoTimer();
+    st.source = 'folder';
+    st.note = null;
+    if (st.form || st.folderNote) st.step = 'form';
+    else if (st.busy) st.step = 'candidates';
+    else {
+      startRegister();
       return;
     }
-    st.form = buildForm();
-    st.step = 'form';
     paint();
+  }
+
+  function showRepos() {
+    if (st.source === 'provider') return;
+    st.source = 'provider';
+    st.note = null;
+    st.step = 'repos';
+    paint();
+    if (rp.provStatus === 'idle' || rp.provStatus === 'failed') loadRepoProviders();
+  }
+
+  // Arrow keys, Home and End move between the two tabs (the WAI-ARIA tabs pattern); the new tab gets focus.
+  function onTabKey(e) {
+    const k = e && e.key;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(k)) return;
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    const toFolder = k === 'Home' || ((k === 'ArrowLeft' || k === 'ArrowRight') && st.source === 'provider');
+    if (toFolder) showFolder();
+    else showRepos();
+    focusKey(toFolder ? 'tab-folder' : 'tab-repos');
+  }
+
+  function focusKey(key) {
+    const find = (n) => {
+      if (n.nodeType === 1 && n.getAttribute('data-focus-key') === key) return n;
+      for (const c of n.childNodes || []) {
+        const f = find(c);
+        if (f) return f;
+      }
+      return null;
+    };
+    const t = find(ctx.root);
+    if (t && typeof t.focus === 'function') t.focus();
+  }
+
+  function clearRepoTimer() {
+    if (repoTimer !== null) {
+      clearTimeout(repoTimer);
+      repoTimer = null;
+    }
+  }
+
+  // resetRepos: leaving 프로젝트 추가 forgets the rows (a link made meanwhile changes what they say); the
+  // chosen provider and the typed search are kept for the next visit of the tab.
+  function resetRepos() {
+    clearRepoTimer();
+    rp.seq++;
+    Object.assign(rp, {
+      provStatus: 'idle', provErr: null, status: 'idle', err: null, note: null, sel: null, input: null, query: null,
+      rows: [], seen: new Set(), apiPage: 0, hasMore: false, truncated: false, capped: false, dropped: 0, page: 1, want: 1,
+    });
+  }
+
+  async function loadRepoProviders() {
+    const my = ++rp.seq;
+    rp.provStatus = 'loading';
+    rp.provErr = null;
+    paintRepos();
+    let r;
+    try {
+      r = await ctx.get('/api/v1/providers');
+    } catch (err) {
+      if (gone() || my !== rp.seq) return;
+      rp.provStatus = 'failed';
+      rp.provErr = err;
+      paintRepos();
+      return;
+    }
+    if (gone() || my !== rp.seq) return;
+    const provs = r && Array.isArray(r.providers) ? r.providers.filter(usableProvider).slice(0, 50) : [];
+    if (provs.length === 0) {
+      rp.provStatus = 'none';
+      paintRepos();
+      return;
+    }
+    cp.providers = provs;
+    rp.provStatus = 'ok';
+    rp.sel = el('select', { id: 'rp-provider', 'data-focus-key': 'rp-provider', on: { change: scheduleRepos } },
+      provs.map((p) => el('option', { value: p.id }, inline(p.id, 64) + ' — ' + hostName(p.kind) + ' — ' + inline(p.base_url, 80))));
+    rp.sel.value = provs.some((p) => p.id === rp.provider) ? rp.provider : provs[0].id;
+    rp.input = el('input', {
+      type: 'search', id: 'rp-search', class: 'ui-rp-search', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: '100',
+      placeholder: '경로나 이름 일부', 'aria-describedby': 'rp-search-hint', 'data-focus-key': 'rp-search',
+      on: { input: scheduleRepos, keydown: onSearchKey },
+    });
+    rp.input.value = rp.search;
+    queryRepos();
+  }
+
+  function onSearchKey(e) {
+    if (!e || e.key !== 'Enter') return;
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    queryRepos();
+  }
+
+  // The provider select fires a change per arrow key and the search one per letter: the read waits until
+  // they have been quiet for REPO_SEARCH_SETTLE_MS (Enter reads at once).
+  function scheduleRepos() {
+    clearRepoTimer();
+    repoTimer = setTimeout(() => {
+      repoTimer = null;
+      if (!gone() && st.step === 'repos') queryRepos();
+    }, REPO_SEARCH_SETTLE_MS);
+  }
+
+  // queryRepos: read page 1 for the chosen provider and search, unless those rows are already here.
+  function queryRepos() {
+    clearRepoTimer();
+    if (!rp.sel || !rp.input) return;
+    const id = rp.sel.value;
+    const typed = typeof rp.input.value === 'string' ? rp.input.value : '';
+    const search = typed.trim();
+    rp.provider = id;
+    rp.search = typed;
+    rp.note = null;
+    if (search !== '' && !REPO_SEARCH_RE.test(search)) {
+      rp.seq++; // an answer still on its way is for another search
+      rp.query = null;
+      rp.status = 'bad';
+      paintRepos();
+      return;
+    }
+    if (rp.query && rp.query.id === id && rp.query.search === search && (rp.status === 'ok' || rp.status === 'loading')) {
+      paintRepos();
+      return;
+    }
+    rp.query = { id, search };
+    Object.assign(rp, { rows: [], seen: new Set(), apiPage: 0, hasMore: false, truncated: false, capped: false, dropped: 0, page: 1, want: 1 });
+    fetchRepoPage(1);
+  }
+
+  // fetchRepoPage reads server page k of the current query and adds its rows. It goes on to the next
+  // server page by itself only while the screen page asked for is not full and the server said there is more.
+  async function fetchRepoPage(k) {
+    const q = rp.query;
+    const kind = q ? kindFor(q.id) : undefined;
+    const path = q && kind ? repoListPath(q.id, q.search, k) : null;
+    if (path === null) {
+      if (q && k > REPO_API_MAX_PAGE) rp.capped = true;
+      rp.hasMore = false;
+      paintRepos();
+      return;
+    }
+    const my = ++rp.seq;
+    rp.status = 'loading';
+    rp.err = null;
+    paintRepos();
+    let r;
+    try {
+      r = await ctx.get(path, { noRetry429: true, timeoutMs: REPO_LIST_TIMEOUT_MS });
+    } catch (err) {
+      if (gone() || my !== rp.seq) return;
+      rp.status = 'failed';
+      rp.err = err;
+      paintRepos();
+      return;
+    }
+    if (gone() || my !== rp.seq) return;
+    if (!isObj(r) || r.provider !== q.id || r.page !== k || !Array.isArray(r.repos) || typeof r.has_more !== 'boolean' || typeof r.truncated !== 'boolean') {
+      rp.status = 'failed';
+      rp.err = { code: 'bad_answer' };
+      paintRepos();
+      return;
+    }
+    const raw = r.repos.slice(0, REPO_API_PAGE);
+    for (const x of raw) {
+      const row = repoRow(x, kind);
+      if (row === null) rp.dropped++;
+      else if (!rp.seen.has(row.path)) { // a row that moved to a later server page between two reads shows once
+        rp.seen.add(row.path);
+        rp.rows.push(row);
+      }
+    }
+    rp.apiPage = k;
+    rp.truncated = rp.truncated || r.truncated || r.repos.length > REPO_API_PAGE;
+    rp.hasMore = r.has_more && k < REPO_API_MAX_PAGE;
+    rp.capped = r.has_more && k >= REPO_API_MAX_PAGE;
+    rp.status = 'ok';
+    if (rp.rows.length < rp.want * REPO_PAGE_SIZE && rp.hasMore && raw.length > 0) {
+      fetchRepoPage(k + 1);
+      return;
+    }
+    rp.page = Math.min(rp.want, repoPages());
+    paintRepos();
+  }
+
+  // The screen pages: what is read so far, plus one more while the server has more.
+  const repoPages = () => Math.max(1, Math.ceil(rp.rows.length / REPO_PAGE_SIZE)) + (rp.hasMore ? 1 : 0);
+
+  function onRepoPage(n) {
+    if (rp.status === 'loading') return;
+    rp.want = n;
+    rp.note = null;
+    if (rp.rows.length >= n * REPO_PAGE_SIZE || !rp.hasMore) {
+      rp.page = Math.min(n, repoPages());
+      paintRepos();
+      return;
+    }
+    fetchRepoPage(rp.apiPage + 1);
+  }
+
+  function retryRepos() {
+    if (rp.provStatus !== 'ok') {
+      loadRepoProviders();
+      return;
+    }
+    if (!rp.query || rp.apiPage === 0) {
+      rp.query = null;
+      queryRepos();
+      return;
+    }
+    fetchRepoPage(rp.apiPage + 1);
+  }
+
+  // pickRepo: a row was chosen. The provider is the one the rows were read for (not a newer choice in the
+  // select). Both values pass the link form's own validators first; then the existing form opens filled in.
+  function pickRepo(row) {
+    if (flow.busy || st.step !== 'repos' || !rp.query || row.added || row.archived === true) return;
+    const why = repoPickProblem(cp.providers, rp.query.id, row.path);
+    if (why) {
+      rp.note = why;
+      paintRepos();
+      return;
+    }
+    clearRepoTimer();
+    lk.mode = 'link';
+    lk.row = null;
+    lk.f = buildRemoteForm();
+    lk.f.provider.value = rp.query.id;
+    lk.f.remote.value = row.path;
+    st.note = null;
+    st.step = 'lk_form';
+    updateDerived(); // the project name: suggested from the repository name, editable
+    paint();
+  }
+
+  // paintRepos repaints the picker (only while it is on screen) and keeps the caret of the search input.
+  function paintRepos() {
+    if (st.step !== 'repos') return;
+    const d = globalThis.document;
+    const a = d ? d.activeElement : null;
+    const s = rp.input;
+    const range = s && a === s && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
+    paint();
+    if (range && typeof s.setSelectionRange === 'function') s.setSelectionRange(range[0], range[1]);
+    if (s && a === s && d.activeElement !== s && typeof s.focus === 'function') s.focus();
   }
 
   function buildForm() {
@@ -1603,9 +1978,11 @@ export function projectsView(ctx) {
   function render() {
     switch (st.step) {
       case 'candidates':
-        return el('div', { class: ['panel', 'canvas'] }, [el('h1', { id: 'h-projects' }, '프로젝트 추가'), el('p', { class: 'lead' }, '저장소 목록을 불러오는 중…')]);
+        return addPage([el('p', { class: 'note', role: 'status' }, '저장소 목록을 불러오는 중…')]);
       case 'form':
         return renderForm();
+      case 'repos':
+        return renderRepos();
       case 'confirm':
         return renderConfirm();
       case 'result':
@@ -1944,14 +2321,120 @@ export function projectsView(ctx) {
     m.style.left = Math.round(Math.max(edge, Math.min(b.right - mw, vw - mw - edge))) + 'px';
   }
 
+  // addPage: 프로젝트 추가 with its two source tabs (docs/54 R-D1) above the content of the chosen one.
+  function addPage(content) {
+    const folder = st.source !== 'provider';
+    const tab = (key, label, on, go) => el('button', {
+      type: 'button', role: 'tab', id: 'rp-tab-' + key, class: ['ui-rp-tab', on ? 'is-on' : null], 'aria-selected': on ? 'true' : 'false',
+      'aria-controls': 'rp-panel', tabindex: on ? '0' : '-1', 'data-focus-key': 'tab-' + key, on: { click: go, keydown: onTabKey },
+    }, label);
+    return el('div', { class: ['panel', 'canvas'] }, [
+      el('h1', { id: 'h-projects' }, '프로젝트 추가'),
+      el('p', { class: 'lead' }, folder ? '허용된 폴더 안의 저장소를 프로젝트로 등록합니다'
+        : '제공자(GitLab·GitHub)에 있는 저장소를 골라 기존 저장소 연결로 가져옵니다'),
+      el('div', { class: 'ui-rp-tabs', role: 'tablist', 'aria-label': '저장소 출처' }, [
+        tab('folder', '서버 폴더', folder, showFolder),
+        tab('repos', '제공자 저장소', !folder, showRepos),
+      ]),
+      el('div', { class: 'ui-rp-panel', role: 'tabpanel', id: 'rp-panel', 'aria-labelledby': folder ? 'rp-tab-folder' : 'rp-tab-repos' }, content),
+    ]);
+  }
+
+  // The 제공자 저장소 tab: provider and search on top, then the rows of one screen page, the pager and the
+  // notes. Every server string is a text node; the path is also the title of its one-line code box.
+  function renderRepos() {
+    const tail = el('div', { class: ['ui-actions', 'ui-rp-foot'] }, [
+      el('button', { type: 'button', class: 'btn', 'data-focus-key': 'rp-direct', disabled: st.busy || flow.busy, on: { click: () => startRemote('link', null) } }, '경로 직접 입력'),
+      el('button', { type: 'button', class: 'btn', 'data-focus-key': 'cancel', on: { click: toList } }, '취소'),
+    ]);
+    if (rp.provStatus === 'idle' || rp.provStatus === 'loading') return addPage([skeleton(6, '제공자 목록을 불러오는 중'), tail]);
+    if (rp.provStatus === 'failed') {
+      return addPage([el('div', { class: ['ui-actions', 'ui-rp-fail'] }, [
+        el('p', { class: ['note', 'err'], role: 'alert', 'data-rp-error': 'providers' }, REPO_TEXT.providersFailed),
+        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'rp-retry', on: { click: retryRepos } }, '다시 시도'),
+      ]), tail]);
+    }
+    if (rp.provStatus === 'none') {
+      return addPage([el('p', { class: 'note', role: 'status' }, [REPO_TEXT.noProviders, ' ', el('a', { href: '#/providers' }, '제공자 화면')]), tail]);
+    }
+    const q = rp.query;
+    const kind = q ? kindFor(q.id) : undefined;
+    const loadingFirst = rp.status === 'loading' && rp.rows.length === 0;
+    const pg = paginate(rp.rows, rp.page, REPO_PAGE_SIZE);
+    const pages = repoPages();
+    let body;
+    if (rp.status === 'bad') body = [el('p', { class: ['note', 'err'], role: 'alert', 'data-rp-error': 'search' }, REPO_TEXT.badSearch)];
+    else if (loadingFirst || (rp.status === 'idle' && !q)) body = [skeleton(6, '저장소 목록을 불러오는 중')];
+    else {
+      body = [
+        rp.status === 'failed' ? el('div', { class: ['ui-actions', 'ui-rp-fail'] }, [
+          el('p', { class: ['note', 'err'], role: 'alert', 'data-rp-error': 'list' }, [REPO_TEXT.failed, el('br'), repoFailWhy(rp.err)]),
+          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'rp-retry', on: { click: retryRepos } }, '다시 시도'),
+        ]) : null,
+        rp.status === 'loading' ? el('p', { class: ['note', 'ui-rp-status'], role: 'status' }, '더 불러오는 중…') : null,
+        rp.rows.length === 0 && rp.status === 'ok'
+          ? el('p', { class: 'note', 'data-rp-empty': '' }, q && q.search !== '' ? REPO_TEXT.none : REPO_TEXT.empty) : null,
+        rp.rows.length > 0 ? el('ul', { class: 'ui-rp-list', 'aria-label': '저장소' }, pg.items.map((r, i) => repoItem(r, pg.from - 1 + i, kind))) : null,
+        rp.rows.length > 0 ? renderPager({ ...pg, pages, more: rp.hasMore, onPage: onRepoPage }) : null,
+        rp.hasMore && rp.rows.length > 0 ? el('p', { class: ['note', 'ui-rp-more'] }, REPO_TEXT.more) : null,
+        rp.truncated || rp.capped ? el('p', { class: 'note', 'data-rp-truncated': '' }, REPO_TEXT.truncated) : null,
+        rp.dropped > 0 ? el('p', { class: 'note' }, '서버가 보낸 항목 ' + rp.dropped + '개는 모양이 맞지 않아 보이지 않습니다') : null,
+      ];
+    }
+    return addPage([
+      el('div', { class: ['form', 'ui-rp-tools'] }, [
+        el('div', { class: 'field' }, [el('label', { for: 'rp-provider' }, '제공자'), rp.sel]),
+        el('div', { class: 'field' }, [el('label', { for: 'rp-search' }, '찾기'), rp.input,
+          el('span', { class: 'hint', id: 'rp-search-hint' }, '경로·이름 일부. 입력을 멈추거나 Enter를 누르면 찾습니다')]),
+      ]),
+      rp.note ? el('p', { class: ['note', 'err'], role: 'alert', 'data-rp-error': 'pick' }, rp.note) : null,
+      ...body,
+      tail,
+    ]);
+  }
+
+  // repoItem: one repository. A row that can be linked is one button (the whole row); a row that can not
+  // (already a project here, or archived on GitHub) is a disabled button with the reason as text under it.
+  function repoItem(r, i, kind) {
+    const why = r.added ? REPO_TEXT.added : r.archived === true ? REPO_TEXT.archived : null;
+    const badges = [];
+    if (r.added) badges.push(el('span', { class: ['chip', 'c-done', 'ui-rp-badge'], 'data-badge': 'added' }, r.project ? '이미 추가됨 · ' + r.project : '이미 추가됨'));
+    if (kind === 'github' && r.private === true) badges.push(el('span', { class: ['chip', 'c-idle', 'ui-rp-badge'], 'data-badge': 'private' }, '비공개'));
+    if (kind === 'github' && r.private === false) badges.push(el('span', { class: ['chip', 'c-run', 'ui-rp-badge'], 'data-badge': 'public' }, '공개'));
+    if (kind === 'github' && r.archived === true) badges.push(el('span', { class: ['chip', 'c-wait', 'ui-rp-badge'], 'data-badge': 'archived' }, '보관됨'));
+    const name = inline(r.name, 200);
+    return el('li', { class: ['ui-rp-row', why ? 'is-off' : null], 'data-rp-row': r.path }, [
+      el('button', {
+        type: 'button', class: 'ui-rp-pick', disabled: !!why || flow.busy, 'aria-describedby': why ? 'rp-why-' + i : null, 'data-focus-key': 'rp-row-' + i,
+        on: { click: () => pickRepo(r) },
+      }, [
+        el('span', { class: 'ui-rp-main' }, [
+          el('span', { class: 'ui-code', title: r.path }, r.path),
+          name !== '' ? el('span', { class: 'ui-rp-name' }, name) : null,
+        ]),
+        badges.length ? el('span', { class: 'ui-rp-badges' }, badges) : null,
+      ]),
+      why ? el('p', { class: 'ui-rp-why', id: 'rp-why-' + i }, why) : null,
+    ]);
+  }
+
   function renderForm() {
     const f = st.form;
+    if (!f) {
+      // nothing to register here, or the folders could not be read (docs/54: the tabs stay)
+      const n = st.folderNote || { error: false, text: '' };
+      return addPage([
+        el('p', { class: n.error ? ['note', 'err'] : 'note', role: n.error ? 'alert' : 'status', 'data-folder-note': n.error ? 'error' : 'empty' }, n.text),
+        el('div', { class: 'ui-actions' }, [
+          n.retry ? el('button', { type: 'button', class: 'btn', 'data-focus-key': 'folder-retry', disabled: st.busy, on: { click: startRegister } }, '다시 시도') : null,
+          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'cancel', on: { click: toList } }, '취소'),
+        ]),
+      ]);
+    }
     const field = (labelText, id, control, hint) => el('div', { class: 'field' }, [
       el('label', { for: id }, labelText), control, hint ? el('span', { class: 'hint' }, hint) : null,
     ]);
-    return el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-projects' }, '프로젝트 추가'),
-      el('p', { class: 'lead' }, '허용된 폴더 안의 저장소를 프로젝트로 등록합니다'),
+    return addPage([
       el('div', { class: 'form' }, [
         field('저장소', 'p-cand', f.cand, '아직 등록되지 않은 저장소만 나옵니다.'),
         field('프로젝트 ID', 'p-id', f.id, '소문자·숫자·하이픈, 40자 이내'),

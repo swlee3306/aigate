@@ -326,7 +326,7 @@ export function pageItems(page, pages) {
   return out;
 }
 
-// renderPager: «  ‹  1 2 3 … N  ›  » and "21–40 / 총 72건". The current page
+// renderPager: «  ‹  1 2 3 … N  ›  » and "21–40 / 총 72건" ("총 72건 이상" with more: true). The current page
 // has aria-current="page"; ends are disabled at the bounds; onPage(n) gets
 // the page asked for. Buttons carry data-focus-key so a repaint keeps focus.
 export function renderPager(st) {
@@ -339,7 +339,8 @@ export function renderPager(st) {
     type: 'button', class: ['ui-pager-btn', 'ui-pager-end'], 'aria-label': aria, 'data-focus-key': key, disabled: off,
     on: { click: () => go(n) },
   }, label);
-  const count = el('p', { class: 'ui-pager-count' }, total === 0 ? '0건' : st.from + '–' + st.to + ' / 총 ' + total + '건');
+  // more (docs/54): the list is read a page at a time and there is more to read, so the total is a floor
+  const count = el('p', { class: 'ui-pager-count' }, total === 0 ? '0건' : st.from + '–' + st.to + ' / 총 ' + total + (st.more === true ? '건 이상' : '건'));
   if (pages <= 1) return el('nav', { class: 'ui-pager', 'aria-label': '쪽 이동' }, count);
   const nums = pageItems(page, pages).map((x) => (x === ELLIPSIS
     ? el('span', { class: 'ui-pager-gap', 'aria-hidden': 'true' }, ELLIPSIS)
