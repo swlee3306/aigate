@@ -226,9 +226,9 @@ func TestDescribeGroupStates(t *testing.T) {
 	c.addRemoteProject("p1", "team/sub/app")
 	for path, want := range map[string]string{
 		// docs/55: an ok group that is not capped lists its contents
-		"team/sub":   `{"capped":false,"id":9,"inventory_incomplete":false,"name":"sub","path":"team/sub","project_count":0,"projects":[],"registered_projects":1,"state":"ok","subgroup_count":0,"subgroups":[],"tool_created":true}`,
-		"arch":       `{"capped":false,"id":41,"inventory_incomplete":false,"name":"arch","path":"arch","project_count":2,"projects":["arch/a00","arch/a01"],"registered_projects":0,"state":"ok","subgroup_count":1,"subgroups":["arch/s00"],"tool_created":false}`,
-		"full":       `{"capped":true,"id":40,"name":"full","path":"full","project_count":100,"registered_projects":0,"state":"ok","subgroup_count":3,"tool_created":false}`,
+		"team/sub":   `{"capped":false,"id":9,"inventory_incomplete":false,"name":"sub","path":"team/sub","project_count":0,"projects":[],"registered":[{"id":"p1","remote_path":"team/sub/app"}],"registered_foreign":false,"registered_projects":1,"state":"ok","subgroup_count":0,"subgroups":[],"tool_created":true}`,
+		"arch":       `{"capped":false,"id":41,"inventory_incomplete":false,"name":"arch","path":"arch","project_count":2,"projects":["arch/a00","arch/a01"],"registered":[],"registered_foreign":false,"registered_projects":0,"state":"ok","subgroup_count":1,"subgroups":["arch/s00"],"tool_created":false}`,
+		"full":       `{"capped":true,"id":40,"name":"full","path":"full","project_count":100,"registered":[],"registered_foreign":false,"registered_projects":0,"state":"ok","subgroup_count":3,"tool_created":false}`,
 		"ghost":      `{"capped":false,"id":0,"name":"","path":"ghost","project_count":0,"registered_projects":0,"state":"missing","subgroup_count":0,"tool_created":false}`,
 		"moved":      `{"capped":false,"id":0,"name":"","path":"moved","project_count":0,"registered_projects":0,"state":"missing","subgroup_count":0,"tool_created":false}`,
 		"gone":       `{"capped":false,"id":50,"name":"","path":"gone","project_count":0,"registered_projects":0,"state":"missing","subgroup_count":0,"tool_created":true}`,
@@ -324,10 +324,11 @@ func TestDeleteUnrecordedGroupRefusals(t *testing.T) {
 	c.refusedNoBurnGL("delete_group", a, "bad_request")
 	// a recorded group still takes its last segment, not the full path
 	c.refusedNoBurnGL("delete_group", c.delGroupArgs(func(f map[string]any) { f["confirm_name"] = "team/sub" }), "confirm_mismatch")
-	// a registered project inside an unrecorded group (case folded)
+	// a registered project inside an unrecorded group (case folded): docs/56,
+	// signed without it, the registry differs from what was signed
 	cc := newFreeGroup(t)
 	cc.addRemoteProject("inside", "Team/Free/app")
-	cc.refusedNoBurnGL("delete_group", cc.freeArgs(nil), "group_in_use")
+	cc.refusedNoBurnGL("delete_group", cc.freeArgs(nil), "group_changed")
 
 	// after the signature: ID burnt, no DELETE, registry unchanged
 	for name, tc := range map[string]struct {
@@ -419,7 +420,7 @@ func TestDescribeGroupListsTheContents(t *testing.T) {
 	before := len(c.gl.all())
 	got := describe(t, c, "team/sub")
 	if want := `{"capped":false,"id":9,"inventory_incomplete":false,"name":"sub","path":"team/sub","project_count":3,` +
-		`"projects":["team/sub/a00","team/sub/p00","team/sub/p01"],"registered_projects":0,"state":"ok","subgroup_count":2,` +
+		`"projects":["team/sub/a00","team/sub/p00","team/sub/p01"],"registered":[],"registered_foreign":false,"registered_projects":0,"state":"ok","subgroup_count":2,` +
 		`"subgroups":["team/sub/s00","team/sub/s01"],"tool_created":false}`; got != want {
 		t.Fatalf("describe\n%s\nwant\n%s", got, want)
 	}
@@ -437,7 +438,7 @@ func TestDescribeGroupListsTheContents(t *testing.T) {
 	c.gl.mu.Unlock()
 	got = describe(t, c, "team/sub")
 	if want := `{"capped":false,"id":9,"inventory_incomplete":true,"name":"sub","path":"team/sub","project_count":7,` +
-		`"projects":["team/sub/a00","team/sub/p00","team/sub/p01"],"registered_projects":0,"state":"ok","subgroup_count":4,` +
+		`"projects":["team/sub/a00","team/sub/p00","team/sub/p01"],"registered":[],"registered_foreign":false,"registered_projects":0,"state":"ok","subgroup_count":4,` +
 		`"subgroups":["team/sub/s00","team/sub/s01"],"tool_created":false}`; got != want {
 		t.Fatalf("describe\n%s\nwant\n%s", got, want)
 	}
