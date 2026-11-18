@@ -204,6 +204,21 @@ func ValidRemotePathForKind(kind, p string) bool {
 	return false
 }
 
+// docs/54: the repository picker (broker op list_provider_repos, orchd GET
+// /api/v1/providers/{id}/repos). A search is empty or 1 to 100 of
+// [A-Za-z0-9 ._/-] (nothing that would need care in a URL query beyond the
+// encoding the clients always do); pages are 1 to RepoListMaxPage of
+// RepoListPerPage repositories.
+const (
+	RepoListMaxPage = 50
+	RepoListPerPage = 50
+)
+
+var repoSearchRE = regexp.MustCompile(`^[A-Za-z0-9 ._/-]{1,100}$`)
+
+// ValidRepoSearch reports whether s is a repository picker search ("" = none).
+func ValidRepoSearch(s string) bool { return s == "" || repoSearchRE.MatchString(s) }
+
 // ValidProviderID reports whether s is a provider id.
 func ValidProviderID(s string) bool { return providerIDRE.MatchString(s) }
 
