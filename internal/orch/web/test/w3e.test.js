@@ -315,7 +315,8 @@ test('TestProviderKindGitHubFormDefaults', async () => {
   assert.equal(byId(ctx.root, 'pv-ssh').value, 'ssh://git@github.com');
   const toks = optionValues(byId(ctx.root, 'pv-token')).sort();
   assert.deepEqual(toks, ['github-main', 'github-old'], 'usable github tokens only: not github-lost (unusable), not gitlab, not openai');
-  assert.ok(!text(byId(ctx.root, 'pv-token')).includes('Gh77'), 'no token value or tail in the select');
+  // docs/58 phase 3: the label shows the last 4 characters (text only), never more of the value
+  assert.ok(text(byId(ctx.root, 'pv-token')).includes('끝 4자 Gh77'), 'the label names the last 4');
   // back to gitlab: the github defaults are not left behind
   setKind(ctx, 'gitlab');
   assert.equal(byId(ctx.root, 'pv-base').value, '');

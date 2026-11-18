@@ -102,7 +102,7 @@ test('TestChecklistEveryCombination', () => {
   const no = { tokens: ok({ tokens: [] }), providers: ok({ providers: [] }), registry: ok({ projects: [{ id: 'local', provider: null, gitlab: null }] }), tasks: ok([]) };
   const keys = ['tokens', 'providers', 'registry', 'tasks'];
   const steps = ['tokens', 'providers', 'projects', 'tasks'];
-  const hrefs = { tokens: '#/tokens', providers: '#/providers', projects: '#/projects', tasks: '#/new' };
+  const hrefs = { tokens: '#/connections/tokens', providers: '#/connections/providers', projects: '#/projects', tasks: '#/tasks/new' };
   for (let m = 0; m < 16; m++) {
     const src = {};
     keys.forEach((k, i) => { src[k] = (m >> i) & 1 ? yes[k] : no[k]; });
@@ -191,7 +191,7 @@ test('TestTodoCardsCountsAndLinks', async () => {
   const want = {
     approvals: ['2', '승인 대기 2건', '#/approvals'],
     repair: ['1', '복구할 수 있는 실패 1건', '#/tasks/51'],
-    expiry: ['2', '토큰 만료 임박·만료 2개', '#/tokens'],
+    expiry: ['2', '토큰 만료 임박·만료 2개', '#/connections/tokens'],
     orphans: ['1', '중단된 생성·연결 1건', '#/projects'],
     running: ['2', '진행 중인 작업 2건', '#/tasks'],
   };
@@ -393,7 +393,7 @@ test('TestHomeHostileStringsStayText', async () => {
   assert.equal(findAll(ctx.root, (e) => !['MAIN', 'DIV', 'SECTION', 'ASIDE', 'H1', 'H2', 'P', 'SPAN', 'STRONG', 'OL', 'UL', 'LI', 'A', 'BUTTON'].includes(e.tagName)).length, 0);
   assert.ok(!s.includes('onerror') && !s.includes('‮'), 'no server text is drawn: counts and fixed words only');
   // every link goes to a fixed route or a checked task number
-  for (const a of findAll(ctx.root, (e) => e.tagName === 'A')) assert.match(a.getAttribute('href'), /^#\/(approvals|tasks(\/\d+)?|tokens|providers|projects|new)$/);
+  for (const a of findAll(ctx.root, (e) => e.tagName === 'A')) assert.match(a.getAttribute('href'), /^#\/(approvals|tasks(\/\d+|\/new)?|connections\/(tokens|providers)|projects)$/);
   ctx.leave();
 });
 

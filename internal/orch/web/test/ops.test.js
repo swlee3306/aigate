@@ -17,11 +17,12 @@ const quota = (g, v) => ({ ...fx('ops.json'), cloud: { ...fx('ops.json').cloud, 
 const warns = (root) => byClass(root, 'quota-warn');
 
 test('route and view registration', () => {
-  assert.deepEqual(parseRoute('#/ops'), { name: 'ops', params: [] });
-  assert.deepEqual(parseRoute('#/new'), { name: 'new', params: [] });
-  assert.equal(parseRoute('#/ops/1').name, 'notfound');
-  assert.equal(navItem('ops'), 'ops');
-  assert.equal(navItem('new'), 'new');
+  assert.deepEqual(parseRoute('#/server'), { name: 'ops', params: [] });
+  assert.deepEqual(parseRoute('#/ops'), { name: 'ops', params: [] }); // old address
+  assert.deepEqual(parseRoute('#/tasks/new'), { name: 'new', params: [] });
+  assert.equal(parseRoute('#/server/1').name, 'notfound');
+  assert.equal(navItem('ops'), 'server');
+  assert.equal(navItem('new'), 'tasks');
   assert.equal(getView('ops'), opsView);
 });
 

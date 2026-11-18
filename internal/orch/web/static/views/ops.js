@@ -1,4 +1,4 @@
-// ops.js: server status (#/ops) from GET /api/v1/ops. The cloud block has
+// ops.js: server status (#/server) from GET /api/v1/ops. The cloud block has
 // four states and a failure of it is NOT a failure of the page: absent (no
 // supplier), {ok:false, code}, ok with an unreadable VM ("unknown"), ok.
 // Polled slowly (the server caches the cloud picture for 60 s and /ops may

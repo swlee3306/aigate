@@ -1237,7 +1237,7 @@ export function projectsView(ctx) {
     st.busy = false;
     const provs = r && Array.isArray(r.providers) ? r.providers.filter(usableProvider).slice(0, 50) : [];
     if (provs.length === 0) {
-      st.note = { error: false, text: '등록된 제공자가 없습니다. 먼저 제공자를 추가하세요.', link: '#/providers' };
+      st.note = { error: false, text: '등록된 제공자가 없습니다. 먼저 제공자를 추가하세요.', link: '#/connections/providers' };
       paint();
       return null;
     }
@@ -2357,7 +2357,7 @@ export function projectsView(ctx) {
       ]), tail]);
     }
     if (rp.provStatus === 'none') {
-      return addPage([el('p', { class: 'note', role: 'status' }, [REPO_TEXT.noProviders, ' ', el('a', { href: '#/providers' }, '제공자 화면')]), tail]);
+      return addPage([el('p', { class: 'note', role: 'status' }, [REPO_TEXT.noProviders, ' ', el('a', { href: '#/connections/providers' }, '제공자 화면')]), tail]);
     }
     const q = rp.query;
     const kind = q ? kindFor(q.id) : undefined;

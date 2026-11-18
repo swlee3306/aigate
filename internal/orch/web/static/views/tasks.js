@@ -142,10 +142,14 @@ function row(t, opts) {
 // onPick(id)}; unknown shapes are tolerated (non-array -> empty).
 export function renderTasks(tasks, opts) {
   opts = opts || {};
-  const head = (sub) => el('div', { class: 'ui-page-head' }, el('div', {}, [
-    el('h1', { id: 'h-tasks' }, '작업'),
-    el('p', { class: 'ui-sub' }, sub),
-  ]));
+  // docs/58: the 새 작업 button lives here (the menu item is gone)
+  const head = (sub) => el('div', { class: 'ui-page-head' }, [
+    el('div', {}, [
+      el('h1', { id: 'h-tasks' }, '작업'),
+      el('p', { class: 'ui-sub' }, sub),
+    ]),
+    el('div', { class: 'ui-actions' }, [el('a', { class: ['btn', 'primary'], href: '#/tasks/new', 'data-focus-key': 'new-task' }, '새 작업')]),
+  ]);
   if (opts.loading) {
     return el('div', { class: ['panel', 'canvas', 'ui-list-page'] }, [
       head('불러오는 중…'),

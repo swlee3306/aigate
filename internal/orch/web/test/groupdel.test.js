@@ -905,7 +905,7 @@ test('TestProviderSavedOffersItsGroups', async () => {
   await until(() => byLabel(ctx.root, '패스키로 승인').length === 1 && !byLabel(ctx.root, '패스키로 승인')[0].hasAttribute('disabled'), 'confirm');
   click(byLabel(ctx.root, '패스키로 승인')[0]);
   await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'saved');
-  const go = byLabel(ctx.root, '이 제공자의 그룹 보기')[0];
+  const go = byLabel(ctx.root, '그룹 보기')[0];
   assert.ok(go);
   click(go);
   await until(() => !!panelHost() && gvPaths().length > 0, 'panel after save');
