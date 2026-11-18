@@ -6,11 +6,13 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "team",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "7",
         "group_path": "team"
       },
-      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"team\",\"group_id\":\"7\",\"group_path\":\"team\"},\"subject\":\"gl\"}",
-      "change": "c968499f520019c143cce918393dae849ec863af30bda07fe5acea7ebd13a3ee"
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"team\",\"expected_projects\":\"0\",\"expected_subgroups\":\"0\",\"group_id\":\"7\",\"group_path\":\"team\"},\"subject\":\"gl\"}",
+      "change": "a1ede20c14d14224ba0822fe19443a1c0d2acf85d5f608f2d329184698edde26"
     },
     {
       "name": "nested",
@@ -18,11 +20,13 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "sub",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "9",
         "group_path": "team/sub"
       },
-      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"sub\",\"group_id\":\"9\",\"group_path\":\"team/sub\"},\"subject\":\"gl\"}",
-      "change": "05ddfaf4a911178cc5b5d4803ea258bceca0ba696f65d211ab5160b2c98abf01"
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"sub\",\"expected_projects\":\"0\",\"expected_subgroups\":\"0\",\"group_id\":\"9\",\"group_path\":\"team/sub\"},\"subject\":\"gl\"}",
+      "change": "34e6198edfb2aa31eacc7b6aba55802e116eb12df907ccf48405318be46720ba"
     },
     {
       "name": "four deep, max id",
@@ -30,11 +34,13 @@
       "subject": "corp-gitlab",
       "fields": {
         "confirm_name": "d4",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "999999999999999",
         "group_path": "a1/b2/c3/d4"
       },
-      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"d4\",\"group_id\":\"999999999999999\",\"group_path\":\"a1/b2/c3/d4\"},\"subject\":\"corp-gitlab\"}",
-      "change": "2a284f497bda0b08e5a5ee91be5accaafd13929202177723171d195dc4dfae9c"
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"d4\",\"expected_projects\":\"0\",\"expected_subgroups\":\"0\",\"group_id\":\"999999999999999\",\"group_path\":\"a1/b2/c3/d4\"},\"subject\":\"corp-gitlab\"}",
+      "change": "6c18f6f2578faaaea20152a34da0db9a667b12846464e2e9357af134fd55e429"
     },
     {
       "name": "full path confirm",
@@ -42,11 +48,13 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "team/sub",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "9",
         "group_path": "team/sub"
       },
-      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"team/sub\",\"group_id\":\"9\",\"group_path\":\"team/sub\"},\"subject\":\"gl\"}",
-      "change": "5af40a9cf6a68a2cc6e575096d027d4fe03f89cbd31f043fc3a6d3b911124c17"
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"team/sub\",\"expected_projects\":\"0\",\"expected_subgroups\":\"0\",\"group_id\":\"9\",\"group_path\":\"team/sub\"},\"subject\":\"gl\"}",
+      "change": "224f3508f1d176b06d10ac71a316def6c82c4633a9343fd37ec0d0aeee84250d"
     },
     {
       "name": "full path confirm, four deep",
@@ -54,51 +62,97 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "a1/b2/c3/d4",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "12",
         "group_path": "a1/b2/c3/d4"
       },
-      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"a1/b2/c3/d4\",\"group_id\":\"12\",\"group_path\":\"a1/b2/c3/d4\"},\"subject\":\"gl\"}",
-      "change": "f3f627e7f949adc3c2d49c5f8104360e5c4060d925a80035369399f242d68358"
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"a1/b2/c3/d4\",\"expected_projects\":\"0\",\"expected_subgroups\":\"0\",\"group_id\":\"12\",\"group_path\":\"a1/b2/c3/d4\"},\"subject\":\"gl\"}",
+      "change": "c4e773b6ac7d1aa24e93fe43b27a7912274645c0fcaf4fa0498b11def979a52c"
+    },
+    {
+      "name": "contents 3/2",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "3",
+        "expected_subgroups": "2",
+        "group_id": "9",
+        "group_path": "team/sub"
+      },
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"team/sub\",\"expected_projects\":\"3\",\"expected_subgroups\":\"2\",\"group_id\":\"9\",\"group_path\":\"team/sub\"},\"subject\":\"gl\"}",
+      "change": "cb4501e8d2c99a6bf48041c7fa404cef94db5c8ff0d3d5e889e45a4e04d7a275"
+    },
+    {
+      "name": "contents 99/99",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "99",
+        "expected_subgroups": "99",
+        "group_id": "9",
+        "group_path": "team/sub"
+      },
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"team/sub\",\"expected_projects\":\"99\",\"expected_subgroups\":\"99\",\"group_id\":\"9\",\"group_path\":\"team/sub\"},\"subject\":\"gl\"}",
+      "change": "b2c63b409c8520a39c433b50140e3eadf43ed788a9d6b5a48d6f0f8f74e5b047"
     }
   ],
   "messages": [
     {
       "name": "top level",
-      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: c968499f520019c143cce918393dae849ec863af30bda07fe5acea7ebd13a3ee\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
-      "digest": "b3d7a9c03539afc22c9f28d3521c8ec0eb7fdbdef481541035fc0d2facf1f67a",
-      "change": "c968499f520019c143cce918393dae849ec863af30bda07fe5acea7ebd13a3ee",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: a1ede20c14d14224ba0822fe19443a1c0d2acf85d5f608f2d329184698edde26\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "683490a2a8e33540470dd320f8f3ed23afea4a4ca4773752b915232e0669e013",
+      "change": "a1ede20c14d14224ba0822fe19443a1c0d2acf85d5f608f2d329184698edde26",
       "request": "00112233445566778899aabbccddeeff",
       "issued": "2026-11-18T10:04:05Z"
     },
     {
       "name": "nested",
-      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: 05ddfaf4a911178cc5b5d4803ea258bceca0ba696f65d211ab5160b2c98abf01\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
-      "digest": "ce06e11b591796f0244365970b257835b8d5b4a63331d6270eb3a5beed863ede",
-      "change": "05ddfaf4a911178cc5b5d4803ea258bceca0ba696f65d211ab5160b2c98abf01",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: 34e6198edfb2aa31eacc7b6aba55802e116eb12df907ccf48405318be46720ba\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "62d14176323230e05786c32e9dcc7534811386c8b24610245d6ec893956da50b",
+      "change": "34e6198edfb2aa31eacc7b6aba55802e116eb12df907ccf48405318be46720ba",
       "request": "00112233445566778899aabbccddeeff",
       "issued": "2026-11-18T10:04:05Z"
     },
     {
       "name": "four deep, max id",
-      "text": "aigate-registry-v1\naction: delete_group\nsubject: corp-gitlab\nchange: 2a284f497bda0b08e5a5ee91be5accaafd13929202177723171d195dc4dfae9c\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
-      "digest": "6a705768d425bab73a9cc7b00aa2cb347cf6f6ddf0bed8bdab609c67b72cbe81",
-      "change": "2a284f497bda0b08e5a5ee91be5accaafd13929202177723171d195dc4dfae9c",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: corp-gitlab\nchange: 6c18f6f2578faaaea20152a34da0db9a667b12846464e2e9357af134fd55e429\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "89a6122809564fa89cd078643bd33790823e219de3958f4d8b008cd5ff06de65",
+      "change": "6c18f6f2578faaaea20152a34da0db9a667b12846464e2e9357af134fd55e429",
       "request": "00112233445566778899aabbccddeeff",
       "issued": "2026-11-18T10:04:05Z"
     },
     {
       "name": "full path confirm",
-      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: 5af40a9cf6a68a2cc6e575096d027d4fe03f89cbd31f043fc3a6d3b911124c17\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
-      "digest": "8a796373ef3a61387709d2776d30cc8b5e3cf06f7037212d19d6bc165d0dbb09",
-      "change": "5af40a9cf6a68a2cc6e575096d027d4fe03f89cbd31f043fc3a6d3b911124c17",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: 224f3508f1d176b06d10ac71a316def6c82c4633a9343fd37ec0d0aeee84250d\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "c0aafe5fbebfb3f39a00099dfa8400a92e52af6ddc9276b5bd6054848dc27edc",
+      "change": "224f3508f1d176b06d10ac71a316def6c82c4633a9343fd37ec0d0aeee84250d",
       "request": "00112233445566778899aabbccddeeff",
       "issued": "2026-11-18T10:04:05Z"
     },
     {
       "name": "full path confirm, four deep",
-      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: f3f627e7f949adc3c2d49c5f8104360e5c4060d925a80035369399f242d68358\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
-      "digest": "e480ce631c399c309f13572b39ccec1cd6c93a5e920e2c37bf7d8bc63ffc1c47",
-      "change": "f3f627e7f949adc3c2d49c5f8104360e5c4060d925a80035369399f242d68358",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: c4e773b6ac7d1aa24e93fe43b27a7912274645c0fcaf4fa0498b11def979a52c\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "74b4f04ad555f5316431c34faf02503ecf20f1ccd1e73a81233f03ce2f82744c",
+      "change": "c4e773b6ac7d1aa24e93fe43b27a7912274645c0fcaf4fa0498b11def979a52c",
+      "request": "00112233445566778899aabbccddeeff",
+      "issued": "2026-11-18T10:04:05Z"
+    },
+    {
+      "name": "contents 3/2",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: cb4501e8d2c99a6bf48041c7fa404cef94db5c8ff0d3d5e889e45a4e04d7a275\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "f340c51e4b95daad8b1b5ae714c4fdc7b205568c53be1c56e4cbf2b4964447e8",
+      "change": "cb4501e8d2c99a6bf48041c7fa404cef94db5c8ff0d3d5e889e45a4e04d7a275",
+      "request": "00112233445566778899aabbccddeeff",
+      "issued": "2026-11-18T10:04:05Z"
+    },
+    {
+      "name": "contents 99/99",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: b2c63b409c8520a39c433b50140e3eadf43ed788a9d6b5a48d6f0f8f74e5b047\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "f8612e9119c3c906e4d5e1d35f8d5d69a94ac181e3f879df7ecae694169f0029",
+      "change": "b2c63b409c8520a39c433b50140e3eadf43ed788a9d6b5a48d6f0f8f74e5b047",
       "request": "00112233445566778899aabbccddeeff",
       "issued": "2026-11-18T10:04:05Z"
     }
@@ -110,6 +164,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "team",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "0",
         "group_path": "team"
       }
@@ -120,6 +176,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "team",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "07",
         "group_path": "team"
       }
@@ -130,6 +188,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "team",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "1234567890123456",
         "group_path": "team"
       }
@@ -140,6 +200,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "team",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "7",
         "group_path": "Team"
       }
@@ -150,6 +212,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "e5",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "7",
         "group_path": "a1/b2/c3/d4/e5"
       }
@@ -160,6 +224,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "x",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "7",
         "group_path": "team/../x"
       }
@@ -170,6 +236,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "team/sub/",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "9",
         "group_path": "team/sub"
       }
@@ -180,6 +248,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "/team/sub",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "9",
         "group_path": "team/sub"
       }
@@ -190,6 +260,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "team//sub",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "9",
         "group_path": "team/sub"
       }
@@ -200,6 +272,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "Team/sub",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "9",
         "group_path": "team/sub"
       }
@@ -210,6 +284,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "a1/b2/c3/d4/e5",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "9",
         "group_path": "a1/b2/c3/d4"
       }
@@ -220,6 +296,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "team/../sub",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "9",
         "group_path": "team/sub"
       }
@@ -230,6 +308,8 @@
       "subject": "gl",
       "fields": {
         "confirm_name": "",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "9",
         "group_path": "team/sub"
       }
@@ -240,6 +320,8 @@
       "subject": "GL",
       "fields": {
         "confirm_name": "team",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "7",
         "group_path": "team"
       }
@@ -251,8 +333,164 @@
       "fields": {
         "also_local": true,
         "confirm_name": "team",
+        "expected_projects": "0",
+        "expected_subgroups": "0",
         "group_id": "7",
         "group_path": "team"
+      }
+    },
+    {
+      "name": "projects 100",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "100",
+        "expected_subgroups": "0",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "subgroups 100",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "0",
+        "expected_subgroups": "100",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "projects leading zero",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "01",
+        "expected_subgroups": "0",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "subgroups leading zero",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "0",
+        "expected_subgroups": "01",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "projects negative",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "-1",
+        "expected_subgroups": "0",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "subgroups negative",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "0",
+        "expected_subgroups": "-1",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "projects empty",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "",
+        "expected_subgroups": "0",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "subgroups empty",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "0",
+        "expected_subgroups": "",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "projects not a number",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "three",
+        "expected_subgroups": "0",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "subgroups not a number",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "0",
+        "expected_subgroups": "2x",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "projects a JSON number",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": 3,
+        "expected_subgroups": "0",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "projects missing",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_subgroups": "0",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "subgroups missing",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "expected_projects": "0",
+        "group_id": "9",
+        "group_path": "team/sub"
       }
     }
   ]

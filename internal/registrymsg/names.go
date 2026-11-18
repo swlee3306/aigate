@@ -21,6 +21,8 @@ var (
 	// It needs at least two characters. localhost-like or reserved-looking
 	// names are not special here.
 	nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,39}$`)
+	// docs/55 (X-D1): a signed count of a group's contents, 0..99
+	expectedCountRE = regexp.MustCompile(`^(0|[1-9][0-9]?)$`)
 
 	hostLabelRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 )
@@ -228,6 +230,12 @@ func ValidProviderID(s string) bool { return providerIDRE.MatchString(s) }
 // broker reports that as gitlab_refused (C3). A local list would be stale and
 // would be coupled to loading an existing registry.
 func ValidName(s string) bool { return nameRE.MatchString(s) }
+
+// ValidExpectedCount reports whether s is a signed count of delete_group
+// (expected_projects, expected_subgroups): a decimal 0..99 without a sign or a
+// leading zero (docs/55 X-D1). 100 or more is never signed: such a group is
+// too large to bound exactly.
+func ValidExpectedCount(s string) bool { return expectedCountRE.MatchString(s) }
 
 // ValidGroupPath reports whether s is a slash-separated group path of 1 to
 // MaxGroupDepth segments, each a ValidName, with no leading, trailing or

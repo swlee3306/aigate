@@ -143,8 +143,11 @@ var schema = map[string]map[string]fieldKind{
 	// docs/52 (G-D4): all three fields are strings; group_id is the decimal
 	// GitLab group id, confirm_name the typed confirmation: the last segment of
 	// group_path (a recorded group) or the full group path (docs/53: a group
-	// this tool did not create).
-	ActionDeleteGroup: {"group_path": kindString, "group_id": kindString, "confirm_name": kindString},
+	// this tool did not create). docs/55 (X-D1): expected_projects and
+	// expected_subgroups are the counts the signer saw (ValidExpectedCount);
+	// the broker deletes only when the live counts equal them exactly.
+	ActionDeleteGroup: {"group_path": kindString, "group_id": kindString, "confirm_name": kindString,
+		"expected_projects": kindString, "expected_subgroups": kindString},
 }
 
 // optionalFields lists, per action, fields a change MAY carry on top of its
@@ -240,6 +243,8 @@ func validateNewField(action, name, s string) error {
 		ok = ValidRemoteID(s) // a positive decimal of at most 15 digits, no leading zero
 	case ActionDeleteGroup + ".confirm_name":
 		ok = ValidGroupPath(s) // one segment or a full group path (docs/53); one segment is a group path too
+	case ActionDeleteGroup + ".expected_projects", ActionDeleteGroup + ".expected_subgroups":
+		ok = ValidExpectedCount(s)
 	}
 	if !ok {
 		return errors.New("registrymsg: bad " + name)
