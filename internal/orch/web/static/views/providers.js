@@ -100,6 +100,12 @@ export const DELETE_APPLY_TIMEOUT_MS = 130000;
 export const DELETE_PROPOSE_TIMEOUT_MS = 30000;
 export const REMOVAL_PREVIEW_TIMEOUT_MS = 30000;
 export const ATTACH_APPLY_TIMEOUT_MS = 130000;
+// docs/52: the groups this tool created. Reading the list waits for the broker's live GitLab reads
+// (broker 60 s, orchd 70 s); the propose reads that list again, and the apply reads it and then waits
+// for the delete (orchd up to 70 s + 55 s). The browser outwaits all of them.
+export const CREATED_GROUPS_TIMEOUT_MS = 80000;
+export const GROUP_DELETE_PROPOSE_TIMEOUT_MS = 80000;
+export const GROUP_DELETE_APPLY_TIMEOUT_MS = 130000;
 
 const MAX_PREVIEW_LINES = 14;
 const MAX_PREVIEW_CHARS = 600;
@@ -915,6 +921,10 @@ export function makeFlow(ctx, cfg) {
   let signerP = null;
   const gone = () => !!(ctx.signal && ctx.signal.aborted);
   const changed = () => { if (!gone()) cfg.onChange(); };
+  // cfg.requestFor(phase, sent, signed): {path, body, timeoutMs} of the propose ('propose') or the apply
+  // ('apply', signed = {change, request, issued, signature}) for an endpoint whose body is not the
+  // generic {action, subject, fields} one (docs/52 group delete). Absent: the generic endpoints.
+  const req = (phase, sent, signed) => (cfg.requestFor ? cfg.requestFor(phase, sent, signed) : null);
 
   f.reset = () => {
     propSeq++; // an answer still in flight is for an abandoned change
@@ -953,7 +963,9 @@ export function makeFlow(ctx, cfg) {
     changed();
     let resp;
     try {
-      resp = await ctx.post(proposePath(sent.action), sent, { noRetry429: true, timeoutMs: proposeTimeout(sent.action) });
+      const r = req('propose', sent, null);
+      resp = r ? await ctx.post(r.path, r.body, { noRetry429: true, timeoutMs: r.timeoutMs })
+        : await ctx.post(proposePath(sent.action), sent, { noRetry429: true, timeoutMs: proposeTimeout(sent.action) });
     } catch (err) {
       if (gone() || my !== propSeq) return;
       f.busy = false;
@@ -1019,10 +1031,11 @@ export function makeFlow(ctx, cfg) {
     f.note = null;
     f.result = null;
     changed();
-    const timeoutMs = applyTimeout(cur.sent.action);
+    const r = req('apply', cur.sent, { change: body.change, request: body.request, issued: body.issued, signature });
+    const timeoutMs = r ? r.timeoutMs : applyTimeout(cur.sent.action);
     let data;
     try {
-      data = await ctx.post(applyPath(cur.sent.action), body, { noRetry429: true, timeoutMs });
+      data = await ctx.post(r ? r.path : applyPath(cur.sent.action), r ? r.body : body, { noRetry429: true, timeoutMs });
     } catch (err) {
       if (gone()) return;
       f.busy = false;
@@ -1099,6 +1112,93 @@ export { TEXT as FLOW_TEXT };
 
 export const EDIT_WARNING = '서명하면 이 제공자를 쓰는 모든 프로젝트의 만들기·복제·게시에 바로 적용됩니다\n토큰을 바꾸면 새 토큰의 권한이 적용됩니다. 사용 중인 제공자는 주소를 바꿀 수 없습니다';
 
+// --- docs/52: the GitLab groups this tool created -------------------------------
+// A list per GitLab provider (GET .../created-groups) and an INLINE signed delete (docs/51 D-8: a step
+// with a passkey signature is never a dialog). One press of the sign button runs
+// propose -> the same checks as every signed change (analyze: the echoed fields, the browser's own
+// change hash, the message) -> passkey -> apply. Only an ok, empty, not capped group offers it.
+
+export const GROUP_STATES = ['ok', 'missing', 'changed', 'unknown'];
+export const GROUP_STATE_LABEL = { ok: '있음', missing: '없음', changed: '바뀜', unknown: '확인 불가' };
+const GROUP_STATE_CHIP = { ok: 'c-done', missing: 'c-fail', changed: 'c-fail', unknown: 'c-idle' };
+const GROUP_COUNT_MAX = 1000;
+export const GROUP_DEL_OK = '삭제를 요청했습니다. GitLab이 잠시 뒤 지웁니다';
+export const GROUP_DEL_UNKNOWN = '그룹이 지워졌는지 알 수 없습니다(결과 불명). 자동으로 다시 시도하지 않았습니다\n목록을 다시 읽었습니다. 그룹이 아직 있는지 목록과 GitLab에서 확인하세요';
+export const GROUP_DEL_GENERIC = '그룹을 지우지 못했습니다\n목록을 다시 읽어 확인하세요';
+export const GROUP_LIST_FAILED = '이 제공자의 그룹 목록을 불러오지 못했습니다';
+export const GROUP_LIST_EMPTY = '이 도구로 만든 그룹이 없습니다';
+export const GROUP_LIST_NOTE = '이 기능이 생기기 전에 만든 그룹은 기록이 없어 여기에 나오지 않습니다. 그런 그룹은 GitLab에서 직접 지우세요';
+
+// GROUP_DEL_TEXT: one fixed sentence per code the group delete endpoints answer (never the server's words).
+// Signing codes not listed here use ERROR_TEXT (the same sentences as every other signed change).
+export const GROUP_DEL_TEXT = {
+  not_created_by_tool: '이 도구가 만든 그룹이라는 기록이 없어 지울 수 없습니다. 아무것도 지우지 않았습니다\n기록이 없는 그룹은 GitLab에서 직접 지우세요',
+  remote_changed: 'GitLab의 그룹이 기록과 다릅니다(이미 지워졌거나 경로가 바뀜). 아무것도 지우지 않았습니다\n목록을 다시 읽어 확인하세요',
+  provider_unreachable: 'GitLab에서 그룹의 지금 상태를 읽지 못했습니다. 아무것도 지우지 않았습니다\n잠시 후 다시 시도하세요',
+  group_not_empty: '그룹 안에 프로젝트나 하위 그룹이 있어 지울 수 없습니다. 아무것도 지우지 않았습니다',
+  confirm_mismatch: '입력한 이름이 그룹 이름과 글자 그대로 같지 않습니다. 아무것도 지우지 않았습니다',
+  group_in_use: '등록된 프로젝트의 원격 저장소가 이 그룹 안에 있어 지울 수 없습니다. 아무것도 지우지 않았습니다',
+  change_mismatch: '서명한 내용과 서버가 지금 계산한 내용이 다릅니다. 아무것도 지우지 않았습니다\n목록을 다시 읽고 처음부터 하세요',
+  not_signed: '서명이 없는 요청이라 거부되었습니다. 아무것도 지우지 않았습니다',
+  bad_request: '요청 형식이 올바르지 않아 거부되었습니다. 아무것도 지우지 않았습니다',
+  delete_group_partial: GROUP_DEL_UNKNOWN,
+  outcome_unknown: GROUP_DEL_UNKNOWN,
+  remove_refused: 'GitLab이 그룹 삭제를 받아들이지 않아 아무것도 지우지 않았습니다\n토큰 권한과 GitLab 설정을 확인하세요',
+  provider_rate_limited: 'GitLab의 요청 한도에 걸려 아무것도 지우지 않았습니다. 자동으로 다시 시도하지 않았습니다\n한참 뒤에 다시 시도하세요',
+  delete_rate_limited: '서버 전체의 그룹 삭제 횟수 한도(시간당)에 걸렸습니다. 아무것도 지우지 않았습니다\n나중에 다시 시도하세요',
+  busy: '같은 그룹에 다른 변경이 진행 중입니다. 아무것도 지우지 않았습니다\n잠시 후 다시 시도하세요',
+  project_rate_limited: '요청이 너무 잦아 시간당 한도에 걸렸습니다. 아무것도 지우지 않았습니다\n잠시 후 다시 시도하세요',
+  not_supported_for_provider: 'GitLab 제공자에서만 이 도구가 만든 그룹을 지울 수 있습니다. 아무것도 지우지 않았습니다',
+};
+// The two answers that mean "it may have been deleted": never retried, the list is read again.
+const GROUP_DEL_UNKNOWN_CODES = ['delete_group_partial', 'outcome_unknown'];
+
+// groupDelUnknown: the delete may or may not have happened (a timeout, a gateway answer, or the two codes above).
+export const groupDelUnknown = (err) => !!err && (GROUP_DEL_UNKNOWN_CODES.includes(err.code) || isUnknown(err));
+
+// groupDelText: the fixed sentence of a failed propose or apply.
+export function groupDelText(err) {
+  const code = err && typeof err.code === 'string' ? err.code : '';
+  if (has(GROUP_DEL_TEXT, code)) return GROUP_DEL_TEXT[code];
+  if (has(ERROR_TEXT, code)) return ERROR_TEXT[code];
+  if (groupDelUnknown(err)) return GROUP_DEL_UNKNOWN;
+  return GROUP_DEL_GENERIC;
+}
+
+const countOk = (n) => Number.isSafeInteger(n) && n >= 0 && n <= GROUP_COUNT_MAX;
+
+// createdGroupRow: a row of GET .../created-groups as this page may use it, or null. The path and the
+// id go into requests and the signed fields, so they must have the exact shape the server enforces.
+export function createdGroupRow(g) {
+  if (!isObj(g) || !validGroupPath(g.path) || !Number.isSafeInteger(g.id) || !REMOTE_ID_RE.test(String(g.id)) || !GROUP_STATES.includes(g.state)) return null;
+  if (typeof g.created_at !== 'string' || typeof g.name !== 'string' || !countOk(g.project_count) || !countOk(g.subgroup_count) || typeof g.capped !== 'boolean') return null;
+  return { path: g.path, id: g.id, name: g.name, created_at: g.created_at, state: g.state, project_count: g.project_count, subgroup_count: g.subgroup_count, capped: g.capped };
+}
+
+// groupBlockReason: why the 삭제 button of a row is off (null: it is on).
+export function groupBlockReason(g) {
+  if (g.state === 'missing') return 'GitLab에 그룹이 없습니다';
+  if (g.state === 'changed') return '그룹이 바뀌었습니다';
+  if (g.state !== 'ok') return '지금 확인할 수 없습니다';
+  if (g.capped) return '100개 이상이라 비어 있는지 알 수 없습니다';
+  if (g.project_count > 0) return '프로젝트 ' + g.project_count + '개가 남아 있습니다';
+  if (g.subgroup_count > 0) return '하위 그룹이 남아 있습니다';
+  return null;
+}
+
+// groupLastName: the name typed as the confirmation, i.e. the last segment of the path.
+export const groupLastName = (path) => path.slice(path.lastIndexOf('/') + 1);
+
+// groupDelRequest: the propose/apply requests of a group delete (makeFlow cfg.requestFor). The
+// provider id was checked (PROVIDER_ID_RE) before the flow started; it is checked again here.
+export function groupDelRequest(phase, sent, signed) {
+  if (!PROVIDER_ID_RE.test(sent.subject)) throw new ChangeError('bad subject');
+  const base = '/api/v1/providers/' + sent.subject + '/created-groups/delete/';
+  const own = { path: sent.fields.group_path, confirm_name: sent.fields.confirm_name };
+  if (phase === 'propose') return { path: base + 'propose', body: own, timeoutMs: GROUP_DELETE_PROPOSE_TIMEOUT_MS };
+  return { path: base + 'apply', body: { ...own, change: signed.change, request: signed.request, issued: signed.issued, signature: signed.signature }, timeoutMs: GROUP_DELETE_APPLY_TIMEOUT_MS };
+}
+
 // --- the providers screen ----------------------------------------------------
 
 const ok = (b) => (b ? '예' : '아니오');
@@ -1131,8 +1231,10 @@ export function providersView(ctx) {
     edit: null, // the provider row an edit started from
     view: null,
     result: null,
+    groups: {}, // docs/52: provider id -> {status: loading|ok|failed, rows, dropped, note}
   };
   let listSeq = 0;
+  let gd = null; // docs/52: the open group delete panel {provider, row, input}
   const gone = () => !!(ctx.signal && ctx.signal.aborted);
   const flow = makeFlow(ctx, {
     onChange: () => {
@@ -1162,6 +1264,153 @@ export function providersView(ctx) {
       st.step = 'list';
       paint();
     }
+    // docs/52: each GitLab provider's created groups, read once per list load (never polled: every read
+    // spends a slot of the person's hourly group-read limit and asks GitLab live)
+    if (pr.status === 'fulfilled') {
+      const ids = new Set(gitlabProviders().map((p) => p.id));
+      for (const id of Object.keys(st.groups)) if (!ids.has(id)) delete st.groups[id];
+      if (gd && !ids.has(gd.provider)) closeGroupDelete();
+      await Promise.all([...ids].map((id) => loadGroups(id)));
+    }
+  }
+
+  // ---- docs/52: the groups this tool created ----
+  const gitlabProviders = () => (st.list || []).filter((p) => actionable(p) && p.kind === 'gitlab');
+
+  async function loadGroups(id) {
+    if (!PROVIDER_ID_RE.test(id)) return;
+    const prev = st.groups[id];
+    const my = (prev && prev.seq ? prev.seq : 0) + 1;
+    st.groups[id] = { status: 'loading', rows: prev ? prev.rows : [], dropped: 0, note: prev ? prev.note : null, seq: my };
+    if (st.step === 'list') paint();
+    let body;
+    let failed = false;
+    try {
+      body = await ctx.get('/api/v1/providers/' + id + '/created-groups', { timeoutMs: CREATED_GROUPS_TIMEOUT_MS });
+    } catch {
+      failed = true;
+    }
+    if (gone() || !st.groups[id] || st.groups[id].seq !== my) return;
+    const g = st.groups[id];
+    if (failed || !isObj(body) || body.provider !== id || !Array.isArray(body.groups)) {
+      Object.assign(g, { status: 'failed', rows: [] });
+    } else {
+      const raw = body.groups.slice(0, MAX_ROWS);
+      const rows = raw.map(createdGroupRow).filter((x) => x !== null);
+      Object.assign(g, { status: 'ok', rows, dropped: raw.length - rows.length });
+    }
+    // an open panel whose row is gone or no longer deletable closes (unless a signed step is running)
+    if (gd && gd.provider === id && !gflow.busy && gflow.phase !== 'sending') {
+      const now = g.rows.find((r) => r.path === gd.row.path && r.id === gd.row.id);
+      if (!now || groupBlockReason(now) !== null) closeGroupDelete();
+    }
+    if (st.step === 'list') paint();
+  }
+
+  const gflow = makeFlow(ctx, {
+    onChange: () => { if (st.step === 'list') paintKeep(); },
+    onResult: onGroupResult,
+    kindOf: () => 'gitlab',
+    failText: (err) => groupDelText(err),
+    failWhy: () => null,
+    requestFor: groupDelRequest,
+  });
+
+  // paintKeep: a repaint that keeps the caret of the confirm-name input (the input element itself is kept).
+  function paintKeep() {
+    const doc = globalThis.document;
+    const a = doc ? doc.activeElement : null;
+    const range = gd && a === gd.input && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
+    paint();
+    if (range && typeof gd.input.setSelectionRange === 'function') gd.input.setSelectionRange(range[0], range[1]);
+  }
+
+  const typedOk = () => !!gd && gd.input.value === groupLastName(gd.row.path) && validName(gd.input.value);
+
+  function openGroupDelete(id, row) {
+    if (gflow.busy || gflow.phase === 'sending' || !PROVIDER_ID_RE.test(id) || groupBlockReason(row) !== null) return;
+    gflow.reset();
+    const input = el('input', {
+      type: 'text', id: 'cg-typed', class: 'mono', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: String(NAME_MAX), 'data-focus-key': 'cg-typed',
+      on: { input: () => { const now = typedOk(); if (now !== gd.ok) { gd.ok = now; paintKeep(); } } },
+    });
+    input.value = '';
+    gd = { provider: id, row, input, ok: false, note: null };
+    if (st.groups[id]) st.groups[id].note = null;
+    paint();
+    if (typeof input.focus === 'function') input.focus();
+  }
+
+  function closeGroupDelete() {
+    gflow.reset();
+    gd = null;
+  }
+
+  function cancelGroupDelete() {
+    if (gflow.phase === 'sending') return; // the signed change is out: its answer is awaited
+    const key = gd ? 'cg-del-' + gd.provider + '-' + gd.row.id : null;
+    closeGroupDelete();
+    paint();
+    if (key) {
+      const b = findKey(ctx.root, key);
+      if (b && typeof b.focus === 'function') b.focus();
+    }
+  }
+
+  // submitGroupDelete: one press = propose -> check -> passkey -> apply.
+  async function submitGroupDelete() {
+    if (!gd || gflow.busy || gflow.phase === 'sending' || !typedOk()) return;
+    const mine = gd;
+    mine.note = null;
+    const row = mine.row;
+    const sent = { action: ACTION_DELETE_GROUP, subject: mine.provider, fields: { group_path: row.path, group_id: String(row.id), confirm_name: mine.input.value } };
+    try {
+      canonicalChange(sent.action, sent.subject, sent.fields);
+    } catch {
+      return;
+    }
+    await gflow.propose(sent);
+    if (gone() || gd !== mine) return;
+    if (gflow.phase === 'idle') {
+      // refused before anything was signed
+      mine.note = gflow.note;
+      gflow.note = null;
+      paintKeep();
+      return;
+    }
+    // the server's group is the row on screen (its path and number), or nothing is signed
+    const g = gflow.resp && gflow.resp.group;
+    if (gflow.problems.length === 0 && g !== undefined && (!isObj(g) || g.path !== row.path || g.id !== row.id)) gflow.problems.push('group');
+    if (!gflow.canSign()) {
+      paintKeep();
+      return;
+    }
+    await gflow.sign();
+  }
+
+  async function onGroupResult(result) {
+    const id = gd ? gd.provider : null;
+    if (!id) return;
+    let note;
+    if (result.ok) note = { error: false, text: GROUP_DEL_OK };
+    else note = { error: true, text: groupDelUnknown(result.err) ? GROUP_DEL_UNKNOWN : groupDelText(result.err) };
+    closeGroupDelete();
+    if (!st.groups[id]) st.groups[id] = { status: 'loading', rows: [], dropped: 0, note: null, seq: 0 };
+    st.groups[id].note = note;
+    // whatever the answer, the list is read again (a refusal may mean it changed, an unknown outcome surely may have)
+    await loadGroups(id);
+    if (st.groups[id]) st.groups[id].note = note;
+    if (st.step === 'list') paint();
+  }
+
+  function findKey(n, key) {
+    if (!n || n.nodeType !== 1) return null;
+    if (n.getAttribute('data-focus-key') === key) return n;
+    for (const c of n.childNodes) {
+      const f = findKey(c, key);
+      if (f) return f;
+    }
+    return null;
   }
 
   async function onResult(result) {
@@ -1395,6 +1644,98 @@ export function providersView(ctx) {
         ])])
         : null,
       el('p', { class: 'note' }, '연결이 되는지는 여기서 확인하지 않습니다. 토큰은 토큰 화면에서 등록합니다'),
+      ...gitlabProviders().map(renderGroupSection),
+    ]);
+  }
+
+  // ---- docs/52: rendering of the created groups ----
+  const createdDay = (s) => (/^\d{4}-\d{2}-\d{2}T/.test(s) ? s.slice(0, 10) : '-');
+
+  function groupRow(id, g) {
+    const why = groupBlockReason(g);
+    const open = !!gd && gd.provider === id && gd.row.path === g.path && gd.row.id === g.id;
+    const ok = g.state === 'ok';
+    const count = (n) => (!ok ? '-' : g.capped ? '100+' : String(n));
+    return el('tr', { 'data-group': g.path }, [
+      el('td', { 'data-label': '경로', class: 'ui-gc-path' }, el('span', { class: 'ui-code', title: g.path }, inline(g.path, 200))),
+      el('td', { 'data-label': '프로젝트 수', class: 'ui-num' }, count(g.project_count)),
+      el('td', { 'data-label': '하위 그룹 수', class: 'ui-num' }, count(g.subgroup_count)),
+      el('td', { 'data-label': '만든 시각' }, el('span', { class: 'ui-time', title: inline(g.created_at, 40) }, createdDay(g.created_at))),
+      el('td', { 'data-label': '상태' }, el('span', { class: ['chip', GROUP_STATE_CHIP[g.state]], 'data-state': g.state }, GROUP_STATE_LABEL[g.state])),
+      el('td', {}, el('div', { class: ['ui-actions', 'ui-gc-actrow'] }, [
+        el('button', {
+          type: 'button', class: 'btn', 'data-focus-key': 'cg-del-' + id + '-' + g.id, disabled: why !== null || open || gflow.busy || gflow.phase === 'sending',
+          'aria-describedby': why !== null ? 'cg-why-' + id + '-' + g.id : null, on: { click: () => openGroupDelete(id, g) },
+        }, ['삭제', el('span', { class: 'sr' }, ' (' + inline(g.path, 200) + ')')]),
+        why !== null ? el('span', { class: ['note', 'ui-gc-why'], id: 'cg-why-' + id + '-' + g.id, 'data-why': 'blocked' }, why) : null,
+      ])),
+    ]);
+  }
+
+  function renderGroupSection(p) {
+    const id = p.id;
+    const g = st.groups[id] || { status: 'loading', rows: [], dropped: 0, note: null };
+    let body;
+    if (g.status === 'loading' && g.rows.length === 0) {
+      body = skeleton(2, '그룹 목록을 불러오는 중');
+    } else if (g.status === 'failed') {
+      body = el('div', { class: ['ui-actions', 'ui-gfail'] }, [
+        el('p', { class: ['note', 'err'], role: 'alert', 'data-groups-error': id }, GROUP_LIST_FAILED),
+        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'cg-retry-' + id, on: { click: () => loadGroups(id) } }, '다시 시도'),
+      ]);
+    } else if (g.rows.length === 0) {
+      body = el('p', { class: 'note', 'data-groups-empty': id }, GROUP_LIST_EMPTY);
+    } else {
+      const cols = [['ui-gc-path', '경로'], ['ui-gc-num', '프로젝트 수'], ['ui-gc-num', '하위 그룹 수'], ['ui-gc-time', '만든 시각'], ['ui-gc-state', '상태'], ['ui-gc-act', '삭제']];
+      body = el('div', { class: 'tscroll' }, [el('table', { class: ['ptable', 'ui-table', 'ui-gtable'] }, [
+        el('caption', { class: 'sr' }, '제공자 ' + id + '에서 이 도구가 만든 그룹'),
+        el('thead', {}, [el('tr', {}, cols.map(([c, h]) => el('th', { scope: 'col', class: c }, h)))]),
+        el('tbody', {}, g.rows.map((r) => groupRow(id, r))),
+      ])]);
+    }
+    return el('section', { class: ['ui-section', 'ui-gsec'], 'aria-labelledby': 'h-cg-' + id, 'data-groups': id }, [
+      el('h2', { id: 'h-cg-' + id }, ['이 도구가 만든 그룹 · ', el('span', { class: 'mono' }, inline(id, 64))]),
+      g.note ? el('p', { class: ['note', g.note.error ? 'err' : 'ok'], role: g.note.error ? 'alert' : 'status', 'data-groups-result': id }, g.note.text) : null,
+      body,
+      g.dropped > 0 ? el('p', { class: 'note' }, '서버가 보낸 항목 ' + g.dropped + '개는 모양이 맞지 않아 보이지 않습니다') : null,
+      gd && gd.provider === id ? renderGroupDelete() : null,
+      el('p', { class: ['note', 'ui-gnote'] }, GROUP_LIST_NOTE),
+    ]);
+  }
+
+  // the inline delete panel (a signed step: never a dialog, docs/51 D-8)
+  function renderGroupDelete() {
+    const row = gd.row;
+    const last = groupLastName(row.path);
+    const sending = gflow.phase === 'sending';
+    let status = null;
+    if (gflow.phase === 'proposing') status = el('p', { class: 'note', role: 'status' }, '서버에 삭제 내용을 확인하는 중…');
+    else if (sending) status = el('p', { class: 'note', role: 'status' }, TEXT.sending);
+    else if (gflow.phase === 'confirm' && gflow.problems.length > 0) status = el('div', { class: 'trunc', role: 'alert', 'data-warn': 'mismatch' }, TEXT.mismatch);
+    else if (gflow.phase === 'confirm' && !gflow.signer && gflow.signerNote) status = el('p', { class: ['note', 'err'], role: 'alert' }, gflow.signerNote);
+    else if (gflow.phase === 'confirm' && !supported()) status = el('p', { class: ['note', 'err'], role: 'alert' }, waText('unsupported'));
+    const note = gd.note || gflow.note;
+    return el('div', { class: ['ui-panel', 'ui-gdel', 'form'], role: 'region', 'aria-labelledby': 'h-cg-del', 'data-panel': 'group-delete' }, [
+      el('h3', { id: 'h-cg-del' }, '그룹 삭제 확인'),
+      el('ul', { class: ['pfacts', 'cfacts'], 'aria-label': '지울 그룹' }, [
+        li('그룹 이름', inline(row.name, 200), { 'data-field': 'name' }),
+        li('경로', inline(row.path, 200), { 'data-field': 'group_path' }),
+        li('그룹 번호', String(row.id), { 'data-field': 'group_id' }),
+        li('내용', '프로젝트 0개 · 하위 그룹 0개', { 'data-field': 'empty' }),
+      ]),
+      el('p', { class: 'hint' }, 'GitLab은 삭제 요청을 받은 뒤 잠시 뒤에 그룹을 지웁니다. 되돌릴 수 없습니다'),
+      el('div', { class: 'field' }, [
+        el('label', { for: 'cg-typed' }, ['확인을 위해 그룹 이름 ', el('b', { class: 'mono' }, last), ' 을(를) 글자 그대로 입력하세요']),
+        gd.input,
+      ]),
+      status,
+      note ? noteNode(note) : null,
+      el('div', { class: 'ui-actions' }, [
+        el('button', {
+          type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'cg-sign', disabled: !gd.ok || gflow.busy || sending, on: { click: () => submitGroupDelete() },
+        }, '패스키로 승인'),
+        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'cg-cancel', disabled: sending, on: { click: cancelGroupDelete } }, '취소'),
+      ]),
     ]);
   }
 

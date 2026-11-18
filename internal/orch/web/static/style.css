@@ -783,3 +783,37 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .form .ui-section > h2 + .ui-actions { margin-top: 0; }
 .ui-page-head .ui-sub.hint { margin-top: var(--sp-1); font-size: var(--fs-xs); color: var(--faint); }
 /* ---- end phase 3 ---- */
+
+/* ---- phase 5: created groups ---- */
+/* docs/52: "이 도구가 만든 그룹" per GitLab provider on #/providers: the same fixed table as the providers
+   table (no sideways scroll at 1024px, cards under 760px) and the inline signed delete panel (D-8) */
+.ui-gsec > h2 .mono { font-family: var(--mono); color: var(--text); }
+.ui-gsec > .note { margin: 0 0 var(--sp-3); }
+.ui-gsec > .note.ui-gnote { margin: var(--sp-3) 0 0; font-size: var(--fs-xs); }
+.ui-gsec > .ui-skel-group { margin-bottom: var(--sp-3); }
+.ui-gsec .ui-gfail > .note { margin: 0; }
+.ptable.ui-gtable th, .ptable.ui-gtable td { padding: var(--sp-3); min-width: 0; white-space: normal; }
+.ptable.ui-gtable th { white-space: nowrap; }
+.ui-gtable .ui-gc-num { width: 96px; }
+.ui-gtable .ui-gc-time { width: 112px; }
+.ui-gtable .ui-gc-state { width: 96px; }
+.ui-gtable .ui-gc-act { width: 30%; }
+.ui-gtable td .ui-code { font-size: var(--fs-sm); }
+.ui-gtable .ui-gc-actrow { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.ui-gtable .ui-gc-actrow > .btn { flex: none; }
+.ui-gtable .ui-gc-why { margin: 0; min-width: 0; font-size: var(--fs-xs); overflow-wrap: break-word; }
+.ui-gdel { margin-top: var(--sp-4); }
+.ui-gdel > h3 { margin: 0 0 var(--sp-3); font-size: var(--fs-md); font-weight: 600; }
+.ui-gdel > .cfacts { margin: 0 0 var(--sp-3); }
+.ui-gdel > .hint { margin: 0 0 var(--sp-3); }
+.ui-gdel > .field { margin: 0 0 var(--sp-3); }
+.ui-gdel > .field input[type="text"] { max-width: 320px; }
+.ui-gdel > .note, .ui-gdel > .trunc { margin: 0 0 var(--sp-3); }
+.ui-gdel > .ui-actions { margin-top: 0; }
+@media (max-width: 760px) {
+  .ptable.ui-gtable th, .ptable.ui-gtable td { padding: var(--sp-1) 0; }
+  .ui-gtable td .ui-code { display: inline; white-space: normal; overflow-wrap: anywhere; }
+  .ui-gtable td .ui-gc-actrow { margin-top: var(--sp-1); }
+  .ui-gdel > .field input[type="text"] { max-width: 100%; }
+}
+/* ---- end phase 5 ---- */
