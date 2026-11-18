@@ -135,7 +135,8 @@ test('TestSigningScreenCodeAndInlineSign', () => {
 test('TestOverviewAndOpsCardGrid', () => {
   const ov = renderOverview({ total: 3, by_state: { done: 3 }, pending_approvals: 0, todo: [] });
   assert.ok(cls(ov).includes('ws') && cls(ov).includes('ui-split'), 'two cards, 16px apart, stacking when narrow');
-  assert.equal(byCls(ov, 'ui-page-head').length, 1);
+  // docs/58 phase 2: the overview is the lower part of the home; the home has the page head (home.test.js)
+  assert.equal(byCls(ov, 'ui-page-head').length, 0);
   assert.ok(byCls(ov, 'lead')[0] && cls(byCls(ov, 'lead')[0]).includes('ui-sub'));
   const aside = findAll(ov, (e) => e.tagName === 'ASIDE')[0];
   assert.ok(cls(aside.children[0]).includes('ui-section'), 'the aside title sits on the section rhythm');

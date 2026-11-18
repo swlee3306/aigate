@@ -40,6 +40,10 @@ func TestDevServer(t *testing.T) {
 		port = "18808"
 	}
 	loggedOut := os.Getenv("ORCH_WEB_LOGGEDOUT") != ""
+	// docs/58 phase 2: the home in one of its states (devHome below). Empty: the usual fixtures.
+	// Switch with /dev-set-home?state=fresh|partial|todos|calm|failtokens|off.
+	var homeMu sync.Mutex
+	homeState := os.Getenv("ORCH_WEB_HOME")
 	// Task views use the golden fixtures (marshalled from the real API types by
 	// api.TestWebFixturesGolden) plus a hostile row, so what is looked at is
 	// what the JS tests check.
@@ -1877,6 +1881,27 @@ func TestDevServer(t *testing.T) {
 				_, _ = w.Write([]byte("ok"))
 				return
 			}
+			if r.URL.Path == "/dev-set-home" {
+				v := r.URL.Query().Get("state")
+				if _, ok := devHomeStates[v]; !ok && v != "off" {
+					http.Error(w, "bad state", 400)
+					return
+				}
+				if v == "off" {
+					v = ""
+				}
+				homeMu.Lock()
+				homeState = v
+				homeMu.Unlock()
+				_, _ = w.Write([]byte("ok " + v))
+				return
+			}
+			homeMu.Lock()
+			hs := homeState
+			homeMu.Unlock()
+			if hs != "" && devHome(hs, w, r) {
+				return
+			}
 			if r.URL.Path == "/dev-set-ops" {
 				n := r.URL.Query().Get("name")
 				if !strings.HasPrefix(n, "ops") || !strings.HasSuffix(n, ".json") || strings.ContainsAny(n, "/\\") {
@@ -1996,3 +2021,106 @@ func devSetProviderChange(subject string, fields map[string]any) (string, error)
 
 // devWebURLRe: the mock's rough web address shape (the real rule is registrymsg.ValidProviderWebURL).
 var devWebURLRe = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
+
+// devHomeStates: the mocked reads of the home (docs/58 phase 2) for each state of ORCH_WEB_HOME or
+// /dev-set-home?state=. Each maps a GET path to its JSON answer ("500" = a server error). The repair
+// answers are for the failed tasks of that state only.
+var devHomeStates = func() map[string]map[string]string {
+	task := func(id int, state, at string) map[string]any {
+		return map[string]any{"id": id, "repo": "/srv/repos/billing", "base": "main", "prompt": "작업 " + strconv.Itoa(id), "class": "docs",
+			"agent": "claude", "state": state, "attempts": 1, "created_at": "2026-11-19T01:00:00Z", "updated_at": at}
+	}
+	js := func(v any) string {
+		b, err := stdjson.Marshal(v)
+		if err != nil {
+			panic(err)
+		}
+		return string(b)
+	}
+	hostile := "<img src=x onerror=alert(1)> \u202eevil"
+	empty := map[string]string{
+		"/api/v1/overview":          `{"total":0,"by_state":{},"pending_approvals":0,"stage_avg":{},"todo":[]}`,
+		"/api/v1/approvals":         `[]`,
+		"/api/v1/tasks":             `[]`,
+		"/api/v1/settings/tokens":   `{"tokens":[],"warn_days":14}`,
+		"/api/v1/providers":         `{"providers":[]}`,
+		"/api/v1/projects/registry": `{"projects":[],"orphans":[],"providers":[],"auto_merge_global":{"enabled":false,"max_per_day":5}}`,
+	}
+	with := func(base map[string]string, over map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range over {
+			out[k] = v
+		}
+		return out
+	}
+	tok := func(ref string, days int) map[string]any {
+		return map[string]any{"ref": ref, "kind": "gitlab", "last4": "a1B2", "expires": "2027-06-30", "source": "store", "days_left": days, "usable": true}
+	}
+	prov := `{"providers":[{"id":"gl","kind":"gitlab","base_url":"https://git.example.com","ssh_url":"ssh://git@git.example.com","token_ref":"gitlab-main","in_use":true}]}`
+	folder := map[string]any{"id": "notes", "path": "/home/orch/repos/notes", "kind": "docs", "ai_context": false, "provider": nil, "gitlab": nil, "auto_merge": map[string]any{"enabled": false}, "origin": "legacy", "cloned": true}
+	linked := map[string]any{"id": "billing", "path": "/home/orch/repos/billing", "kind": "registered", "ai_context": false, "provider": "gl", "gitlab": map[string]any{"project": "team/billing", "project_id": 77}, "auto_merge": map[string]any{"enabled": false}, "origin": "created", "cloned": true}
+	reg := func(orphans []map[string]any, projects ...map[string]any) string {
+		return js(map[string]any{"projects": projects, "orphans": orphans, "providers": []any{}, "auto_merge_global": map[string]any{"enabled": false, "max_per_day": 5}})
+	}
+	orphan := func(project, step string) map[string]any {
+		return map[string]any{"provider": "gl", "project": project, "project_id": nil, "step": step, "at": "2026-11-18T09:00:00Z"}
+	}
+	partial := with(empty, map[string]string{
+		"/api/v1/settings/tokens":   js(map[string]any{"tokens": []any{tok("gitlab-main", 200)}, "warn_days": 14}),
+		"/api/v1/providers":         prov,
+		"/api/v1/projects/registry": reg(nil, folder),
+	})
+	todos := with(partial, map[string]string{
+		"/api/v1/overview": `{"total":8,"by_state":{"done":2,"failed":3,"agent_running":1,"queued":1,"needs_approval":1},"pending_approvals":2,
+"stage_avg":{"queued":0.4,"preparing":2,"agent_running":31,"collecting":1.2,"verifying":96,"publishing":3},"todo":[{"kind":"approval","task":77,"approval":21,"text":"` + strings.ReplaceAll(hostile, `"`, ``) + `"}]}`,
+		"/api/v1/approvals": js([]any{
+			map[string]any{"id": 21, "task_id": 77, "kind": "protected_modified", "status": "pending", "reason": hostile},
+			map[string]any{"id": 22, "task_id": 77, "kind": "publish_outside_allowlist", "status": "pending", "reason": "push"},
+		}),
+		"/api/v1/tasks": js([]any{
+			task(78, "agent_running", "2026-11-19T03:10:00Z"), task(77, "needs_approval", "2026-11-19T03:00:00Z"),
+			task(76, "queued", "2026-11-19T02:50:00Z"), task(75, "failed", "2026-11-19T02:40:00Z"),
+			task(74, "failed", "2026-11-19T02:30:00Z"), task(73, "failed", "2026-11-19T02:20:00Z"),
+			task(72, "done", "2026-11-19T02:10:00Z"), task(71, "done", "2026-11-19T02:00:00Z"),
+			map[string]any{"id": 70, "repo": hostile, "base": "main", "prompt": hostile, "class": "docs", "agent": "claude", "state": hostile, "attempts": 1, "created_at": "2026-11-19T01:00:00Z", "updated_at": "2026-11-19T01:00:00Z"},
+		}),
+		"/api/v1/settings/tokens":   js(map[string]any{"tokens": []any{tok("gitlab-main", 200), tok("gitlab-docs", 3), tok("github-old", -2)}, "warn_days": 14}),
+		"/api/v1/projects/registry": reg([]map[string]any{orphan("team/half-made", "deploy_key"), orphan("team/half-linked", "register")}, folder, linked),
+		"/api/v1/tasks/75/repair":   `{"available":true,"code":""}`,
+		"/api/v1/tasks/74/repair":   `{"available":false,"code":"not_failed_base"}`,
+		"/api/v1/tasks/73/repair":   `{"available":true,"code":""}`,
+	})
+	calm := with(partial, map[string]string{
+		"/api/v1/overview":          `{"total":3,"by_state":{"done":3},"pending_approvals":0,"stage_avg":{"queued":0.3,"preparing":2,"agent_running":28,"collecting":1.1,"verifying":88,"publishing":3},"todo":[]}`,
+		"/api/v1/tasks":             js([]any{task(83, "done", "2026-11-19T03:00:00Z"), task(82, "done", "2026-11-19T02:00:00Z"), task(81, "done", "2026-11-19T01:00:00Z")}),
+		"/api/v1/projects/registry": reg(nil, folder, linked),
+	})
+	failtokens := with(todos, map[string]string{
+		"/api/v1/settings/tokens": "500",
+		"/api/v1/tasks/74/repair": "500",
+	})
+	return map[string]map[string]string{"fresh": empty, "partial": partial, "todos": todos, "calm": calm, "failtokens": failtokens}
+}()
+
+// devHome answers a GET of the home's reads in the given state; false: not one of them (the usual mux answers).
+func devHome(state string, w http.ResponseWriter, r *http.Request) bool {
+	set, ok := devHomeStates[state]
+	if !ok || r.Method != http.MethodGet {
+		return false
+	}
+	body, ok := set[r.URL.Path]
+	if !ok {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if body == "500" {
+		w.WriteHeader(http.StatusInternalServerError)
+		body = `{"error":{"code":"internal_error","message":"dev <b>x</b> SERVER-WORDS"}}`
+	}
+	_, _ = w.Write([]byte(body))
+	return true
+}

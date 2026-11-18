@@ -69,12 +69,13 @@ const OV = {
 
 test('TestOverviewShowsTodo', () => {
   const root = renderOverview(OV);
-  const bars = byClass(root, 'todo');
-  assert.equal(bars.length, 1, 'exactly one emphasised todo bar');
-  assert.match(bars[0].textContent, /사람이 볼 것 1건/);
-  assert.ok(bars[0].textContent.includes('<img src=x onerror=alert(1)>'), 'agent text literal');
+  // docs/58 phase 2: the "사람이 볼 것" bar is gone (the home's 승인 대기 card replaces it, views/home.js), and so
+  // is the server's todo text: the overview part shows numbers and fixed words only
+  assert.equal(byClass(root, 'todo').length, 0, 'no todo bar in the overview part');
+  assert.ok(!root.textContent.includes('onerror') && !root.textContent.includes('사람이 볼 것'));
   assert.equal(allElements(root).filter((e) => e.tagName === 'IMG').length, 0);
-  assert.equal(findAll(bars[0], (e) => e.tagName === 'A')[0].getAttribute('href'), '#/approvals');
+  assert.equal(findAll(root, (e) => e.tagName === 'H1').length, 0, 'the home brings the one h1');
+  assert.equal(findAll(root, (e) => e.tagName === 'H2')[0].textContent, '작업 현황');
   // exactly one big number, and it is the pending count
   const ones = byClass(root, 'one');
   assert.equal(ones.length, 1);
@@ -91,8 +92,8 @@ test('TestOverviewShowsTodo', () => {
   assert.equal(byClass(calm, 'todo').length, 0);
   assert.equal(byClass(calm, 'one').length, 0);
   assert.match(byClass(calm, 'lead')[0].textContent, /작업 3건 중 3건 완료\./);
-  // todo without pending_approvals still counts
-  assert.equal(byClass(renderOverview({ total: 1, todo: [{ text: 'x' }] }), 'todo').length, 1);
+  // todo without pending_approvals still counts on the gate
+  assert.equal(byClass(renderOverview({ total: 1, todo: [{ text: 'x' }] }), 'one')[0].textContent, '1건');
   // empty and malformed input does not throw
   assert.match(byClass(renderOverview({}), 'lead')[0].textContent, /아직 작업이 없습니다/);
   renderOverview(null);

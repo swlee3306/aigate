@@ -216,7 +216,7 @@ export function opsView(ctx) {
       hold.play(); // a changed quota slides from its old width instead of jumping
     } catch (err) {
       // A failed poll keeps the data on screen (the live pill shows the failure).
-      if (!(ctx.signal && ctx.signal.aborted) && !have) replaceContent(ctx.root, errorPane(err, '#/overview', '← 개요'));
+      if (!(ctx.signal && ctx.signal.aborted) && !have) replaceContent(ctx.root, errorPane(err, '#/home', '← 홈'));
       throw err;
     }
   }, OPS_POLL_MS);

@@ -20,18 +20,17 @@
 // VIEW_MODULES below to load it at start.
 
 import { get, post, session, logout, onSessionExpired, setCsrf, ApiError } from './api.js';
-import { el, clear, poll, formatLive, renderOverview } from './render.js';
-import { registerView, getView, parseRoute, navItem, shouldRoute } from './router.js';
+import { el, clear, poll, formatLive } from './render.js';
+import { registerView, getView, parseRoute, navItem, shouldRoute, canonicalHash, HOME_HASH } from './router.js';
 import { makeHashGuard } from './guard.js';
 import { bindSkipLink, showNotice, replaceContent, renderBootFailure, startRouteFade } from './shell.js';
-import { skeleton } from './ui.js';
+import { homeView } from './views/home.js';
 
 export { registerView };
 
 // Files under /views/ that register views (added by later tasks).
 const VIEW_MODULES = ['tasks', 'task', 'new', 'plan', 'projects', 'providers', 'tokens', 'ops', 'diff', 'approvals', 'login'];
 
-const POLL_MS = 10000;
 const $ = (id) => document.getElementById(id);
 
 const state = {
@@ -145,12 +144,16 @@ function makeCtx(params, authed) {
 
 async function show() {
   const seq = ++state.seq;
+  // docs/58: an old or empty home address (#/overview, '') is rewritten in place to #/home, so the address
+  // bar and the back button show the new one
+  const canon = state.session !== null ? canonicalHash(location.hash) : null;
+  if (canon) history.replaceState(null, '', canon);
   state.hash = location.hash;
   leave();
   const main = clear($('main'));
   startRouteFade(main); // a short fade on a route change only: polling repaints go through replaceContent
   banner('');
-  let route = parseRoute(location.hash) || { name: 'overview', params: [] };
+  let route = parseRoute(location.hash) || { name: 'home', params: [] };
   const authed = state.session !== null;
   if (!authed) route = { name: 'login', params: [] };
   setNav(route.name);
@@ -172,7 +175,7 @@ async function show() {
   if (seq === state.seq) main.focus({ preventScroll: true });
 }
 
-// --- overview view ------------------------------------------------------
+// --- home view (views/home.js) -------------------------------------------
 
 // paintBadge: the pending-approvals count on the 승인 menu item (taken from the overview).
 function paintBadge(pending) {
@@ -182,34 +185,23 @@ function paintBadge(pending) {
   if (pending > 0) badge.setAttribute('aria-label', '대기 ' + pending + '건');
 }
 
-registerView('overview', (ctx) => {
-  ctx.setCrumb('개요');
-  ctx.root.append(skeleton(5, '불러오는 중…'));
-  let last = '';
-  ctx.poll(async () => {
-    try {
-      const ov = await get('/api/v1/overview', { polling: true });
-      if (ctx.signal.aborted) return;
-      banner('');
-      const key = JSON.stringify(ov);
-      if (key === last) return; // unchanged: do not re-render or re-announce
-      last = key;
-      state.pending = Number.isFinite(ov && ov.pending_approvals) ? ov.pending_approvals : 0;
-      paintBadge(state.pending);
-      replaceContent(ctx.root, renderOverview(ov));
-    } catch (err) {
-      if (!ctx.signal.aborted && !(err instanceof ApiError && err.status === 401)) banner(errText(err));
-      throw err; // poll backs off
-    }
-  }, POLL_MS);
-});
+registerView('home', (ctx) => homeView(ctx, {
+  onOverview: (ov) => {
+    banner('');
+    state.pending = Number.isFinite(ov && ov.pending_approvals) ? ov.pending_approvals : 0;
+    paintBadge(state.pending);
+  },
+  onOverviewError: (err) => {
+    if (!ctx.signal.aborted && !(err instanceof ApiError && err.status === 401)) banner(errText(err));
+  },
+}));
 
 // --- boot ---------------------------------------------------------------
 
 async function enter(sess) {
   state.session = sess;
   setAuthUI(true);
-  if (!location.hash || location.hash === '#/login') history.replaceState(null, '', '#/overview');
+  if (!location.hash || location.hash === '#/login') history.replaceState(null, '', HOME_HASH);
   await show();
 }
 
