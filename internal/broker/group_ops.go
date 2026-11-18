@@ -39,6 +39,14 @@ import (
 // one). With contents (signed counts not both 0) the typed name is always the
 // full path, recorded group or not.
 //
+// docs/56 replaces the group_in_use refusal for the registered projects of
+// the SAME provider inside the group: the signer saw them (expected_registered
+// and registered_sha256 over their sorted ids); the shape stage refuses with
+// group_changed when the registry holds other ones, and their rows go with
+// the record in the ONE registry write after the DELETE. A row of another
+// provider under the same path prefix is still group_in_use. Each of those
+// project ids is try-locked like remove_project locks its id.
+//
 // An error after the DELETE may have left (timeout, 5xx, a status that is not
 // 202, transport, a panic) or a record that cannot be removed afterwards is an
 // UNCERTAIN outcome (delete_group_partial): the registry is not touched,
@@ -62,7 +70,8 @@ var (
 	listCreatedGroupsKeys = []string{"provider"}
 	listProviderGrpKeys   = []string{"provider"}
 	describeGroupKeys     = []string{"provider", "path"}
-	deleteGroupKeys       = []string{"id", "group_path", "group_id", "confirm_name", "expected_projects", "expected_subgroups", "change", "request", "issued", "signature"}
+	deleteGroupKeys       = []string{"id", "group_path", "group_id", "confirm_name", "expected_projects", "expected_subgroups", "expected_registered",
+		"registered_sha256", "change", "request", "issued", "signature"}
 )
 
 func groupLockKey(provider, path string) string { return "group|" + provider + "|" + path }
@@ -116,6 +125,34 @@ func registeredInGroup(reg *Registry, path string) int {
 		}
 	}
 	return n
+}
+
+// groupRegistered is the docs/56 reading of the registry for the group at
+// path of provider: the projects of that provider whose remote lies inside
+// the group (case folded on both sides, as registeredInGroup), sorted by id,
+// and whether a project of any other provider (or of none) has a remote there.
+func groupRegistered(reg *Registry, provider, path string) (same []Project, foreign bool) {
+	prefix := strings.ToLower(path) + "/"
+	for _, p := range reg.Projects {
+		if p.Remote == nil || !strings.HasPrefix(strings.ToLower(p.Remote.Path), prefix) {
+			continue
+		}
+		if p.Provider == nil || *p.Provider != provider {
+			foreign = true
+			continue
+		}
+		same = append(same, p)
+	}
+	sort.Slice(same, func(i, j int) bool { return same[i].ID < same[j].ID })
+	return same, foreign
+}
+
+func projectIDsOf(ps []Project) []string {
+	ids := make([]string, 0, len(ps))
+	for _, p := range ps {
+		ids = append(ids, p.ID)
+	}
+	return ids
 }
 
 // ---------- list_created_groups ----------
@@ -235,7 +272,11 @@ func (s *Server) listProviderGroupsHandler(ctx context.Context, raw json.RawMess
 // checks it again and escapes it). docs/55 (X-D3): an ok group that is not
 // capped also carries projects and subgroups (full paths read from the same
 // list requests, at most 99 each) and inventory_incomplete (a counted entry
-// whose path was skipped); otherwise none of the three.
+// whose path was skipped); otherwise none of the three. docs/56 (Y-D3): an ok
+// group also carries registered (the registry's projects of this provider
+// inside it, {id, remote_path}, sorted by id, at most 99) and
+// registered_foreign (a project of another provider has a remote there); both
+// from the registry only, no request.
 func (s *Server) describeGroupHandler(ctx context.Context, raw json.RawMessage) (any, *OpError) {
 	var a providerGroupArgs
 	if !decodeStrict(raw, &a, describeGroupKeys) || !registrymsg.ValidProviderID(a.Provider) || !registrymsg.ValidGroupPath(a.Path) {
@@ -291,6 +332,14 @@ func (s *Server) describeGroupHandler(ctx context.Context, raw json.RawMessage) 
 		return row, nil
 	}
 	row["state"], row["name"], row["project_count"], row["subgroup_count"], row["capped"] = "ok", live.Name, inv.Projects, inv.Subgroups, inv.Capped
+	same, foreign := groupRegistered(&snap, a.Provider, a.Path)
+	registered := make([]map[string]any, 0, len(same))
+	for _, p := range same {
+		if len(registered) < maxGroupInventory {
+			registered = append(registered, map[string]any{"id": p.ID, "remote_path": p.Remote.Path})
+		}
+	}
+	row["registered"], row["registered_foreign"] = registered, foreign
 	if !inv.Capped {
 		// docs/55 (X-D3): what a delete takes with the group, only paths
 		// inside it (GroupCounts has applied our path rules)
@@ -330,12 +379,16 @@ type deleteGroupArgs struct {
 	GroupID     string `json:"group_id"`
 	ConfirmName string `json:"confirm_name"`
 	// docs/55: the counts the signer saw (registrymsg.ValidExpectedCount)
-	ExpectedProjects  string             `json:"expected_projects"`
-	ExpectedSubgroups string             `json:"expected_subgroups"`
-	Change            string             `json:"change"`
-	Request           string             `json:"request"`
-	Issued            string             `json:"issued"`
-	Signature         *signing.Signature `json:"signature"`
+	ExpectedProjects  string `json:"expected_projects"`
+	ExpectedSubgroups string `json:"expected_subgroups"`
+	// docs/56: the registered projects the signer saw (count, and
+	// registrymsg.RegisteredSHA256 of their ids)
+	ExpectedRegistered string             `json:"expected_registered"`
+	RegisteredSHA256   string             `json:"registered_sha256"`
+	Change             string             `json:"change"`
+	Request            string             `json:"request"`
+	Issued             string             `json:"issued"`
+	Signature          *signing.Signature `json:"signature"`
 }
 
 // deleteGroupCode applies every registry rule of delete_group. Pure: no I/O.
@@ -345,22 +398,26 @@ type deleteGroupArgs struct {
 // docs/53: a group without a record may be deleted too; its typed name must
 // then be the FULL path (a recorded group: its last segment, as before).
 // docs/55: with contents (signed counts not both 0) the typed name is the
-// FULL path in every case.
-func deleteGroupCode(reg *Registry, a deleteGroupArgs) (CreatedGroup, bool, string) {
+// FULL path in every case. docs/56: it also returns the registered projects of
+// the provider inside the group, which must be exactly the signed ones (count
+// and hash: group_changed otherwise); a project of another provider there is
+// group_in_use; more registered projects than signed projects is bad_request.
+func deleteGroupCode(reg *Registry, a deleteGroupArgs) (CreatedGroup, bool, []Project, string) {
 	i := findProvider(reg, a.ID)
 	if i < 0 {
-		return CreatedGroup{}, false, "provider_unknown"
+		return CreatedGroup{}, false, nil, "provider_unknown"
 	}
 	if reg.Providers[i].Kind != "gitlab" {
-		return CreatedGroup{}, false, "not_supported_for_provider"
+		return CreatedGroup{}, false, nil, "not_supported_for_provider"
 	}
 	id, err := strconv.ParseInt(a.GroupID, 10, 64)
 	if err != nil || id <= 0 {
-		return CreatedGroup{}, false, "bad_request"
+		return CreatedGroup{}, false, nil, "bad_request"
 	}
 	np, ns, ok := expectedCounts(a)
-	if !ok {
-		return CreatedGroup{}, false, "bad_request"
+	nr, err := strconv.Atoi(a.ExpectedRegistered)
+	if !ok || !registrymsg.ValidExpectedCount(a.ExpectedRegistered) || err != nil || nr > np || !registrymsg.ValidSHA256(a.RegisteredSHA256) {
+		return CreatedGroup{}, false, nil, "bad_request"
 	}
 	target, recorded := CreatedGroup{Provider: a.ID, Path: a.GroupPath, ID: id}, false
 	want := a.GroupPath // the full path, exactly
@@ -371,14 +428,19 @@ func deleteGroupCode(reg *Registry, a deleteGroupArgs) (CreatedGroup, bool, stri
 		}
 	}
 	if a.ConfirmName != want {
-		return target, recorded, "confirm_mismatch"
+		return target, recorded, nil, "confirm_mismatch"
 	}
-	// a registered project's remote inside the group (any provider, case
-	// folded: the conservative reading)
-	if registeredInGroup(reg, target.Path) > 0 {
-		return target, recorded, "group_in_use"
+	// docs/56: registered projects' remotes inside the group (case folded):
+	// another provider's is refused (the conservative reading), the
+	// provider's own must be exactly the signed ones
+	same, foreign := groupRegistered(reg, a.ID, target.Path)
+	if foreign {
+		return target, recorded, nil, "group_in_use"
 	}
-	return target, recorded, ""
+	if len(same) != nr || registrymsg.RegisteredSHA256(projectIDsOf(same)) != a.RegisteredSHA256 {
+		return target, recorded, nil, "group_changed"
+	}
+	return target, recorded, same, ""
 }
 
 // expectedCounts parses the signed counts of delete_group (0..99 each).
@@ -422,15 +484,17 @@ func (s *Server) deleteGroupHandler(ctx context.Context, raw json.RawMessage) (r
 		return fail("registry_unavailable")
 	}
 	fields := map[string]any{"group_path": a.GroupPath, "group_id": a.GroupID, "confirm_name": a.ConfirmName,
-		"expected_projects": a.ExpectedProjects, "expected_subgroups": a.ExpectedSubgroups}
+		"expected_projects": a.ExpectedProjects, "expected_subgroups": a.ExpectedSubgroups,
+		"expected_registered": a.ExpectedRegistered, "registered_sha256": a.RegisteredSHA256}
 	shape := func() *OpError {
 		if !registrymsg.ValidProviderID(a.ID) || !registrymsg.ValidGroupPath(a.GroupPath) || !registrymsg.ValidRemoteID(a.GroupID) ||
 			!registrymsg.ValidGroupPath(a.ConfirmName) || !registrymsg.ValidExpectedCount(a.ExpectedProjects) ||
-			!registrymsg.ValidExpectedCount(a.ExpectedSubgroups) {
+			!registrymsg.ValidExpectedCount(a.ExpectedSubgroups) || !registrymsg.ValidExpectedCount(a.ExpectedRegistered) ||
+			!registrymsg.ValidSHA256(a.RegisteredSHA256) {
 			return fail1("bad_request")
 		}
 		reg := s.Registry.Snapshot()
-		if _, _, code := deleteGroupCode(&reg, a); code != "" {
+		if _, _, _, code := deleteGroupCode(&reg, a); code != "" {
 			return fail1(code)
 		}
 		return nil
@@ -445,9 +509,28 @@ func (s *Server) deleteGroupHandler(ctx context.Context, raw json.RawMessage) (r
 	}
 	defer s.unlockName(lk)
 	snap := s.Registry.Snapshot()
-	rec, recorded, code := deleteGroupCode(&snap, a)
+	rec, recorded, regs, code := deleteGroupCode(&snap, a)
 	if code != "" {
 		return fail(code)
+	}
+	// docs/56: the registered projects that go with the group are locked like
+	// remove_project locks its id (sorted order; any one taken: busy)
+	for _, p := range regs {
+		if !s.lockName(p.ID) {
+			return fail("busy")
+		}
+		defer s.unlockName(p.ID)
+	}
+	if len(regs) > 0 {
+		// re-read under the project locks: still exactly the signed rows
+		snap = s.Registry.Snapshot()
+		var again []Project
+		if _, _, again, code = deleteGroupCode(&snap, a); code != "" {
+			return fail(code)
+		}
+		if !sameRows(again, regs) {
+			return fail("group_changed")
+		}
 	}
 	api, oe := s.apiFor(a.ID) // ONE instance: the live handle belongs to it
 	if oe != nil {
@@ -496,28 +579,85 @@ func (s *Server) deleteGroupHandler(ctx context.Context, raw json.RawMessage) (r
 	if err := api.DeleteGroup(ctx, g); err != nil {
 		return nil, s.deleteGroupFailure(err)
 	}
-	if !recorded {
+	out := map[string]any{"group": rec.Path, "state": "requested", "deleted_projects": np, "deleted_subgroups": ns}
+	if !recorded && len(regs) == 0 {
 		// docs/53: no record of this group, the registry is not written
 		s.logf("delete_group: GitLab accepted the deletion of one group without a record")
-		return map[string]any{"group": rec.Path, "state": "requested", "deleted_projects": np, "deleted_subgroups": ns}, nil
+		return out, nil
 	}
+	// ONE write: the record (when there is one) and every registered row
+	// that was signed, each still exactly as checked; anything else fails the
+	// whole write and the registry stays as it was
 	err = s.Registry.Update(func(r *Registry) error {
-		i := groupRecordIndex(r, rec.Provider, rec.Path, rec.ID)
-		if i < 0 {
-			return opCodeErr("not_created_by_tool")
+		if recorded {
+			i := groupRecordIndex(r, rec.Provider, rec.Path, rec.ID)
+			if i < 0 {
+				return opCodeErr("not_created_by_tool")
+			}
+			r.Groups = append(append([]CreatedGroup(nil), r.Groups[:i]...), r.Groups[i+1:]...)
 		}
-		r.Groups = append(append([]CreatedGroup(nil), r.Groups[:i]...), r.Groups[i+1:]...)
+		if len(regs) > 0 {
+			now, foreign := groupRegistered(r, a.ID, rec.Path)
+			if foreign || !sameRows(now, regs) {
+				return opCodeErr("group_changed")
+			}
+			gone := map[string]bool{}
+			for _, p := range regs {
+				gone[p.ID] = true
+			}
+			kept := make([]Project, 0, len(r.Projects))
+			for _, p := range r.Projects {
+				if !gone[p.ID] {
+					kept = append(kept, p)
+				}
+			}
+			r.Projects = kept
+		}
 		return nil
 	})
 	if err != nil {
 		now := s.Registry.Snapshot()
-		if groupRecordIndex(&now, rec.Provider, rec.Path, rec.ID) < 0 && s.Registry.Err() == nil {
+		if groupWriteDone(&now, rec, recorded, regs) && s.Registry.Err() == nil {
 			s.logf("delete_group: the registry file was written but its directory fsync failed")
 		} else {
-			s.logf("delete_group: the delete was accepted by the provider, the record could not be removed")
+			s.logf("delete_group: the delete was accepted by the provider, the registry could not be updated")
 			return nil, fail1("delete_group_partial")
 		}
 	}
-	s.logf("delete_group: GitLab accepted the deletion of one recorded group")
-	return map[string]any{"group": rec.Path, "state": "requested", "deleted_projects": np, "deleted_subgroups": ns}, nil
+	if len(regs) > 0 {
+		out["removed_registered"] = projectIDsOf(regs)
+		s.logf("delete_group: GitLab accepted the deletion of one group; %d registered projects were removed from the registry", len(regs))
+	} else {
+		s.logf("delete_group: GitLab accepted the deletion of one recorded group")
+	}
+	return out, nil
+}
+
+// sameRows reports whether a and b are the same rows (same order) by the
+// fields a deletion depends on (sameRowCore).
+func sameRows(a, b []Project) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !sameRowCore(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// groupWriteDone reports whether the registry already shows the write of a
+// group delete: no record of the group (when it had one) and none of the
+// removed project ids.
+func groupWriteDone(reg *Registry, rec CreatedGroup, recorded bool, regs []Project) bool {
+	if recorded && groupRecordIndex(reg, rec.Provider, rec.Path, rec.ID) >= 0 {
+		return false
+	}
+	for _, p := range regs {
+		if _, still := findProject(reg, p.ID); still {
+			return false
+		}
+	}
+	return true
 }

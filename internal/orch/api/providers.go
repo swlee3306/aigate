@@ -855,6 +855,12 @@ func (h *handler) providerResult(c registryChange, res json.RawMessage) (any, er
 // the outcome and its code. Never a field value, a path, a key or any part of
 // the signature.
 func (h *handler) recordW3c(actor, action, subject string, ok bool, code string) {
+	h.recordW3cWith(actor, action, subject, ok, code, nil)
+}
+
+// recordW3cWith is recordW3c with extra payload members (counts only: docs/56
+// adds removed_registered to group_delete).
+func (h *handler) recordW3cWith(actor, action, subject string, ok bool, code string, extra map[string]any) {
 	typ := "provider_change"
 	switch action {
 	case registrymsg.ActionCreateProject:
@@ -879,9 +885,11 @@ func (h *handler) recordW3c(actor, action, subject string, ok bool, code string)
 		log.Printf("orchd: %s not recorded in the ledger: home unknown", typ)
 		return
 	}
-	err = ledger.Append(policy.OrchLedgerPath(home), typ, policy.OrchRepo, map[string]any{
-		"actor": actor, "action": action, "subject": subject, "ok": ok, "code": code,
-	}, h.clock().UTC())
+	payload := map[string]any{"actor": actor, "action": action, "subject": subject, "ok": ok, "code": code}
+	for k, v := range extra {
+		payload[k] = v
+	}
+	err = ledger.Append(policy.OrchLedgerPath(home), typ, policy.OrchRepo, payload, h.clock().UTC())
 	if err != nil {
 		log.Printf("orchd: %s not recorded in the ledger", typ)
 	}

@@ -37,12 +37,15 @@ func checkGroupDelConstants(t *testing.T) {
 		}
 		js[name] = strings.Trim(typ, "'")
 	}
-	// docs/55 (X-D1): the two signed counts
-	want := map[string]string{"group_path": "s", "group_id": "s", "confirm_name": "s", "expected_projects": "s", "expected_subgroups": "s"}
+	// docs/55 (X-D1): the two signed counts; docs/56 (Y-D1): the registered
+	// projects' count and hash
+	want := map[string]string{"group_path": "s", "group_id": "s", "confirm_name": "s", "expected_projects": "s", "expected_subgroups": "s",
+		"expected_registered": "s", "registered_sha256": "s"}
 	if len(js) != len(want) {
 		t.Fatalf("SCHEMA delete_group %v != %v", js, want)
 	}
-	full := map[string]any{"group_path": "team/sub", "group_id": "9", "confirm_name": "sub", "expected_projects": "0", "expected_subgroups": "0"}
+	full := map[string]any{"group_path": "team/sub", "group_id": "9", "confirm_name": "sub", "expected_projects": "0", "expected_subgroups": "0",
+		"expected_registered": "0", "registered_sha256": registrymsg.RegisteredSHA256(nil)}
 	for name, typ := range want {
 		if js[name] != typ {
 			t.Errorf("SCHEMA delete_group field %s: %q != %q", name, js[name], typ)
@@ -91,8 +94,19 @@ func TestWebFixturesGroupDelVectors(t *testing.T) {
 		Change    string         `json:"change,omitempty"`
 	}
 	// docs/55 (X-D1): every change carries the signed counts; an empty group is 0/0
+	// docs/56 (Y-D1): and the registered projects' count and hash (none: 0 and
+	// the hash of the empty input)
+	empty := registrymsg.RegisteredSHA256(nil)
+	two := registrymsg.RegisteredSHA256([]string{"test-2", "test-1"}) // sha256("test-1\ntest-2")
+	fr := func(path, id, confirm, projects, subgroups, registered, hash string) map[string]any {
+		return map[string]any{"group_path": path, "group_id": id, "confirm_name": confirm, "expected_projects": projects, "expected_subgroups": subgroups,
+			"expected_registered": registered, "registered_sha256": hash}
+	}
 	fc := func(path, id, confirm, projects, subgroups string) map[string]any {
-		return map[string]any{"group_path": path, "group_id": id, "confirm_name": confirm, "expected_projects": projects, "expected_subgroups": subgroups}
+		return fr(path, id, confirm, projects, subgroups, "0", empty)
+	}
+	withRegistered := func(registered, hash string) map[string]any {
+		return fr("team/sub", "9", "team/sub", "3", "0", registered, hash)
 	}
 	f := func(path, id, confirm string) map[string]any { return fc(path, id, confirm, "0", "0") }
 	without := func(name string) map[string]any {
@@ -110,6 +124,11 @@ func TestWebFixturesGroupDelVectors(t *testing.T) {
 		// docs/55: a group with contents (always confirmed by its full path)
 		{Name: "contents 3/2", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "3", "2")},
 		{Name: "contents 99/99", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "99", "99")},
+		// docs/56: registered projects of the provider inside the group
+		{Name: "registered 0, empty hash", Action: "delete_group", Subject: "gl", Fields: withRegistered("0", empty)},
+		{Name: "registered 2", Action: "delete_group", Subject: "gl", Fields: withRegistered("2", two)},
+		{Name: "registered 99", Action: "delete_group", Subject: "gl", Fields: fr("team/sub", "9", "team/sub", "99", "0", "99",
+			registrymsg.RegisteredSHA256([]string{"app-99", "app-01"}))},
 	}
 	for i := range good {
 		c, err := registrymsg.CanonicalChange(good[i].Action, good[i].Subject, good[i].Fields)
@@ -134,8 +153,7 @@ func TestWebFixturesGroupDelVectors(t *testing.T) {
 		{Name: "confirm dotdot", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "team/../sub")},
 		{Name: "confirm empty", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "")},
 		{Name: "subject upper", Action: "delete_group", Subject: "GL", Fields: f("team", "7", "team")},
-		{Name: "extra field", Action: "delete_group", Subject: "gl", Fields: map[string]any{"group_path": "team", "group_id": "7", "confirm_name": "team",
-			"expected_projects": "0", "expected_subgroups": "0", "also_local": true}},
+		{Name: "extra field", Action: "delete_group", Subject: "gl", Fields: func() map[string]any { m := f("team", "7", "team"); m["also_local"] = true; return m }()},
 		// docs/55 (X-D1): the signed counts are decimal strings 0..99
 		{Name: "projects 100", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "100", "0")},
 		{Name: "subgroups 100", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "0", "100")},
@@ -147,10 +165,28 @@ func TestWebFixturesGroupDelVectors(t *testing.T) {
 		{Name: "subgroups empty", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "0", "")},
 		{Name: "projects not a number", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "three", "0")},
 		{Name: "subgroups not a number", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "0", "2x")},
-		{Name: "projects a JSON number", Action: "delete_group", Subject: "gl", Fields: map[string]any{"group_path": "team/sub", "group_id": "9",
-			"confirm_name": "team/sub", "expected_projects": 3, "expected_subgroups": "0"}},
+		{Name: "projects a JSON number", Action: "delete_group", Subject: "gl", Fields: func() map[string]any {
+			m := fc("team/sub", "9", "team/sub", "0", "0")
+			m["expected_projects"] = 3
+			return m
+		}()},
 		{Name: "projects missing", Action: "delete_group", Subject: "gl", Fields: without("expected_projects")},
 		{Name: "subgroups missing", Action: "delete_group", Subject: "gl", Fields: without("expected_subgroups")},
+		// docs/56 (Y-D1): the registered count is a decimal string 0..99, the
+		// hash 64 lowercase hex digits
+		{Name: "registered 100", Action: "delete_group", Subject: "gl", Fields: withRegistered("100", two)},
+		{Name: "registered leading zero", Action: "delete_group", Subject: "gl", Fields: withRegistered("01", two)},
+		{Name: "registered negative", Action: "delete_group", Subject: "gl", Fields: withRegistered("-1", two)},
+		{Name: "registered empty", Action: "delete_group", Subject: "gl", Fields: withRegistered("", two)},
+		{Name: "registered a JSON number", Action: "delete_group", Subject: "gl", Fields: map[string]any{"group_path": "team/sub", "group_id": "9",
+			"confirm_name": "team/sub", "expected_projects": "3", "expected_subgroups": "0", "expected_registered": 2, "registered_sha256": two}},
+		{Name: "hash 63 digits", Action: "delete_group", Subject: "gl", Fields: withRegistered("2", two[:63])},
+		{Name: "hash 65 digits", Action: "delete_group", Subject: "gl", Fields: withRegistered("2", two+"0")},
+		{Name: "hash upper", Action: "delete_group", Subject: "gl", Fields: withRegistered("2", strings.ToUpper(two))},
+		{Name: "hash not hex", Action: "delete_group", Subject: "gl", Fields: withRegistered("2", strings.Repeat("g", 64))},
+		{Name: "hash empty", Action: "delete_group", Subject: "gl", Fields: withRegistered("0", "")},
+		{Name: "registered missing", Action: "delete_group", Subject: "gl", Fields: without("expected_registered")},
+		{Name: "hash missing", Action: "delete_group", Subject: "gl", Fields: without("registered_sha256")},
 	}
 	for _, r := range refused {
 		if _, err := registrymsg.CanonicalChange(r.Action, r.Subject, r.Fields); err == nil {

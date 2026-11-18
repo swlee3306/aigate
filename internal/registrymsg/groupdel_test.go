@@ -1,6 +1,8 @@
 package registrymsg
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,7 +16,46 @@ import (
 // group_id, confirm_name.
 
 func groupDelFields() map[string]any {
-	return map[string]any{"group_path": "team/sub", "group_id": "42", "confirm_name": "sub", "expected_projects": "0", "expected_subgroups": "0"}
+	return map[string]any{"group_path": "team/sub", "group_id": "42", "confirm_name": "sub", "expected_projects": "0", "expected_subgroups": "0",
+		"expected_registered": "0", "registered_sha256": emptySHA256}
+}
+
+// emptySHA256 is the SHA-256 of no bytes: registered_sha256 of no registered project.
+const emptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+// docs/56 (Y-D1): the hash over the sorted project ids joined by "\n".
+func TestRegisteredSHA256(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ids  []string
+		want string
+	}{
+		"none":       {nil, emptySHA256},
+		"empty":      {[]string{}, emptySHA256},
+		"one":        {[]string{"test-1"}, "%"},
+		"two sorted": {[]string{"test-2", "test-1"}, "#"},
+	} {
+		want := tc.want
+		switch want {
+		case "%":
+			want = sha256Hex("test-1")
+		case "#":
+			want = sha256Hex("test-1\ntest-2")
+		}
+		if got := RegisteredSHA256(tc.ids); got != want {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+	}
+	// the caller's slice is not reordered
+	ids := []string{"b-1", "a-1"}
+	RegisteredSHA256(ids)
+	if ids[0] != "b-1" {
+		t.Fatal("the input was sorted in place")
+	}
+}
+
+func sha256Hex(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
 }
 
 func TestValidExpectedCount(t *testing.T) {
@@ -35,8 +76,9 @@ func TestDeleteGroupSchema(t *testing.T) {
 		t.Fatalf("constants: %q %q", ActionDeleteGroup, signing.RegistryActionDeleteGroup)
 	}
 	// docs/55 (X-D1): the counts the signer saw, decimal strings 0..99
+	// docs/56 (Y-D1): the registered projects the signer saw (count and hash)
 	want := map[string]fieldKind{"group_path": kindString, "group_id": kindString, "confirm_name": kindString,
-		"expected_projects": kindString, "expected_subgroups": kindString}
+		"expected_projects": kindString, "expected_subgroups": kindString, "expected_registered": kindString, "registered_sha256": kindString}
 	got := schema[ActionDeleteGroup]
 	if len(got) != len(want) {
 		t.Fatalf("schema %v, want %v", got, want)
@@ -56,19 +98,22 @@ func TestDeleteGroupSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(c) != `{"action":"delete_group","fields":{"confirm_name":"sub","expected_projects":"0","expected_subgroups":"0","group_id":"42","group_path":"team/sub"},"subject":"gl"}` {
+	if string(c) != `{"action":"delete_group","fields":{"confirm_name":"sub","expected_projects":"0","expected_registered":"0","expected_subgroups":"0","group_id":"42","group_path":"team/sub","registered_sha256":"`+emptySHA256+`"},"subject":"gl"}` {
 		t.Fatalf("canonical %s", c)
 	}
 	ok := []map[string]any{
-		{"group_path": "team", "group_id": "7", "confirm_name": "team", "expected_projects": "0", "expected_subgroups": "0"},
-		{"group_path": "a1/b2/c3/d4", "group_id": "999999999999999", "confirm_name": "d4", "expected_projects": "0", "expected_subgroups": "0"},
+		{"group_path": "team", "group_id": "7", "confirm_name": "team", "expected_projects": "0", "expected_subgroups": "0", "expected_registered": "0", "registered_sha256": emptySHA256},
+		{"group_path": "a1/b2/c3/d4", "group_id": "999999999999999", "confirm_name": "d4", "expected_projects": "0", "expected_subgroups": "0", "expected_registered": "0", "registered_sha256": emptySHA256},
 		// docs/53: an unrecorded group is confirmed by its full path
-		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "0", "expected_subgroups": "0"},
-		{"group_path": "a1/b2/c3/d4", "group_id": "7", "confirm_name": "a1/b2/c3/d4", "expected_projects": "0", "expected_subgroups": "0"},
+		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "0", "expected_subgroups": "0", "expected_registered": "0", "registered_sha256": emptySHA256},
+		{"group_path": "a1/b2/c3/d4", "group_id": "7", "confirm_name": "a1/b2/c3/d4", "expected_projects": "0", "expected_subgroups": "0", "expected_registered": "0", "registered_sha256": emptySHA256},
 		// docs/55: a group with contents
-		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "3", "expected_subgroups": "2"},
-		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "99", "expected_subgroups": "99"},
-		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "10", "expected_subgroups": "0"},
+		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "3", "expected_subgroups": "2", "expected_registered": "0", "registered_sha256": emptySHA256},
+		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "99", "expected_subgroups": "99", "expected_registered": "0", "registered_sha256": emptySHA256},
+		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "10", "expected_subgroups": "0", "expected_registered": "0", "registered_sha256": emptySHA256},
+		// docs/56: registered projects inside the group
+		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "3", "expected_subgroups": "0", "expected_registered": "2", "registered_sha256": sha256Hex("test-1\ntest-2")},
+		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "99", "expected_subgroups": "0", "expected_registered": "99", "registered_sha256": strings.Repeat("0", 64)},
 	}
 	for _, f := range ok {
 		if _, err := CanonicalChange(ActionDeleteGroup, "gl", f); err != nil {
@@ -117,6 +162,19 @@ func TestDeleteGroupSchema(t *testing.T) {
 		"missing projects":  func(f map[string]any) { delete(f, "expected_projects") },
 		"missing subgroups": func(f map[string]any) { delete(f, "expected_subgroups") },
 		"extra field":       func(f map[string]any) { f["also_local"] = true },
+		// docs/56 (Y-D1)
+		"registered 100":     func(f map[string]any) { f["expected_registered"] = "100" },
+		"registered 01":      func(f map[string]any) { f["expected_registered"] = "01" },
+		"registered -1":      func(f map[string]any) { f["expected_registered"] = "-1" },
+		"registered empty":   func(f map[string]any) { f["expected_registered"] = "" },
+		"registered number":  func(f map[string]any) { f["expected_registered"] = 0 },
+		"hash 63":            func(f map[string]any) { f["registered_sha256"] = emptySHA256[:63] },
+		"hash 65":            func(f map[string]any) { f["registered_sha256"] = emptySHA256 + "0" },
+		"hash upper":         func(f map[string]any) { f["registered_sha256"] = strings.ToUpper(emptySHA256) },
+		"hash not hex":       func(f map[string]any) { f["registered_sha256"] = strings.Repeat("g", 64) },
+		"hash empty":         func(f map[string]any) { f["registered_sha256"] = "" },
+		"missing registered": func(f map[string]any) { delete(f, "expected_registered") },
+		"missing hash":       func(f map[string]any) { delete(f, "registered_sha256") },
 	}
 	for name, mod := range bad {
 		f := groupDelFields()

@@ -34,9 +34,11 @@ func delGroupFields(path, id, confirm string) map[string]any {
 	return delGroupFieldsN(path, id, confirm, "0", "0") // an empty group (docs/55: 0/0)
 }
 
-// delGroupFieldsN: the fields of a group with contents (docs/55 X-D1).
+// delGroupFieldsN: the fields of a group with contents (docs/55 X-D1) and no
+// registered project inside (docs/56 Y-D1: 0 and the hash of no id).
 func delGroupFieldsN(path, id, confirm, projects, subgroups string) map[string]any {
-	return map[string]any{"group_path": path, "group_id": id, "confirm_name": confirm, "expected_projects": projects, "expected_subgroups": subgroups}
+	return map[string]any{"group_path": path, "group_id": id, "confirm_name": confirm, "expected_projects": projects, "expected_subgroups": subgroups,
+		"expected_registered": "0", "registered_sha256": registrymsg.RegisteredSHA256(nil)}
 }
 
 // delGroupArgs: signed delete_group args (provider gl) for the record team/sub (id 9).
@@ -292,7 +294,8 @@ func TestDeleteGroupShapeRefusalsBurnNoID(t *testing.T) {
 	a["group_id"] = "10" // the signer saw 9; (team/sub, 10) has no record: the full path must be typed (docs/53)
 	c.refusedNoBurnGL("delete_group", a, "confirm_mismatch")
 	// strict args
-	for _, k := range []string{"group_path", "group_id", "confirm_name", "expected_projects", "expected_subgroups", "id", "request", "issued"} {
+	for _, k := range []string{"group_path", "group_id", "confirm_name", "expected_projects", "expected_subgroups", "expected_registered", "registered_sha256",
+		"id", "request", "issued"} {
 		a := c.delGroupArgs(nil)
 		delete(a, k)
 		_, e := c.do("delete_group", a)
@@ -320,6 +323,12 @@ func TestDeleteGroupShapeRefusalsBurnNoID(t *testing.T) {
 		"projects empty":     func(f map[string]any) { f["expected_projects"] = "" },
 		"subgroups text":     func(f map[string]any) { f["expected_subgroups"] = "two" },
 		"subgroups a number": func(f map[string]any) { f["expected_subgroups"] = 2 },
+		// docs/56 (Y-D1)
+		"registered 100":   func(f map[string]any) { f["expected_registered"] = "100" },
+		"registered 01":    func(f map[string]any) { f["expected_registered"] = "01" },
+		"registered empty": func(f map[string]any) { f["expected_registered"] = "" },
+		"hash upper":       func(f map[string]any) { f["registered_sha256"] = strings.ToUpper(registrymsg.RegisteredSHA256(nil)) },
+		"hash short":       func(f map[string]any) { f["registered_sha256"] = "e3b0" },
 	} {
 		f := delGroupFields("team/sub", "9", "sub")
 		mod(f)
@@ -347,8 +356,10 @@ func TestDeleteGroupShapeRefusalsBurnNoID(t *testing.T) {
 	for _, n := range [][2]string{{"3", "2"}, {"1", "0"}, {"0", "1"}} {
 		c.refusedNoBurnGL("delete_group", c.signedArgs(c.alice, registrymsg.ActionDeleteGroup, "gl", delGroupFieldsN("team/sub", "9", "sub", n[0], n[1])), "confirm_mismatch")
 	}
-	// a registered project's remote inside the group
-	for _, remote := range []string{"team/sub/app", "team/sub/deeper/app"} {
+	// a registered project's remote inside the group: docs/56 replaces
+	// group_in_use for the SAME provider; signed without it (0 and the empty
+	// hash), the registry differs from what was signed (shape stage)
+	for _, remote := range []string{"team/sub/app", "team/sub/deeper/app", "Team/Sub/app"} {
 		cc := newGroupDel(t)
 		prov, rid := "gl", int64(21)
 		if err := cc.s.Registry.Update(func(r *Registry) error {
@@ -357,9 +368,8 @@ func TestDeleteGroupShapeRefusalsBurnNoID(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		cc.refusedNoBurnGL("delete_group", cc.delGroupArgs(nil), "group_in_use")
-		// docs/55: still refused when the contents are signed (shape stage)
-		cc.refusedNoBurnGL("delete_group", cc.signedArgs(cc.alice, registrymsg.ActionDeleteGroup, "gl", delGroupFieldsN("team/sub", "9", "team/sub", "3", "2")), "group_in_use")
+		cc.refusedNoBurnGL("delete_group", cc.delGroupArgs(nil), "group_changed")
+		cc.refusedNoBurnGL("delete_group", cc.signedArgs(cc.alice, registrymsg.ActionDeleteGroup, "gl", delGroupFieldsN("team/sub", "9", "team/sub", "3", "2")), "group_changed")
 	}
 	// a project of a sibling group with the same prefix is not inside
 	cc := newGroupDel(t)

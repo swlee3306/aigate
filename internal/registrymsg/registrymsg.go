@@ -146,8 +146,12 @@ var schema = map[string]map[string]fieldKind{
 	// this tool did not create). docs/55 (X-D1): expected_projects and
 	// expected_subgroups are the counts the signer saw (ValidExpectedCount);
 	// the broker deletes only when the live counts equal them exactly.
+	// docs/56 (Y-D1): expected_registered (ValidExpectedCount) and
+	// registered_sha256 (RegisteredSHA256) are the registered projects of the
+	// same provider inside the group the signer saw; the broker removes their
+	// rows only when the registry gives exactly the same count and hash.
 	ActionDeleteGroup: {"group_path": kindString, "group_id": kindString, "confirm_name": kindString,
-		"expected_projects": kindString, "expected_subgroups": kindString},
+		"expected_projects": kindString, "expected_subgroups": kindString, "expected_registered": kindString, "registered_sha256": kindString},
 }
 
 // optionalFields lists, per action, fields a change MAY carry on top of its
@@ -243,8 +247,10 @@ func validateNewField(action, name, s string) error {
 		ok = ValidRemoteID(s) // a positive decimal of at most 15 digits, no leading zero
 	case ActionDeleteGroup + ".confirm_name":
 		ok = ValidGroupPath(s) // one segment or a full group path (docs/53); one segment is a group path too
-	case ActionDeleteGroup + ".expected_projects", ActionDeleteGroup + ".expected_subgroups":
+	case ActionDeleteGroup + ".expected_projects", ActionDeleteGroup + ".expected_subgroups", ActionDeleteGroup + ".expected_registered":
 		ok = ValidExpectedCount(s)
+	case ActionDeleteGroup + ".registered_sha256":
+		ok = hashRE.MatchString(s)
 	}
 	if !ok {
 		return errors.New("registrymsg: bad " + name)

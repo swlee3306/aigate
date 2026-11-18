@@ -29,6 +29,10 @@ type gdEnv struct {
 	// docs/53: the list_provider_groups reply groups and truncated flag
 	all       []map[string]any
 	truncated bool
+	// docs/56: delete_group's ok reply carries removed (removed_registered)
+	// when set; onDelete runs when the delete arrives (before the reply)
+	removed  []string
+	onDelete func(args map[string]any)
 }
 
 // gdDesc is the describe_group reply of a list_created_groups row.
@@ -74,13 +78,20 @@ func newGDEnv(t *testing.T) *gdEnv {
 		case "list_provider_groups":
 			return ok(map[string]any{"provider": m["provider"], "groups": g.all, "truncated": g.truncated})
 		case "delete_group":
+			if g.onDelete != nil {
+				g.onDelete(m)
+			}
 			if g.reply != "" {
 				return g.reply
 			}
 			// docs/55: the broker answers the signed counts it deleted with
 			np, _ := strconv.Atoi(fmt.Sprint(m["expected_projects"]))
 			ns, _ := strconv.Atoi(fmt.Sprint(m["expected_subgroups"]))
-			return ok(map[string]any{"group": m["group_path"], "state": "requested", "deleted_projects": np, "deleted_subgroups": ns})
+			res := map[string]any{"group": m["group_path"], "state": "requested", "deleted_projects": np, "deleted_subgroups": ns}
+			if g.removed != nil {
+				res["removed_registered"] = g.removed
+			}
+			return ok(res)
 		}
 		return ""
 	})
@@ -214,7 +225,8 @@ func TestCreatedGroupsReadTierAndWriteTier(t *testing.T) {
 func TestGroupDeleteProposeAndApply(t *testing.T) {
 	g := newGDEnv(t)
 	p := g.mustProposeGD(t)
-	want := map[string]any{"group_path": "team/sub", "group_id": "9", "confirm_name": "sub", "expected_projects": "0", "expected_subgroups": "0"}
+	want := map[string]any{"group_path": "team/sub", "group_id": "9", "confirm_name": "sub", "expected_projects": "0", "expected_subgroups": "0",
+		"expected_registered": "0", "registered_sha256": registrymsg.RegisteredSHA256(nil)}
 	if p.Action != "delete_group" || p.Subject != "gl" || jsonBody(p.Fields) != jsonBody(want) {
 		t.Fatalf("proposal %+v", p)
 	}
@@ -241,7 +253,7 @@ func TestGroupDeleteProposeAndApply(t *testing.T) {
 	json.Unmarshal(calls[0].Args, &args)
 	if args["id"] != "gl" || args["group_path"] != "team/sub" || args["group_id"] != "9" || args["confirm_name"] != "sub" ||
 		args["expected_projects"] != "0" || args["expected_subgroups"] != "0" ||
-		args["change"] != p.Change || args["request"] != p.Request || args["issued"] != p.Issued || args["signature"] == nil || len(args) != 10 {
+		args["change"] != p.Change || args["request"] != p.Request || args["issued"] != p.Issued || args["signature"] == nil || len(args) != 12 {
 		t.Fatalf("broker args %v", args)
 	}
 	if g.changeCount() == 0 {
@@ -381,7 +393,8 @@ func TestGroupDeleteSignsTheLiveCounts(t *testing.T) {
 	}
 	var p w3cProposal
 	json.Unmarshal(b, &p)
-	want := map[string]any{"group_path": "team/sub", "group_id": "9", "confirm_name": "team/sub", "expected_projects": "3", "expected_subgroups": "2"}
+	want := map[string]any{"group_path": "team/sub", "group_id": "9", "confirm_name": "team/sub", "expected_projects": "3", "expected_subgroups": "2",
+		"expected_registered": "0", "registered_sha256": registrymsg.RegisteredSHA256(nil)}
 	if jsonBody(p.Fields) != jsonBody(want) {
 		t.Fatalf("fields %s", jsonBody(p.Fields))
 	}

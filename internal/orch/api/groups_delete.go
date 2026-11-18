@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,15 @@ import (
 // with contents), are refused before anything is signed (and again at apply,
 // before anything is sent). The client never sends counts; counts that
 // changed since the proposal give another change (change_mismatch).
+//
+// docs/56 (Y-D4): the registered projects of the provider inside the group no
+// longer refuse the delete: describe_group lists them, orchd checks the list
+// against its own registry read, refuses a busy one (projectBusy) or one whose
+// local files removeLocal would not take (localPlan) before anything is
+// signed, and signs their count and hash. After the broker's ok with exactly
+// those ids (it removed their rows with the group record), orchd removes each
+// one's clone and key folder through removeLocal. No local file is touched on
+// a refusal, a failure or an unknown outcome.
 
 // DeleteGroupPerActorHour caps delete_group applies per actor (G-D7; the
 // broker has its own broker-wide cap).
@@ -52,9 +62,11 @@ const DeleteGroupPerActorHour = 5
 const maxCreatedGroupRows = 200
 
 var (
-	errGroupNotTracked      = apiErr(http.StatusConflict, "not_created_by_tool", "이 도구가 만든 그룹의 기록이 없어 지울 수 없습니다. 기록이 없는 그룹은 GitLab에서 직접 지우세요. 변경 없음")
-	errGroupChanged         = apiErr(http.StatusConflict, "remote_changed", "GitLab의 그룹이 기록과 다릅니다(이미 지워짐, 경로 변경, 다시 만듦 등). 아무것도 지우지 않았습니다. 목록을 다시 읽으세요")
-	errGroupNotEmpty        = apiErr(http.StatusConflict, "group_not_empty", "그룹 안에 프로젝트나 하위 그룹이 있어 지울 수 없습니다. 이 도구는 비어 있는 그룹만 지웁니다. 변경 없음")
+	errGroupNotTracked = apiErr(http.StatusConflict, "not_created_by_tool", "이 도구가 만든 그룹의 기록이 없어 지울 수 없습니다. 기록이 없는 그룹은 GitLab에서 직접 지우세요. 변경 없음")
+	errGroupChanged    = apiErr(http.StatusConflict, "remote_changed", "GitLab의 그룹이 기록과 다릅니다(이미 지워짐, 경로 변경, 다시 만듦 등). 아무것도 지우지 않았습니다. 목록을 다시 읽으세요")
+	errGroupNotEmpty   = apiErr(http.StatusConflict, "group_not_empty", "그룹 안에 프로젝트나 하위 그룹이 있어 지울 수 없습니다. 이 도구는 비어 있는 그룹만 지웁니다. 변경 없음")
+	// an older broker (describe_group without the registered list): the
+	// docs/53 rule, any registered project inside refuses
 	errGroupInUse           = apiErr(http.StatusConflict, "group_in_use", "등록된 프로젝트의 원격 저장소가 이 그룹 안에 있어 지울 수 없습니다. 변경 없음")
 	errGroupConfirmMismatch = apiErr(http.StatusBadRequest, "confirm_mismatch", "입력한 그룹 이름이 그룹 경로의 마지막 이름과 글자 그대로 같지 않습니다. 변경 없음")
 	errGroupStateUnknown    = apiErr(http.StatusBadGateway, "provider_unreachable", "GitLab에서 그룹의 현재 상태를 읽지 못했습니다. 잠시 후 다시 시도하세요. 변경 없음")
@@ -70,7 +82,11 @@ var (
 	// docs/55: a group with its contents
 	errGroupConfirmFull     = apiErr(http.StatusBadRequest, "confirm_mismatch", "입력한 값이 그룹의 전체 경로와 글자 그대로 같지 않습니다. 안의 프로젝트나 하위 그룹까지 지울 때는 전체 경로(예: team/sub)를 입력해야 합니다. 변경 없음")
 	errGroupTooLarge        = apiErr(http.StatusConflict, "group_too_large", "그룹 안의 프로젝트나 하위 그룹이 100개 이상이라 이 도구로는 지울 수 없습니다. 변경 없음")
-	errGroupContentsChanged = apiErr(http.StatusConflict, "group_changed", "승인한 뒤 그룹 안의 프로젝트나 하위 그룹 수가 바뀌어 아무것도 지우지 않았습니다. 목록을 다시 읽은 뒤 다시 승인하세요")
+	errGroupContentsChanged = apiErr(http.StatusConflict, "group_changed", "승인한 뒤 그룹 안의 프로젝트나 하위 그룹 수, 또는 이 서버에 등록된 그룹 안의 프로젝트가 바뀌어 아무것도 지우지 않았습니다. 목록을 다시 읽은 뒤 다시 승인하세요")
+	// docs/56: registered projects inside the group
+	errGroupInUseForeign = apiErr(http.StatusConflict, "group_in_use", "다른 제공자에 등록된 프로젝트가 같은 경로에 있어 지울 수 없습니다. 변경 없음")
+	errGroupRegChanged   = apiErr(http.StatusConflict, "group_changed", "이 서버에 등록된 그룹 안의 프로젝트가 GitLab의 그룹 내용과 맞지 않거나 읽는 사이에 바뀌었습니다(GitLab에서 이미 지워진 프로젝트가 등록돼 있을 수 있습니다). 아무것도 지우지 않았습니다. 목록을 다시 읽으세요")
+	errGroupProjectBusy  = apiErr(http.StatusConflict, "busy", "그룹 안의 등록된 프로젝트에 대기 중이거나 실행 중인 작업, 복제 또는 제출이 있어 지울 수 없습니다. 작업이 끝나거나 취소된 뒤 다시 시도하세요. 변경 없음")
 )
 
 // maxGroupContents is the most projects (or subgroups) a deletable group
@@ -192,6 +208,9 @@ type GroupDescView struct {
 	Projects            *[]string `json:"projects,omitempty"`
 	Subgroups           *[]string `json:"subgroups,omitempty"`
 	InventoryIncomplete *bool     `json:"inventory_incomplete,omitempty"`
+	// docs/56 (Y-D3): only for an ok group (when the broker sends them)
+	Registered        *[]broker.GroupRegistered `json:"registered,omitempty"`
+	RegisteredForeign *bool                     `json:"registered_foreign,omitempty"`
 }
 
 // groupDescView re-bounds a describe_group reply for path; false when it is
@@ -208,10 +227,42 @@ func groupDescView(d broker.GroupDescription, path string) (GroupDescView, bool)
 		d.RegisteredProjects < 0 || d.RegisteredProjects > maxRegisteredInGroup {
 		return GroupDescView{}, false
 	}
-	if !groupInventoryOK(d, path) {
+	if !groupInventoryOK(d, path) || !groupRegisteredOK(d, path) {
 		return GroupDescView{}, false
 	}
 	return GroupDescView(d), true
+}
+
+// groupRegisteredOK re-bounds the docs/56 list of a describe_group reply: both
+// or none; only for an ok group; each a project id with a remote path inside
+// the group (case folded, as the broker reads it); strictly ascending ids; at
+// most 99; as many as registered_projects (capped at 99) without a foreign
+// row, fewer with one.
+func groupRegisteredOK(d broker.GroupDescription, path string) bool {
+	if d.Registered == nil && d.RegisteredForeign == nil {
+		return true
+	}
+	if d.Registered == nil || d.RegisteredForeign == nil || d.State != "ok" {
+		return false
+	}
+	rows := *d.Registered
+	if len(rows) > maxGroupContents || len(rows) > d.RegisteredProjects {
+		return false
+	}
+	if !*d.RegisteredForeign && len(rows) != min(d.RegisteredProjects, maxGroupContents) {
+		return false
+	}
+	if *d.RegisteredForeign && len(rows) == d.RegisteredProjects {
+		return false
+	}
+	prefix := strings.ToLower(path) + "/"
+	for i, r := range rows {
+		if !registrymsg.ValidSubject(r.ID) || !registrymsg.ValidRemotePath(r.RemotePath) || !strings.HasPrefix(strings.ToLower(r.RemotePath), prefix) ||
+			(i > 0 && rows[i-1].ID >= r.ID) {
+			return false
+		}
+	}
+	return true
 }
 
 // groupInventoryOK re-bounds the docs/55 lists of a describe_group reply:
@@ -369,55 +420,127 @@ func readGroupDelBody(w http.ResponseWriter, r *http.Request, apply bool) (group
 	return groupDelRequest{path: path, confirm: confirm, top: top}, nil
 }
 
+// groupRegLocal is a registered project a group delete takes: its id and the
+// registry path of its clone (read before the broker call, never from a reply).
+type groupRegLocal struct{ id, path string }
+
 // groupDelChecks is everything orchd can check before anything is signed or
 // sent: the group read live (state ok, not capped, under 100 projects and
 // subgroups), the typed name (the last segment of an empty group this tool
 // created, else the full path: docs/53, docs/55), and no registered project
 // inside the group (the broker's rules; it still decides). It returns the
 // group and the signed fields, with the LIVE counts as expected_projects /
-// expected_subgroups (docs/55 X-D4).
-func (h *handler) groupDelChecks(ctx context.Context, actor, provider string, q groupDelRequest) (GroupDescView, map[string]any, error) {
+// expected_subgroups (docs/55 X-D4). docs/56: with a broker that lists the
+// registered projects, those of this provider are taken along (returned with
+// their registry paths, and signed as expected_registered /
+// registered_sha256) unless busy or not removable; another provider's row
+// refuses.
+func (h *handler) groupDelChecks(ctx context.Context, actor, provider string, q groupDelRequest) (GroupDescView, map[string]any, []groupRegLocal, error) {
+	none := func(err error) (GroupDescView, map[string]any, []groupRegLocal, error) {
+		return GroupDescView{}, nil, nil, err
+	}
 	g, err := h.readGroupDescription(ctx, actor, provider, q.path)
 	if err != nil {
-		return GroupDescView{}, nil, err
+		return none(err)
 	}
 	switch {
 	case g.State == "missing" && !g.ToolCreated:
-		return GroupDescView{}, nil, errGroupNotFound
+		return none(errGroupNotFound)
 	case g.State == "missing" || g.State == "changed":
-		return GroupDescView{}, nil, errGroupChanged
+		return none(errGroupChanged)
 	case g.State != "ok":
-		return GroupDescView{}, nil, errGroupStateUnknown
+		return none(errGroupStateUnknown)
 	case g.Capped || g.ProjectCount > maxGroupContents || g.SubgroupCount > maxGroupContents:
-		return GroupDescView{}, nil, errGroupTooLarge
+		return none(errGroupTooLarge)
 	}
 	contents := g.ProjectCount > 0 || g.SubgroupCount > 0
 	switch {
 	case contents && q.confirm != g.Path:
-		return GroupDescView{}, nil, errGroupConfirmFull
+		return none(errGroupConfirmFull)
 	case !contents && g.ToolCreated && q.confirm != g.Path[strings.LastIndexByte(g.Path, '/')+1:]:
-		return GroupDescView{}, nil, errGroupConfirmMismatch
+		return none(errGroupConfirmMismatch)
 	case !contents && !g.ToolCreated && q.confirm != g.Path:
-		return GroupDescView{}, nil, errGroupConfirmPath
+		return none(errGroupConfirmPath)
 	}
-	if g.RegisteredProjects > 0 {
-		return GroupDescView{}, nil, errGroupInUse
+	if g.Registered == nil && g.RegisteredProjects > 0 {
+		return none(errGroupInUse) // an older broker: the docs/53 rule
 	}
 	rv, err := h.readRegistry(ctx)
 	if err != nil {
-		return GroupDescView{}, nil, err
+		return none(err)
 	}
+	prefix := strings.ToLower(g.Path) + "/"
+	var regs []groupRegLocal
+	var remotes []string
 	for _, p := range rv.Projects {
-		if p.Remote != nil && strings.HasPrefix(strings.ToLower(p.Remote.Path), strings.ToLower(g.Path)+"/") {
-			return GroupDescView{}, nil, errGroupInUse
+		if p.Remote == nil || !strings.HasPrefix(strings.ToLower(p.Remote.Path), prefix) {
+			continue
+		}
+		switch {
+		case g.Registered == nil:
+			return none(errGroupInUse) // an older broker: the docs/53 rule
+		case p.Provider == nil || *p.Provider != provider:
+			return none(errGroupInUseForeign)
+		}
+		regs = append(regs, groupRegLocal{id: p.ID, path: p.Path})
+		remotes = append(remotes, p.Remote.Path)
+	}
+	if g.RegisteredForeign != nil && *g.RegisteredForeign {
+		return none(errGroupInUseForeign)
+	}
+	if len(regs) > maxGroupContents {
+		return none(errGroupTooLarge)
+	}
+	// orchd's registry read must list exactly what the broker listed (and the
+	// signer is shown), and no more registered projects than GitLab holds
+	sort.Sort(byRegID{regs, remotes})
+	listed := []broker.GroupRegistered{}
+	if g.Registered != nil {
+		listed = *g.Registered
+	}
+	if len(listed) != len(regs) || len(regs) > g.ProjectCount {
+		return none(errGroupRegChanged)
+	}
+	ids := make([]string, 0, len(regs))
+	for i, r := range regs {
+		if listed[i].ID != r.id || listed[i].RemotePath != remotes[i] {
+			return none(errGroupRegChanged)
+		}
+		ids = append(ids, r.id)
+	}
+	// the delete-project rules of each one's local files (docs/56: the same
+	// busy check and the same safety checks as remove_project)
+	for _, r := range regs {
+		if err := h.projectBusy(ctx, r.path); err != nil {
+			if err == errProjectBusy {
+				return none(errGroupProjectBusy)
+			}
+			return none(err)
+		}
+		if err := h.localPlan(r.id, r.path, rv.Projects); err != nil {
+			return none(err)
 		}
 	}
 	fields := map[string]any{"group_path": g.Path, "group_id": strconv.FormatInt(g.ID, 10), "confirm_name": q.confirm,
-		"expected_projects": strconv.Itoa(g.ProjectCount), "expected_subgroups": strconv.Itoa(g.SubgroupCount)}
-	return g, fields, nil
+		"expected_projects": strconv.Itoa(g.ProjectCount), "expected_subgroups": strconv.Itoa(g.SubgroupCount),
+		"expected_registered": strconv.Itoa(len(regs)), "registered_sha256": registrymsg.RegisteredSHA256(ids)}
+	return g, fields, regs, nil
 }
 
-func groupDelPreview(provider string, g GroupDescView) []string {
+// byRegID sorts the registered projects (and their remote paths) by id.
+type byRegID struct {
+	regs    []groupRegLocal
+	remotes []string
+}
+
+func (b byRegID) Len() int           { return len(b.regs) }
+func (b byRegID) Less(i, j int) bool { return b.regs[i].id < b.regs[j].id }
+func (b byRegID) Swap(i, j int) {
+	b.regs[i], b.regs[j] = b.regs[j], b.regs[i]
+	b.remotes[i], b.remotes[j] = b.remotes[j], b.remotes[i]
+}
+
+func groupDelPreview(provider string, g GroupDescView, regs []groupRegLocal) []string {
 	what := "이 도구가 만든 그룹이고, 지금 프로젝트 0개·하위 그룹 0개로 비어 있습니다. 그룹 이름 '" + g.Path[strings.LastIndexByte(g.Path, '/')+1:] + "'을 직접 입력해 확인했습니다"
 	after := "GitLab이 삭제를 받아들이면 이 도구의 그룹 기록도 지웁니다. 결과를 알 수 없으면 아무것도 더 하지 않고 자동으로 다시 시도하지 않습니다"
 	if !g.ToolCreated {
@@ -432,12 +555,25 @@ func groupDelPreview(provider string, g GroupDescView) []string {
 			what = "이 도구가 만들지 않은 그룹입니다. 다른 사람이 만든 그룹일 수 있습니다. " + what
 		}
 	}
-	return []string{
+	out := []string{
 		"[중요] 제공자 '" + provider + "'의 GitLab 그룹 '" + g.Path + "'(id " + strconv.FormatInt(g.ID, 10) + ")를 삭제합니다. 되돌릴 수 없습니다(GitLab 설정에 따라 복구 가능 기간이 있을 수 있으나 이 도구는 복구하지 않습니다)",
 		what,
 		after,
-		deleteStamp,
 	}
+	if len(regs) > 0 {
+		// docs/56: the registered projects go too (ids only, at most 20 named)
+		names := []string{}
+		for i, r := range regs {
+			if i == 20 {
+				names = append(names, "외 "+strconv.Itoa(len(regs)-20)+"개")
+				break
+			}
+			names = append(names, r.id)
+		}
+		out = append(out, "이 서버에 등록된 프로젝트 "+strconv.Itoa(len(regs))+"개("+strings.Join(names, ", ")+
+			")의 등록 정보와 서버의 클론·키 폴더도 함께 지웁니다. GitLab이 삭제를 받아들인 뒤에만 지우며, 작업 기록은 남습니다")
+	}
+	return append(out, deleteStamp)
 }
 
 // groupDeletePropose is POST .../groups/delete/propose (and its alias
@@ -459,7 +595,7 @@ func (h *handler) groupDeletePropose(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errProjRateLimited)
 		return
 	}
-	g, fields, err := h.groupDelChecks(r.Context(), actor, provider, q)
+	g, fields, regs, err := h.groupDelChecks(r.Context(), actor, provider, q)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -484,7 +620,7 @@ func (h *handler) groupDeletePropose(w http.ResponseWriter, r *http.Request) {
 		"change":       change,
 		"request":      msg.Request,
 		"issued":       msg.Issued.Format(registryTimeFormat),
-		"preview":      groupDelPreview(provider, g),
+		"preview":      groupDelPreview(provider, g, regs),
 		"group":        g,
 		"tool_created": g.ToolCreated,
 	})
@@ -504,8 +640,8 @@ func groupDeleteBrokerError(e *broker.OpError) *httpError {
 		return errGroupNotTracked
 	case "confirm_mismatch":
 		return errGroupConfirmMismatch
-	case "group_in_use":
-		return errGroupInUse
+	case "group_in_use": // docs/56: a row of another provider under the path
+		return errGroupInUseForeign
 	case "group_not_empty": // an older broker
 		return errGroupNotEmpty
 	case "group_changed":
@@ -575,7 +711,7 @@ func (h *handler) groupDeleteApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := store.ActorFrom(r.Context())
-	_, fields, err := h.groupDelChecks(r.Context(), actor, provider, q)
+	_, fields, regs, err := h.groupDelChecks(r.Context(), actor, provider, q)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -628,15 +764,82 @@ func (h *handler) groupDeleteApply(w http.ResponseWriter, r *http.Request) {
 		State    string `json:"state"`
 		Projects *int   `json:"deleted_projects"`
 		Subs     *int   `json:"deleted_subgroups"`
+		// docs/56: the registered ids whose rows the broker removed (absent
+		// when none)
+		Removed *[]string `json:"removed_registered"`
 	}
-	// docs/55: the broker answers the signed counts it deleted with
+	// docs/55: the broker answers the signed counts it deleted with; docs/56:
+	// and exactly the signed registered ids. Checked BEFORE any local file is
+	// touched; anything else is an unknown outcome and nothing local happens.
 	if json.Unmarshal(res, &d) != nil || d.Group != q.path || d.State != "requested" || d.Projects == nil || d.Subs == nil ||
-		strconv.Itoa(*d.Projects) != fields["expected_projects"] || strconv.Itoa(*d.Subs) != fields["expected_subgroups"] {
+		strconv.Itoa(*d.Projects) != fields["expected_projects"] || strconv.Itoa(*d.Subs) != fields["expected_subgroups"] || !sameRegIDs(d.Removed, regs) {
 		h.recordW3c(actor, registrymsg.ActionDeleteGroup, provider, false, errGroupDeleteUnknown.v1Code)
 		writeErr(w, errGroupDeleteUnknown)
 		return
 	}
-	h.recordW3c(actor, registrymsg.ActionDeleteGroup, provider, true, "ok")
-	writeJSON(w, http.StatusOK, map[string]any{"provider": provider, "group": q.path, "state": "requested",
-		"deleted_projects": *d.Projects, "deleted_subgroups": *d.Subs})
+	body := map[string]any{"provider": provider, "group": q.path, "state": "requested", "deleted_projects": *d.Projects, "deleted_subgroups": *d.Subs}
+	var extra map[string]any
+	if len(regs) > 0 {
+		local, remaining := h.removeGroupLocals(r.Context(), regs)
+		body["removed_registered"], body["local"] = *d.Removed, local
+		if len(remaining) > 0 {
+			// the group is gone already: not an error, what remains is said
+			body["local_partial"], body["remaining"] = true, remaining
+		}
+		extra = map[string]any{"removed_registered": len(regs)}
+	}
+	h.recordW3cWith(actor, registrymsg.ActionDeleteGroup, provider, true, "ok", extra)
+	writeJSON(w, http.StatusOK, body)
+}
+
+// sameRegIDs reports whether the broker's removed_registered is exactly the
+// signed list of ids (same order); none signed: absent or empty.
+func sameRegIDs(got *[]string, regs []groupRegLocal) bool {
+	if got == nil {
+		return len(regs) == 0
+	}
+	if len(*got) != len(regs) {
+		return false
+	}
+	for i, id := range *got {
+		if id != regs[i].id {
+			return false
+		}
+	}
+	return true
+}
+
+// removeGroupLocals removes the clone and the key folder of each registered
+// project a group delete took, one after the other, through removeLocal (its
+// busy re-check, path guard and safety checks). It runs only after the
+// broker's ok with exactly the signed ids, and the paths are the registry's
+// from before the broker call. A failure of one never skips the next; each is
+// reported with its items' states, and those left are in remaining.
+func (h *handler) removeGroupLocals(ctx context.Context, regs []groupRegLocal) (map[string]map[string]string, []map[string]any) {
+	local := map[string]map[string]string{}
+	remaining := []map[string]any{}
+	for _, p := range regs {
+		out, err := h.removeLocal(ctx, p.id, p.path, true, true)
+		if err == nil {
+			local[p.id] = out
+			continue
+		}
+		clone, key, items := itemKept, itemKept, []string{"clone", "key"}
+		if he, ok := err.(*httpError); ok {
+			if det, ok := he.detail.(map[string]any); ok {
+				if v, ok := det["clone"].(string); ok {
+					clone = v
+				}
+				if v, ok := det["key"].(string); ok {
+					key = v
+				}
+				if v, ok := det["remaining"].([]string); ok {
+					items = v
+				}
+			}
+		}
+		local[p.id] = map[string]string{"clone": clone, "key": key}
+		remaining = append(remaining, map[string]any{"id": p.id, "items": items})
+	}
+	return local, remaining
 }
