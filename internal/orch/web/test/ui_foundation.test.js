@@ -527,3 +527,92 @@ test('TestUiModuleIsSafe', () => {
   }
   assert.match(code, /^import \{ el \} from '\.\/render\.js';$/m, 'builds through el()');
 });
+
+// ---- docs/53 W-D2: the drawer variant of openDialog ----
+
+test('TestDrawerVariantFallback', () => {
+  const parent = el('div');
+  const reasons = [];
+  const back = opener();
+  const head = el('button', { type: 'button' }, '새로고침');
+  const foot = el('button', { type: 'button' }, '새 그룹 만들기');
+  const evil = '<img src=x onerror=alert(1)>';
+  const d = ui.openDialog({ variant: 'drawer', title: evil, body: el('p', {}, '본문'), head, foot, parent, size: 'lg', onClose: (r) => reasons.push(r) });
+  // the size is not a drawer's business; the classes say drawer
+  assert.deepEqual(cls(d.dialog), ['ui-dialog', 'ui-drawer', 'is-fallback']);
+  assert.deepEqual(cls(d.root), ['ui-dialog-backdrop', 'ui-drawer-backdrop']);
+  assert.equal(d.dialog.getAttribute('role'), 'dialog');
+  assert.equal(d.dialog.getAttribute('aria-modal'), 'true');
+  assert.equal(text(findAll(d.dialog, (e) => e.getAttribute('id') === d.dialog.getAttribute('aria-labelledby'))[0]), evil);
+  assert.equal(findAll(d.dialog, (e) => e.tagName === 'IMG').length, 0);
+  // head: title, the extra control, then the close button; foot: its own fixed row after the body
+  const headEl = byCls(d.dialog, 'ui-dialog-head')[0];
+  assert.deepEqual(headEl.children.map((c) => c.tagName + ':' + text(c)), ['H2:' + evil, 'BUTTON:새로고침', 'BUTTON:×']);
+  const box = byCls(d.dialog, 'ui-dialog-box')[0];
+  assert.deepEqual(box.children.map((c) => cls(c).join(' ')), ['ui-dialog-head', 'ui-dialog-body', 'ui-dialog-foot ui-drawer-foot']);
+  assert.equal(box.children[2].children[0], foot);
+  // focus goes in (first control: the head's own), the trap wraps over head, body and foot
+  assert.equal(doc.activeElement, head);
+  foot.focus();
+  assert.ok(tab(d.dialog));
+  assert.equal(doc.activeElement, head, 'Tab past the foot wraps to the first control');
+  assert.ok(tab(d.dialog, true));
+  assert.equal(doc.activeElement, foot);
+  // ESC closes, focus returns
+  fire(d.dialog, 'keydown', { key: 'Escape', preventDefault() {} });
+  assert.equal(d.root.parentNode, null);
+  assert.equal(doc.activeElement, back);
+  // the backdrop and the close button
+  let d2 = ui.openDialog({ variant: 'drawer', title: 't', parent, onClose: (r) => reasons.push(r) });
+  fire(d2.root, 'click', { target: d2.dialog });
+  assert.equal(d2.root.parentNode, parent);
+  fire(d2.root, 'click', { target: d2.root });
+  d2 = ui.openDialog({ variant: 'drawer', title: 't', parent, onClose: (r) => reasons.push(r) });
+  fire(byCls(d2.dialog, 'ui-dialog-x')[0], 'click', {});
+  assert.deepEqual(reasons, ['esc', 'backdrop', 'button']);
+  // a returnFocusTo that is only something with focus() (a view finds its button again after a repaint)
+  let asked = 0;
+  const d3 = ui.openDialog({ variant: 'drawer', title: 't', parent, returnFocusTo: { focus: () => { asked++; } } });
+  d3.close();
+  assert.equal(asked, 1);
+  // an unknown variant is the plain dialog, and without head/foot nothing is added
+  const plain = ui.openDialog({ variant: 'side', title: 't', parent });
+  assert.deepEqual(cls(plain.dialog), ['ui-dialog', 'ui-dialog-md', 'is-fallback']);
+  assert.deepEqual(cls(plain.root), ['ui-dialog-backdrop']);
+  assert.deepEqual(byCls(plain.dialog, 'ui-dialog-head')[0].children.map((c) => c.tagName), ['H2', 'BUTTON']);
+  assert.equal(byCls(plain.dialog, 'ui-dialog-foot').length, 0);
+});
+
+test('TestDrawerVariantNative', () => {
+  const real = doc.createElement;
+  doc.createElement = (tag) => {
+    const e = new Element(tag);
+    if (tag === 'dialog') {
+      e.open = false;
+      e.showModal = () => { e.open = true; };
+      e.close = () => { e.open = false; };
+    }
+    return e;
+  };
+  try {
+    const parent = el('div');
+    const d = ui.openDialog({ variant: 'drawer', title: 't', parent });
+    assert.equal(d.native, true);
+    assert.deepEqual(cls(d.dialog), ['ui-dialog', 'ui-drawer']);
+    let prevented = false;
+    fire(d.dialog, 'cancel', { preventDefault() { prevented = true; } });
+    assert.ok(prevented);
+    assert.equal(d.dialog.parentNode, null);
+  } finally {
+    doc.createElement = real;
+  }
+});
+
+test('TestDrawerCss', () => {
+  const block = CSS.slice(CSS.indexOf('/* ---- phase 6: groups panel ---- */'));
+  assert.ok(CSS.indexOf('/* ---- phase 6: groups panel ---- */') > CSS.indexOf('/* ---- phase 5'), 'the phase-6 block is the last one');
+  // a right-edge panel 480px wide and full height from 640px; under that the phase-1 bottom sheet applies
+  assert.match(block, /@media \(min-width: 640px\) \{[^]*?\.ui-dialog\.ui-drawer \{[^}]*width: min\(480px, 100vw\)[^}]*height: 100%/);
+  assert.match(block, /\.ui-drawer \.ui-dialog-body \{[^}]*flex: 1 1 auto[^}]*overflow: auto/, 'only the body scrolls');
+  assert.match(block, /@media \(prefers-reduced-motion: reduce\) \{[^]*\.ui-dialog\.ui-drawer/, 'the slide stops for reduced motion');
+});

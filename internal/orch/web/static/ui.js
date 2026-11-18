@@ -110,7 +110,11 @@ function bodyNodes(body) {
 
 // openDialog shows a modal. opts: {title, body (a node; a string becomes one
 // text paragraph), actions: [{label, kind: 'primary'|'danger', onClick, keepOpen}],
-// size: 'sm'|'md'|'lg', onClose(reason), returnFocusTo, parent}. ESC, a click
+// size: 'sm'|'md'|'lg', onClose(reason), returnFocusTo, parent, variant, head,
+// foot}. variant 'drawer' (docs/53 W-D2) pins it to the right edge at full
+// height (a bottom sheet on phones) instead of a centred box; head (a node) sits
+// before the close button, foot (a node) is a fixed row under the body. Without
+// these three the dialog is exactly the plain one. ESC, a click
 // on the backdrop, the close button and every action (unless keepOpen or its
 // onClick returns false) close it; focus then goes back to returnFocusTo (or
 // whatever had it before). A browser with <dialog> gets showModal() (its own
@@ -122,6 +126,7 @@ export function openDialog(opts) {
   const parent = opts.parent || d.body;
   const back = opts.returnFocusTo || d.activeElement || null;
   const size = ['sm', 'md', 'lg'].includes(opts.size) ? opts.size : 'md';
+  const drawer = opts.variant === 'drawer';
   const titleId = 'ui-dlg-' + (++dialogSeq);
   let closed = false;
   let api = null;
@@ -141,9 +146,10 @@ export function openDialog(opts) {
   }, a.label));
   const closeBtn = el('button', { type: 'button', class: 'ui-dialog-x', 'aria-label': '닫기', on: { click: () => api.close('button') } }, '×');
   const box = el('div', { class: 'ui-dialog-box' }, [
-    el('div', { class: 'ui-dialog-head' }, [el('h2', { id: titleId, class: 'ui-dialog-title' }, String(opts.title === undefined ? '' : opts.title)), closeBtn]),
+    el('div', { class: 'ui-dialog-head' }, [el('h2', { id: titleId, class: 'ui-dialog-title' }, String(opts.title === undefined ? '' : opts.title)), opts.head || null, closeBtn]),
     el('div', { class: 'ui-dialog-body' }, bodyNodes(opts.body)),
     buttons.length ? el('div', { class: 'ui-dialog-foot' }, buttons) : null,
+    opts.foot ? el('div', { class: ['ui-dialog-foot', 'ui-drawer-foot'] }, opts.foot) : null,
   ]);
 
   const probe = d.createElement('dialog');
@@ -152,7 +158,7 @@ export function openDialog(opts) {
   let dialog;
   if (native) {
     dialog = probe;
-    dialog.setAttribute('class', 'ui-dialog ui-dialog-' + size);
+    dialog.setAttribute('class', drawer ? 'ui-dialog ui-drawer' : 'ui-dialog ui-dialog-' + size);
     dialog.setAttribute('aria-labelledby', titleId);
     dialog.appendChild(box);
     root = dialog;
@@ -162,8 +168,8 @@ export function openDialog(opts) {
     // the box fills the dialog, so a click on the dialog itself is on the backdrop
     dialog.addEventListener('click', (ev) => { if (ev.target === dialog) api.close('backdrop'); });
   } else {
-    dialog = el('div', { class: ['ui-dialog', 'ui-dialog-' + size, 'is-fallback'], role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' }, box);
-    root = el('div', { class: 'ui-dialog-backdrop' }, dialog);
+    dialog = el('div', { class: ['ui-dialog', drawer ? 'ui-drawer' : 'ui-dialog-' + size, 'is-fallback'], role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' }, box);
+    root = el('div', { class: drawer ? ['ui-dialog-backdrop', 'ui-drawer-backdrop'] : 'ui-dialog-backdrop' }, dialog);
     root.addEventListener('click', (ev) => { if (ev.target === root) api.close('backdrop'); });
     dialog.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape') {
@@ -370,4 +376,28 @@ export function skeleton(lines, label) {
     el('span', { class: 'sr' }, typeof label === 'string' && label ? label : '불러오는 중'),
     ...rows,
   ]);
+}
+
+// --- addresses with a query (docs/53 W-D4) ----------------------------------
+// The one place a view reads the query of its own address or moves to another
+// screen with one: the groups panel leads to a filled-in form of the projects
+// screen. Nothing is submitted by either; the address only preselects.
+
+const ROUTE_HASH_RE = /^#\/[a-z]{1,32}(\?[A-Za-z0-9=&%._-]{1,600})?$/;
+
+// routeQuery: the query of the current address (#/projects?a=1&b=2) as
+// URLSearchParams; empty when there is none. Values are still unchecked text.
+export function routeQuery() {
+  const loc = globalThis.location;
+  const h = loc && typeof loc.hash === 'string' ? loc.hash : '';
+  const q = h.indexOf('?');
+  return new URLSearchParams(q >= 0 ? h.slice(q + 1) : '');
+}
+
+// goToRoute: go to a console address (#/name or #/name?query of encoded
+// values). Anything else is refused (false) and nothing happens.
+export function goToRoute(hash) {
+  if (typeof hash !== 'string' || !ROUTE_HASH_RE.test(hash)) return false;
+  globalThis.location.hash = hash;
+  return true;
 }
