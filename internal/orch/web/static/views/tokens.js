@@ -33,6 +33,7 @@ import { replaceContent } from '../shell.js';
 import { checkRegistryMessage, sha256Hex, sha256HexBytes, signRegistryChange, supported, waText } from '../webauthn.js';
 import { resolveSigner } from './projects.js';
 import { expiryBanner } from '../expiry.js';
+import { skeleton } from '../ui.js';
 
 // --- constants shared with the server (TestConstantsAgreeWithWeb compares them) ---
 
@@ -755,8 +756,20 @@ export function tokensView(ctx) {
       case 'list':
         return renderList();
       default:
-        return el('div', { class: ['panel', 'canvas'] }, [el('p', { class: 'lead' }, '불러오는 중…')]);
+        return renderLoading();
     }
+  }
+
+  // docs/51 D-4: the page head (title, one line, the lead action on the right)
+  function pageHead(sub, action) {
+    return el('div', { class: 'ui-page-head' }, [
+      el('div', {}, [el('h1', { id: 'h-tokens' }, '토큰'), el('p', { class: 'ui-sub' }, sub)]),
+      action ? el('div', { class: 'ui-actions' }, [action]) : null,
+    ]);
+  }
+
+  function renderLoading() {
+    return el('div', { class: ['panel', 'canvas', 'ui-list-page'] }, [pageHead('불러오는 중…', null), skeleton(4, '토큰 목록을 불러오는 중')]);
   }
 
   function daysCell(r) {
@@ -776,29 +789,24 @@ export function tokensView(ctx) {
       ]);
     }
     const rows = st.list.map((r, i) => tokenRow(r, i));
+    const cols = [['ui-tc-name', '이름'], ['ui-tc-kind', '종류'], ['ui-tc-last', '마지막 4자'], ['ui-tc-exp', '만료일'], ['ui-tc-days', '남은 일수'], ['ui-tc-src', '출처'], ['ui-tc-act', '변경']];
     const table = el('div', { class: 'tscroll' }, [
-      el('table', { class: 'ptable' }, [
+      el('table', { class: ['ptable', 'ui-table', 'ui-ttable'] }, [
         el('caption', { class: 'sr' }, '저장된 토큰'),
-        el('thead', {}, [el('tr', {}, [
-          el('th', { scope: 'col' }, '이름'), el('th', { scope: 'col' }, '종류'), el('th', { scope: 'col' }, '마지막 4자'),
-          el('th', { scope: 'col' }, '만료일'), el('th', { scope: 'col' }, '남은 일수'), el('th', { scope: 'col' }, '출처'),
-          el('th', { scope: 'col' }, '변경'),
-        ])]),
+        el('thead', {}, [el('tr', {}, cols.map(([c, h]) => el('th', { scope: 'col', class: c }, h)))]),
         el('tbody', {}, rows),
       ]),
     ]);
-    return el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-tokens' }, '토큰'),
-      expiryBanner(st.list, st.warn, { note: false }), // the footnote under the table says how the days are counted
-      el('p', { class: 'lead' }, st.list.length === 0 ? '저장된 토큰이 없습니다.'
-        : st.list.length + '개 · 값은 저장한 뒤 다시 볼 수 없습니다. 변경은 패스키 서명이 필요합니다'),
-      el('div', { class: 'row' }, [
-        el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'add', on: { click: () => openForm(null) } }, '토큰 추가'),
-        ' ',
+    return el('div', { class: ['panel', 'canvas', 'ui-list-page'] }, [
+      pageHead(st.list.length === 0 ? '저장된 토큰이 없습니다.'
+        : st.list.length + '개 · 값은 저장한 뒤 다시 볼 수 없습니다. 변경은 패스키 서명이 필요합니다',
+      el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'add', on: { click: () => openForm(null) } }, '토큰 추가')),
+      expiryBanner(st.list, st.warn, { note: false, state: fold }), // the footnote under the table says how the days are counted
+      el('div', { class: 'ui-toolbar', role: 'group', 'aria-label': '토큰 목록 동작' }, [
         el('button', { type: 'button', class: 'btn', 'data-focus-key': 'reload', disabled: st.busy, on: { click: reload } }, '목록 새로고침'),
       ]),
       noteNode(),
-      st.list.length > 0 ? el('div', { class: 'card' }, [table]) : null,
+      st.list.length > 0 ? table : null,
       el('p', { class: 'note', 'data-note': 'expiry' }, '만료일은 직접 적은 날짜(UTC)이며 GitLab·GitHub에 확인하지 않습니다\n설정 파일의 키는 지울 수 없고 같은 이름으로 교체할 수 있습니다'),
     ]);
   }
@@ -808,6 +816,8 @@ export function tokensView(ctx) {
     st.note = null;
     await loadList();
   }
+
+  const fold = {}; // the expiry banner open or shut, kept across repaints (expiry.js foldBanner)
 
   function tokenRow(r, i) {
     const refOk = typeof r.ref === 'string' && TOKEN_REF_RE.test(r.ref);
@@ -828,14 +838,15 @@ export function tokensView(ctx) {
     } else {
       acts.push(el('span', { class: 'note' }, '-'));
     }
+    const actCell = refOk && kindOk ? el('div', { class: 'ui-actions' }, acts.filter((a) => a !== ' ')) : acts;
     return el('tr', {}, [
       el('td', { class: 'mono', 'data-label': '이름' }, [inline(r.ref, 64), r.usable === false ? [' ', el('span', { class: ['chip', 'c-fail'] }, '사용 불가')] : null]),
       el('td', { class: 'mono', 'data-label': '종류' }, inline(r.kind, 32)),
       el('td', { class: 'mono', 'data-label': '마지막 4자' }, typeof r.last4 === 'string' && r.last4 !== '' ? inline(r.last4, 8) : '-'),
-      el('td', { class: 'mono', 'data-label': '만료일' }, typeof r.expires === 'string' && r.expires !== '' ? inline(r.expires, 16) : '없음'),
+      el('td', { class: 'mono', 'data-label': '만료일' }, typeof r.expires === 'string' && r.expires !== '' ? el('span', { class: 'ui-time' }, inline(r.expires, 16)) : '없음'),
       el('td', { 'data-label': '남은 일수' }, daysCell(r)),
       el('td', { 'data-label': '출처' }, source),
-      el('td', {}, acts),
+      el('td', {}, actCell),
     ]);
   }
 
@@ -942,7 +953,7 @@ export function tokensView(ctx) {
     ]);
   }
 
-  ctx.root.append(el('p', { class: 'lead' }, '불러오는 중…'));
+  ctx.root.append(renderLoading());
   // One read per visit and after each change: the page never polls, so a
   // refresh can not wipe a confirmation.
   return loadList();

@@ -27,6 +27,7 @@
 import { el, inline, clear, findHostile, whyBox } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
+import { skeleton } from '../ui.js';
 import {
   signRegistryChange, checkRegistryMessage, sha256Hex, sha256HexBytes, hexToBytes, activeSigners, rememberedPasskey, supported, waText,
 } from '../webauthn.js';
@@ -1306,8 +1307,20 @@ export function providersView(ctx) {
       case 'list':
         return renderList();
       default:
-        return el('div', { class: ['panel', 'canvas'] }, [el('p', { class: 'lead' }, '불러오는 중…')]);
+        return renderLoading();
     }
+  }
+
+  // docs/51 D-4: the page head (title, one line, the lead action on the right)
+  function pageHead(sub, action) {
+    return el('div', { class: 'ui-page-head' }, [
+      el('div', {}, [el('h1', { id: 'h-providers' }, '제공자'), el('p', { class: 'ui-sub' }, sub)]),
+      action ? el('div', { class: 'ui-actions' }, [action]) : null,
+    ]);
+  }
+
+  function renderLoading() {
+    return el('div', { class: ['panel', 'canvas', 'ui-list-page'] }, [pageHead('불러오는 중…', null), skeleton(3, '제공자 목록을 불러오는 중')]);
   }
 
   function providerRow(p) {
@@ -1319,23 +1332,25 @@ export function providersView(ctx) {
     let actions;
     if (can) {
       actions = [
-        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'edit-' + p.id, on: { click: () => openForm(p) } }, ['수정', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
-        ' ',
-        el('button', {
-          type: 'button', class: 'btn', 'data-focus-key': 'del-' + p.id, disabled: inUse, on: { click: () => startDelete(p) },
-        }, ['삭제', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
+        el('div', { class: 'ui-actions' }, [
+          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'edit-' + p.id, on: { click: () => openForm(p) } }, ['수정', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
+          el('button', {
+            type: 'button', class: 'btn', 'data-focus-key': 'del-' + p.id, disabled: inUse, on: { click: () => startDelete(p) },
+          }, ['삭제', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
+        ]),
         inUse ? el('div', { class: 'note' }, '사용 중이라 삭제할 수 없습니다') : null,
       ];
     } else {
       actions = el('span', { class: 'note' }, '-');
     }
+    // addresses wrap inside their own column (code only, D-5); the table never scrolls sideways at 1024px
     return el('tr', {}, [
-      el('td', { class: 'mono', 'data-label': 'ID' }, inline(p.id, 64)),
+      el('td', { 'data-label': 'ID' }, el('span', { class: 'ui-code-wrap' }, inline(p.id, 64))),
       el('td', { 'data-label': '종류' }, PROVIDER_KINDS.includes(p.kind) ? hostName(p.kind) : inline(p.kind, 32)),
-      el('td', { class: 'mono', 'data-label': 'API 주소' }, inline(p.base_url, 200)),
-      el('td', { class: 'mono', 'data-label': 'ssh 주소' }, inline(p.ssh_url, 200)),
+      el('td', { 'data-label': 'API 주소' }, el('span', { class: 'ui-code-wrap' }, inline(p.base_url, 200))),
+      el('td', { 'data-label': 'ssh 주소' }, el('span', { class: 'ui-code-wrap' }, inline(p.ssh_url, 200))),
       el('td', { 'data-label': '토큰' }, [
-        el('div', { class: 'mono' }, inline(p.token_ref, 64)),
+        el('div', { class: 'ui-code-wrap' }, inline(p.token_ref, 64)),
         el('small', { class: 'note' }, '끝 4자 ' + last4 + ' · 만료 ' + expires),
       ]),
       el('td', { 'data-label': '사용 중' }, ok(inUse)),
@@ -1352,25 +1367,26 @@ export function providersView(ctx) {
       ]);
     }
     const rows = st.list.map(providerRow);
-    return el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-providers' }, '제공자'),
-      el('p', { class: 'lead' }, st.list.length === 0 ? '등록된 제공자가 없습니다.'
-        : st.list.length + '개 · 변경은 패스키 서명이 필요합니다. 토큰은 이름으로 고릅니다'),
-      el('div', { class: 'row' }, [
-        el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'add', disabled: flow.busy, on: { click: () => openForm(null) } }, '제공자 추가'),
-        ' ',
-        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'reload', disabled: flow.busy, on: { click: () => { st.note = null; loadAll(); } } }, '목록 새로고침'),
+    const cols = [['ui-vc-id', 'ID'], ['ui-vc-kind', '종류'], ['ui-vc-url', 'API 주소'], ['ui-vc-url', 'ssh 주소'], ['ui-vc-token', '토큰'], ['ui-vc-use', '사용 중'], ['ui-vc-act', '변경']];
+    return el('div', { class: ['panel', 'canvas', 'ui-list-page'] }, [
+      pageHead(st.list.length === 0 ? '등록된 제공자가 없습니다.'
+        : st.list.length + '개 · 변경은 패스키 서명이 필요합니다. 토큰은 이름으로 고릅니다',
+      el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'add', disabled: flow.busy, on: { click: () => openForm(null) } }, '제공자 추가')),
+      el('div', { class: 'ui-toolbar', role: 'group', 'aria-label': '제공자 목록 동작' }, [
+        el('a', { href: '#/tokens', class: 'btn' }, '토큰 화면'),
+        el('div', { class: 'ui-toolbar-end' }, [
+          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'reload', disabled: flow.busy, on: { click: () => { st.note = null; loadAll(); } } }, '목록 새로고침'),
+        ]),
       ]),
       noteNode(st.note),
       st.list.length > 0
-        ? el('div', { class: 'card' }, [el('div', { class: 'tscroll' }, [el('table', { class: 'ptable' }, [
+        ? el('div', { class: 'tscroll' }, [el('table', { class: ['ptable', 'ui-table', 'ui-vtable'] }, [
           el('caption', { class: 'sr' }, '등록된 제공자'),
-          el('thead', {}, [el('tr', {}, ['ID', '종류', 'API 주소', 'ssh 주소', '토큰', '사용 중', '변경'].map((h) => el('th', { scope: 'col' }, h)))]),
+          el('thead', {}, [el('tr', {}, cols.map(([c, h]) => el('th', { scope: 'col', class: c }, h)))]),
           el('tbody', {}, rows),
-        ])])])
+        ])])
         : null,
       el('p', { class: 'note' }, '연결이 되는지는 여기서 확인하지 않습니다. 토큰은 토큰 화면에서 등록합니다'),
-      el('p', {}, [el('a', { href: '#/tokens' }, '토큰 화면')]),
     ]);
   }
 
@@ -1459,7 +1475,7 @@ export function providersView(ctx) {
     ]);
   }
 
-  ctx.root.append(el('p', { class: 'lead' }, '불러오는 중…'));
+  ctx.root.append(renderLoading());
   return loadAll();
 }
 

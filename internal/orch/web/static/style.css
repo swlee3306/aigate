@@ -646,7 +646,26 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-pc-line + .ui-pc-line { margin-top: var(--sp-1); }
 .ui-ptable td .ui-code { font-size: var(--fs-sm); }
 .ui-ptable td[data-label="종류"] .ui-code { font-size: var(--fs-xs); }
+/* providers and tokens tables: the same fixed layout; the action buttons sit on one row (ui-actions) */
+.ptable.ui-vtable th, .ptable.ui-vtable td, .ptable.ui-ttable th, .ptable.ui-ttable td { padding: var(--sp-3); min-width: 0; white-space: normal; }
+.ptable.ui-vtable th, .ptable.ui-ttable th { white-space: nowrap; }
+.ui-vtable .ui-vc-id { width: 12%; }
+.ui-vtable .ui-vc-kind { width: 80px; }
+.ui-vtable .ui-vc-token { width: 18%; }
+.ui-vtable .ui-vc-use { width: 72px; }
+.ui-vtable .ui-vc-act, .ui-ttable .ui-tc-act { width: 152px; }
+.ui-vtable td .ui-code-wrap { font-size: var(--fs-sm); }
+.ui-vtable td .ui-actions + .note { margin-top: var(--sp-1); font-size: var(--fs-xs); }
+.ui-ttable .ui-tc-kind { width: 80px; }
+.ui-ttable .ui-tc-last { width: 96px; }
+.ui-ttable .ui-tc-exp { width: 112px; }
+.ui-ttable .ui-tc-days { width: 104px; }
+.ui-ttable .ui-tc-src { width: 88px; }
+.ui-ttable td .chip { vertical-align: middle; }
+.ui-list-page .ui-actions { flex-wrap: nowrap; }
 @media (max-width: 760px) {
+  .ptable.ui-vtable th, .ptable.ui-vtable td, .ptable.ui-ttable th, .ptable.ui-ttable td { padding: var(--sp-1) 0; }
+  .ui-vtable td .ui-actions, .ui-ttable td .ui-actions { margin-top: var(--sp-1); }
   .ptable.ui-ptable th, .ptable.ui-ptable td { padding: var(--sp-1) 0; }
   .ptable.ui-ptable td.rowmenu-cell { padding: 0; text-align: left; }
   /* a card is wide enough for the whole value: it wraps instead of being cut */
