@@ -1338,7 +1338,7 @@ func TestRegistryV3BrokenFailsClosedAndDoesNotWidenAIContext(t *testing.T) {
 		"remote id no provider":   `{"version":3,"providers":[],"projects":[` + proj("/x/a", true, `null`, `{"path":"o/r","id":5}`) + `],"orphans":[],` + v3Tail + `}`,
 		"remote bad path":         `{"version":3,"providers":[` + ghp + `],"projects":[` + proj("/x/a", true, `"gh"`, `{"path":"o/r.git","id":5}`) + `],"orphans":[],` + v3Tail + `}`,
 		"remote traversal":        `{"version":3,"providers":[` + ghp + `],"projects":[` + proj("/x/a", true, `"gh"`, `{"path":"o/../r","id":5}`) + `],"orphans":[],` + v3Tail + `}`,
-		"version 7":               `{"version":7,"providers":[],"projects":[],"orphans":[],` + v3Tail + `}`,
+		"version 8":               `{"version":8,"providers":[],"projects":[],"orphans":[],` + v3Tail + `}`,
 		"trailing data":           `{"version":3,"providers":[],"projects":[],"orphans":[],` + v3Tail + `}{"x":1}`,
 	}
 	oa := newFakeHTTP(t, okHandler(goodPlan, 10, 10))

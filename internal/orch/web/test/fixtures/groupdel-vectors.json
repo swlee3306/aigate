@@ -1,0 +1,169 @@
+{
+  "good": [
+    {
+      "name": "top level",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team",
+        "group_id": "7",
+        "group_path": "team"
+      },
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"team\",\"group_id\":\"7\",\"group_path\":\"team\"},\"subject\":\"gl\"}",
+      "change": "c968499f520019c143cce918393dae849ec863af30bda07fe5acea7ebd13a3ee"
+    },
+    {
+      "name": "nested",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "sub",
+        "group_id": "9",
+        "group_path": "team/sub"
+      },
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"sub\",\"group_id\":\"9\",\"group_path\":\"team/sub\"},\"subject\":\"gl\"}",
+      "change": "05ddfaf4a911178cc5b5d4803ea258bceca0ba696f65d211ab5160b2c98abf01"
+    },
+    {
+      "name": "four deep, max id",
+      "action": "delete_group",
+      "subject": "corp-gitlab",
+      "fields": {
+        "confirm_name": "d4",
+        "group_id": "999999999999999",
+        "group_path": "a1/b2/c3/d4"
+      },
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"d4\",\"group_id\":\"999999999999999\",\"group_path\":\"a1/b2/c3/d4\"},\"subject\":\"corp-gitlab\"}",
+      "change": "2a284f497bda0b08e5a5ee91be5accaafd13929202177723171d195dc4dfae9c"
+    }
+  ],
+  "messages": [
+    {
+      "name": "top level",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: c968499f520019c143cce918393dae849ec863af30bda07fe5acea7ebd13a3ee\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "b3d7a9c03539afc22c9f28d3521c8ec0eb7fdbdef481541035fc0d2facf1f67a",
+      "change": "c968499f520019c143cce918393dae849ec863af30bda07fe5acea7ebd13a3ee",
+      "request": "00112233445566778899aabbccddeeff",
+      "issued": "2026-11-18T10:04:05Z"
+    },
+    {
+      "name": "nested",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: 05ddfaf4a911178cc5b5d4803ea258bceca0ba696f65d211ab5160b2c98abf01\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "ce06e11b591796f0244365970b257835b8d5b4a63331d6270eb3a5beed863ede",
+      "change": "05ddfaf4a911178cc5b5d4803ea258bceca0ba696f65d211ab5160b2c98abf01",
+      "request": "00112233445566778899aabbccddeeff",
+      "issued": "2026-11-18T10:04:05Z"
+    },
+    {
+      "name": "four deep, max id",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: corp-gitlab\nchange: 2a284f497bda0b08e5a5ee91be5accaafd13929202177723171d195dc4dfae9c\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "6a705768d425bab73a9cc7b00aa2cb347cf6f6ddf0bed8bdab609c67b72cbe81",
+      "change": "2a284f497bda0b08e5a5ee91be5accaafd13929202177723171d195dc4dfae9c",
+      "request": "00112233445566778899aabbccddeeff",
+      "issued": "2026-11-18T10:04:05Z"
+    }
+  ],
+  "refused": [
+    {
+      "name": "id zero",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team",
+        "group_id": "0",
+        "group_path": "team"
+      }
+    },
+    {
+      "name": "id leading zero",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team",
+        "group_id": "07",
+        "group_path": "team"
+      }
+    },
+    {
+      "name": "id sixteen digits",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team",
+        "group_id": "1234567890123456",
+        "group_path": "team"
+      }
+    },
+    {
+      "name": "path upper",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team",
+        "group_id": "7",
+        "group_path": "Team"
+      }
+    },
+    {
+      "name": "path five segments",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "e5",
+        "group_id": "7",
+        "group_path": "a1/b2/c3/d4/e5"
+      }
+    },
+    {
+      "name": "path dotdot",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "x",
+        "group_id": "7",
+        "group_path": "team/../x"
+      }
+    },
+    {
+      "name": "confirm with slash",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "confirm empty",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "subject upper",
+      "action": "delete_group",
+      "subject": "GL",
+      "fields": {
+        "confirm_name": "team",
+        "group_id": "7",
+        "group_path": "team"
+      }
+    },
+    {
+      "name": "extra field",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "also_local": true,
+        "confirm_name": "team",
+        "group_id": "7",
+        "group_path": "team"
+      }
+    }
+  ]
+}

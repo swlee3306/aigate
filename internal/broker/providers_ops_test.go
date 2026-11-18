@@ -457,7 +457,9 @@ func TestOpAllowlist(t *testing.T) {
 		"list_commands":    true, // docs/45
 		"post_notice":      true, // docs/46
 		"authorize_repair": true, // docs/47
-		"disable_flag":     true} // docs/42
+		"disable_flag":     true, // docs/42
+		// docs/52: exactly these two more
+		"list_created_groups": true, "delete_group": true}
 	for op := range c.s.Handlers {
 		if !want[op] {
 			t.Fatalf("unexpected op registered: %s", op)
@@ -468,7 +470,7 @@ func TestOpAllowlist(t *testing.T) {
 			t.Fatalf("op missing: %s", op)
 		}
 	}
-	for _, op := range []string{"delete_project", "delete_group", "update_project", "merge", "set_project", "clone", "set_groups", "create_projects", "providers_delete", "DELETE", "set_"} {
+	for _, op := range []string{"delete_project", "delete_groups", "update_group", "remove_group", "update_project", "merge", "set_project", "clone", "set_groups", "create_projects", "providers_delete", "DELETE", "set_"} {
 		r, _ := call(t, c.sock, `{"v":1,"op":"`+op+`","args":{}}`)
 		if r.Code != "unknown_op" {
 			t.Fatalf("%s: %+v", op, r)

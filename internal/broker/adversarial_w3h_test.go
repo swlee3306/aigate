@@ -211,7 +211,7 @@ func TestRowMigratedFromV4CannotDetachOnGitLabW3h(t *testing.T) {
 		t.Fatalf("backup: %s", got)
 	}
 	d.s.Registry = st
-	if p := d.proj("demo-gl"); p.Remote == nil || p.Remote.KeySHA256 != nil || st.Snapshot().Version != 6 {
+	if p := d.proj("demo-gl"); p.Remote == nil || p.Remote.KeySHA256 != nil || st.Snapshot().Version != 7 {
 		t.Fatalf("migrated row %+v", p.Remote)
 	}
 	for _, line := range []string{delKeyB, delKeyC} {
@@ -278,9 +278,11 @@ func TestRunbookRollbackEditMakesAW3gRegistryW3h(t *testing.T) {
 	d := newDel(t)
 	hashedRows(d) // two rows with key_sha256 (made after the upgrade)
 	path := d.s.Registry.path
-	// docs/42: the live file is v6; a rollback to W3g first goes to v5 (the
-	// docs/10 v6 -> v5 edit: no switch is set here, so only the version moves).
-	before := strings.Replace(readFileOrEmpty(path), `"version":6`, `"version":5`, 1)
+	// docs/42, docs/52: the live file is v7; a rollback to W3g first goes to
+	// v6 (registry.json.v6.bak; with no group record that is the same file with
+	// version 6) and then to v5 (the docs/10 v6 -> v5 edit: no switch is set
+	// here, so only the version moves).
+	before := strings.Replace(readFileOrEmpty(path), `"version":7`, `"version":5`, 1)
 	if strings.Count(before, "key_sha256") != 2 {
 		t.Fatalf("fixture: %s", before)
 	}
@@ -333,7 +335,7 @@ func TestRunbookRollbackEditMakesAW3gRegistryW3h(t *testing.T) {
 		t.Fatalf("re-upgrade: %v", err)
 	}
 	snap := st.Snapshot()
-	if snap.Version != 6 || len(snap.Projects) != len(d.s.Registry.Snapshot().Projects) {
+	if snap.Version != 7 || len(snap.Projects) != len(d.s.Registry.Snapshot().Projects) {
 		t.Fatalf("re-upgrade: %+v", snap)
 	}
 	for _, p := range snap.Projects {

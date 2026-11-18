@@ -218,3 +218,53 @@ func (c *Client) Providers(ctx context.Context) (*ProviderList, *OpError) {
 	}
 	return &v, nil
 }
+
+// docs/52: the GitLab groups this tool created. list_created_groups is an
+// unsigned read (each record is read live at GitLab); delete_group is signed
+// (the broker verifies, never orchd) and deletes ONE recorded, empty group.
+const (
+	OpListCreatedGroups = "list_created_groups"
+	OpDeleteGroup       = "delete_group"
+	// CodeDeleteGroupPartial: the DELETE may have happened or its record could
+	// not be removed (never retried).
+	CodeDeleteGroupPartial = "delete_group_partial"
+)
+
+func init() {
+	// A little above the broker's own 60 s and 45 s.
+	defaultTimeouts[OpListCreatedGroups] = 70 * time.Second
+	defaultTimeouts[OpDeleteGroup] = 55 * time.Second
+}
+
+// CreatedGroupList is the `list_created_groups` reply.
+type CreatedGroupList struct {
+	Provider string            `json:"provider"`
+	Groups   []CreatedGroupRow `json:"groups"`
+}
+
+// CreatedGroupRow is one record with its live state: ok, missing, changed or
+// unknown; the counts and capped (a full page) are only meaningful for ok.
+type CreatedGroupRow struct {
+	Path          string `json:"path"`
+	ID            int64  `json:"id"`
+	Name          string `json:"name"`
+	CreatedAt     string `json:"created_at"`
+	State         string `json:"state"`
+	ProjectCount  int    `json:"project_count"`
+	SubgroupCount int    `json:"subgroup_count"`
+	Capped        bool   `json:"capped"`
+}
+
+// CreatedGroups reads the group records of one provider (no signature, no
+// side effect).
+func (c *Client) CreatedGroups(ctx context.Context, provider string) (*CreatedGroupList, *OpError) {
+	res, oerr := c.Do(ctx, OpListCreatedGroups, map[string]any{"provider": provider})
+	if oerr != nil {
+		return nil, oerr
+	}
+	var v CreatedGroupList
+	if err := json.Unmarshal(res, &v); err != nil {
+		return nil, unavailable()
+	}
+	return &v, nil
+}

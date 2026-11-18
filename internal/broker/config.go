@@ -86,6 +86,8 @@ type LimitsConfig struct {
 	WeeklyBudgetUSD float64 `json:"weekly_budget_usd"`
 	// PostNoticePerHour caps post_notice (docs/46, default 120).
 	PostNoticePerHour int `json:"post_notice_per_hour"`
+	// DeleteGroupPerHour caps delete_group (docs/52, default 5).
+	DeleteGroupPerHour int `json:"delete_group_per_hour"`
 }
 
 // GitLabConfig is the single GitLab the broker may talk to. An empty BaseURL
@@ -222,7 +224,7 @@ func (c *Config) validate(lookup func(string) (uint32, error)) error {
 		return errBadLimit
 	}
 	l := &c.Limits
-	if l.RefinePerHour <= 0 || l.CreateMRPerHour <= 0 || l.ReviewMRPerHour <= 0 || l.DiagnosePerHour <= 0 || l.PostNoticePerHour <= 0 || !goodPositive(l.WeeklyBudgetUSD) {
+	if l.RefinePerHour <= 0 || l.CreateMRPerHour <= 0 || l.ReviewMRPerHour <= 0 || l.DiagnosePerHour <= 0 || l.PostNoticePerHour <= 0 || l.DeleteGroupPerHour <= 0 || !goodPositive(l.WeeklyBudgetUSD) {
 		return errBadLimit
 	}
 	for _, r := range c.ContextRepos {
@@ -339,6 +341,7 @@ func (l *LimitsConfig) UnmarshalJSON(b []byte) error {
 		Diagnose *int     `json:"diagnose_per_hour"`
 		Budget   *float64 `json:"weekly_budget_usd"`
 		Notice   *int     `json:"post_notice_per_hour"`
+		DelGroup *int     `json:"delete_group_per_hour"`
 	}
 	if err := strictDecode(b, &a); err != nil {
 		return errConfigFormat
@@ -380,13 +383,20 @@ func (l *LimitsConfig) UnmarshalJSON(b []byte) error {
 		}
 		l.PostNoticePerHour = *a.Notice
 	}
+	if a.DelGroup != nil {
+		if *a.DelGroup <= 0 {
+			return errBadLimit
+		}
+		l.DeleteGroupPerHour = *a.DelGroup
+	}
 	return nil
 }
 
 // defaultLimits are the limits of an absent limits section or key.
 func defaultLimits() LimitsConfig {
 	return LimitsConfig{RefinePerHour: defaultRefinePerHour, CreateMRPerHour: defaultCreateMRPerHour, ReviewMRPerHour: defaultReviewMRPerHour,
-		DiagnosePerHour: defaultDiagnosePerHour, WeeklyBudgetUSD: defaultWeeklyBudgetUSD, PostNoticePerHour: defaultPostNoticePerHour}
+		DiagnosePerHour: defaultDiagnosePerHour, WeeklyBudgetUSD: defaultWeeklyBudgetUSD, PostNoticePerHour: defaultPostNoticePerHour,
+		DeleteGroupPerHour: defaultDeleteGroupPerHour}
 }
 
 // UnmarshalJSON makes max_output_tokens and max_input_bytes presence-aware

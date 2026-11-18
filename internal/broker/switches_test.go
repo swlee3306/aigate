@@ -86,7 +86,7 @@ func TestRegistryV5MigratesToV6Atomically(t *testing.T) {
 	if got, _ := os.ReadFile(p3 + ".v5.bak"); string(got) != v5 {
 		t.Fatal("backup not written before the rewrite")
 	}
-	if st := mustOpen(t, dir3, LegacySource{}); st.Snapshot().Version != 6 || string(readFile(t, p3)) != curOf(v5) {
+	if st := mustOpen(t, dir3, LegacySource{}); st.Snapshot().Version != 7 || string(readFile(t, p3)) != curOf(v5) {
 		t.Fatal("retry did not migrate")
 	}
 }
@@ -96,11 +96,11 @@ func TestRegistryV5MigratesToV6Atomically(t *testing.T) {
 // switches, version 5) or registry.json.v5.bak. A v6 file with no switch and
 // the version edited back to 5 is a valid v5 file (that is the edit).
 func TestOldBrokerRefusesV6(t *testing.T) {
-	if registryVersion != 6 || registryVersionV5 != 5 {
-		t.Fatalf("version constants moved: %d %d", registryVersion, registryVersionV5)
+	if registryVersion != 7 || registryVersionV6 != 6 || registryVersionV5 != 5 {
+		t.Fatalf("version constants moved: %d %d %d", registryVersion, registryVersionV6, registryVersionV5)
 	}
-	if emptyRegistry().Version != 6 {
-		t.Fatal("fresh registry is not v6")
+	if emptyRegistry().Version != 7 {
+		t.Fatal("fresh registry is not v7")
 	}
 	oldAccepts := func(b []byte) bool {
 		dec := json.NewDecoder(bytes.NewReader(b))
@@ -124,7 +124,8 @@ func TestOldBrokerRefusesV6(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	forced := strings.Replace(string(readFile(t, path)), `"version":6`, `"version":5`, 1)
+	// (docs/52: the live file is v7; with no group record it is the v6 file with another version)
+	forced := strings.Replace(string(readFile(t, path)), `"version":7`, `"version":5`, 1)
 	if !strings.Contains(forced, `"pr":false`) || oldAccepts([]byte(forced)) {
 		t.Fatalf("a v6 switch would pass the W3h strict decoder: %s", forced)
 	}
@@ -157,8 +158,9 @@ func TestRegistryV6SwitchRules(t *testing.T) {
 			t.Errorf("%s refused: %v", name, err)
 			continue
 		}
-		if string(readFile(t, p)) != content {
-			t.Errorf("%s: a valid v6 file was rewritten", name)
+		// docs/52: a valid v6 file is migrated to v7, rows unchanged
+		if string(readFile(t, p)) != curOf(content)+"\n" {
+			t.Errorf("%s: a valid v6 file was not migrated unchanged", name)
 		}
 	}
 	bad := map[string]string{
@@ -172,7 +174,7 @@ func TestRegistryV6SwitchRules(t *testing.T) {
 		"pr twice":           file(row(`,"pr":true,"pr":false`)),
 		"unknown switch":     file(row(`,"review_gemini":false`)),
 		"auto merge on":      strings.Replace(file(row(``)), `"auto_merge":{"enabled":false}`, `"auto_merge":{"enabled":true}`, 1),
-		"version 7":          strings.Replace(file(row(``)), `"version":6`, `"version":7`, 1),
+		"version 8":          strings.Replace(file(row(``)), `"version":6`, `"version":8`, 1),
 		"switch on the root": strings.Replace(file(row(``)), `"version":6,`, `"version":6,"pr":false,`, 1),
 	}
 	for name, content := range bad {

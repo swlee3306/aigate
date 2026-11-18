@@ -31,7 +31,7 @@ func TestRegistryV3MigratesToV4Atomically(t *testing.T) {
 		p := writeRegFile(t, dir, v3Want, 0o600)
 		st := mustOpen(t, dir, LegacySource{ContextRepos: []string{"/srv/ignored"}})
 		reg := st.Snapshot()
-		if reg.Version != 6 || len(reg.Providers) != 1 || len(reg.Projects) != 4 || len(reg.Orphans) != 2 || reg.AutoMergeGlobal.MaxPerDay != 9 {
+		if reg.Version != 7 || len(reg.Providers) != 1 || len(reg.Projects) != 4 || len(reg.Orphans) != 2 || reg.AutoMergeGlobal.MaxPerDay != 9 {
 			t.Fatalf("shape %+v", reg)
 		}
 		wantOrigin := map[string]string{"app-one": OriginUnknown, "legacy-a": OriginLegacy, "plain": OriginUnknown, "nolink": OriginUnknown}
@@ -51,7 +51,7 @@ func TestRegistryV3MigratesToV4Atomically(t *testing.T) {
 		// everything except the version number and the new origin key is byte-identical to the v3 file
 		stripped := strings.NewReplacer(`,"origin":"unknown"}`, `}`, `,"origin":"legacy"}`, `}`).Replace(string(data))
 		// (the orphan records' own "origin":"created" is part of the v3 file: the replacer only matched project tails)
-		if strings.Replace(stripped, `"version":6`, `"version":3`, 1) != v3Want {
+		if strings.Replace(stripped, `"version":7`, `"version":3`, 1) != v3Want {
 			t.Fatalf("migration changed more than version and origin:\n%s\n%s", stripped, v3Want)
 		}
 		// project rows keep their ai_context, links and provider (never widened or narrowed)
@@ -117,7 +117,7 @@ func TestRegistryV3MigratesToV4Atomically(t *testing.T) {
 			if left := tempLeftovers(t, dir); len(left) != 0 {
 				t.Fatalf("%s: temp files left: %v", stage, left)
 			}
-			if st := mustOpen(t, dir, LegacySource{}); st.Snapshot().Version != 6 || string(readFile(t, p)) != curWant {
+			if st := mustOpen(t, dir, LegacySource{}); st.Snapshot().Version != 7 || string(readFile(t, p)) != curWant {
 				t.Fatalf("%s: retry did not migrate", stage)
 			}
 		}
@@ -146,7 +146,7 @@ func TestRegistryV3MigratesToV4Atomically(t *testing.T) {
 			dir := stateDirFor(t)
 			p := writeRegFile(t, dir, c.sample, 0o600)
 			st := mustOpen(t, dir, LegacySource{})
-			if st.Snapshot().Version != 6 || !strings.Contains(string(readFile(t, p)), `"version":6`) || strings.Contains(string(readFile(t, p)), `"gitlab":`) {
+			if st.Snapshot().Version != 7 || !strings.Contains(string(readFile(t, p)), `"version":7`) || strings.Contains(string(readFile(t, p)), `"gitlab":`) {
 				t.Fatalf("%s: %s", name, readFile(t, p))
 			}
 			for _, pr := range st.Snapshot().Projects {
@@ -185,7 +185,7 @@ func TestRegistryV3MigratesToV4Atomically(t *testing.T) {
 			"truncated":              `{"version":3,"providers":[],"projects":[`,
 			"version as string":      `{"version":"3","providers":[],"projects":[],` + tail,
 			"mixed-case Version":     `{"version":3,"Version":4,"providers":[],"projects":[],` + tail,
-			"unknown version 7":      `{"version":7,"providers":[],"projects":[],` + tail,
+			"unknown version 8":      `{"version":8,"providers":[],"projects":[],` + tail,
 			"unknown version 0":      `{"version":0,"providers":[],"projects":[],` + tail,
 			"remote id w/o provider": `{"version":3,"providers":[],"projects":[{"id":"a","path":"/x/a","kind":"k","ai_context":false,"provider":null,"remote":{"path":"o/r","id":5},"auto_merge":{"enabled":false}}],` + tail,
 		}
@@ -326,10 +326,10 @@ func TestV3ToV4WritesBackupOnceNeverOverwritten(t *testing.T) {
 // nothing: rolling the binary back needs registry.json.v3.bak. This pins the
 // constants and replays a copy of the W3e strict loader on a real v4 file.
 func TestOldBrokerRefusesV4(t *testing.T) {
-	if registryVersion != 6 || registryVersionV3 != 3 || registryVersionV2 != 2 || registryVersionV1 != 1 {
+	if registryVersion != 7 || registryVersionV3 != 3 || registryVersionV2 != 2 || registryVersionV1 != 1 {
 		t.Fatalf("version constants moved: current=%d v3=%d v2=%d v1=%d", registryVersion, registryVersionV3, registryVersionV2, registryVersionV1)
 	}
-	if emptyRegistry().Version != 6 {
+	if emptyRegistry().Version != 7 {
 		t.Fatal("fresh registry is not v4")
 	}
 	// W3e loader, copied: strict decode into the v3 shape (no origin), then version == 3.
@@ -367,7 +367,7 @@ func TestOldBrokerRefusesV4(t *testing.T) {
 	// with a project in it, forcing the version back to 3 still fails on the new key
 	var f map[string]any
 	json.Unmarshal(data, &f)
-	if f["version"] != float64(6) {
+	if f["version"] != float64(7) {
 		t.Fatalf("file version %v", f["version"])
 	}
 	if ps, _ := f["projects"].([]any); len(ps) != 1 {
@@ -443,7 +443,7 @@ func TestRegistryV4StrictParser(t *testing.T) {
 		"v3 style gitlab key in v4":       strings.Replace(file(row("registered", `"unknown"`, ``)), `"remote":null`, `"gitlab":null`, 1),
 		"trailing data":                   file(row("registered", `"unknown"`, ``)) + `{}`,
 		"auto merge on":                   strings.Replace(file(row("registered", `"unknown"`, ``)), `"auto_merge":{"enabled":false}`, `"auto_merge":{"enabled":true}`, 1),
-		"version 7":                       strings.Replace(file(), `"version":4`, `"version":7`, 1),
+		"version 8":                       strings.Replace(file(), `"version":4`, `"version":8`, 1),
 		"version as float":                strings.Replace(file(), `"version":4`, `"version":4.0`, 1),
 		"two version keys":                strings.Replace(file(), `"version":4`, `"version":4,"version":4`, 1),
 	}

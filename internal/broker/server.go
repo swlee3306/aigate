@@ -142,6 +142,11 @@ var fixedMessages = map[string]string{
 	"key_not_found":       "이 프로젝트의 배포 키(제목 orchd 와 프로젝트 id)를 저장소에서 찾지 못했습니다. 아무것도 지우지 않았습니다.",
 	"remove_refused":      "삭제 요청이 거부되었거나, 지울 대상을 하나로 정할 수 없어 아무것도 지우지 않았습니다. 토큰 권한과 제공자 설정을 확인하세요.",
 	"orphan_unknown":      "그런 고아 기록이 없습니다.",
+
+	// docs/52: deleting a GitLab group this tool created. Fixed sentences only.
+	"group_not_empty":      "그룹 안에 프로젝트나 하위 그룹이 있어 지우지 않았습니다. 이 도구는 비어 있는 그룹만 지웁니다.",
+	"group_in_use":         "등록된 프로젝트의 원격 저장소가 이 그룹 안에 있어 그룹을 지우지 않았습니다.",
+	"delete_group_partial": "그룹 삭제 요청의 결과를 알 수 없거나, 삭제가 받아들여진 뒤 기록을 지우지 못했습니다. 자동으로 다시 시도하지 않습니다. GitLab 화면과 이 화면에서 현재 상태를 다시 확인한 뒤 결정하세요.",
 }
 
 // Default per-op processing time limits (decision D1).
@@ -203,6 +208,13 @@ var defaultOpTimeouts = map[string]time.Duration{
 
 	// docs/47: signature check only (no provider call, no registry write).
 	"authorize_repair": 10 * time.Second,
+
+	// docs/52. list_created_groups reads up to four pages per record (at most
+	// 200 records; a record that fails is "unknown", not a failure).
+	// delete_group reads the group and its two lists, then sends ONE DELETE: a
+	// `timeout` reply means the outcome is UNKNOWN (re-read the list first).
+	"list_created_groups": 60 * time.Second,
+	"delete_group":        45 * time.Second,
 }
 
 // State is the broker's mutable limit state.
@@ -233,6 +245,10 @@ type State struct {
 	DeleteRepoDay  *HourlyLimiter
 	DeleteRepoHour *HourlyLimiter
 	DeleteLocal    *HourlyLimiter
+
+	// docs/52 (G-D6): delete_group, broker-wide per hour
+	// (limits.delete_group_per_hour, default 5; per-actor limits are orchd's).
+	DeleteGroup *HourlyLimiter
 }
 
 // Server is the broker socket server. Zero-valued tuning fields take their
@@ -360,6 +376,8 @@ func New(cfg Config, o Options) (*Server, error) {
 			DeleteRepoDay:  NewWindowLimiter(maxDeleteRepoPerDay, 24*time.Hour, o.Clock),
 			DeleteRepoHour: NewHourlyLimiter(maxDeleteRepoPerHour, o.Clock),
 			DeleteLocal:    NewHourlyLimiter(maxLocalDeletePerHour, o.Clock),
+
+			DeleteGroup: NewHourlyLimiter(cfg.Limits.DeleteGroupPerHour, o.Clock),
 		},
 	}
 	s.OpenAI = &OpenAIClient{KeyFn: s.currentOpenAIKey, Model: cfg.OpenAI.Model}
@@ -412,6 +430,10 @@ func New(cfg Config, o Options) (*Server, error) {
 
 		// docs/47: verify and spend a signed repair_task (writes nothing).
 		"authorize_repair": s.authorizeRepairHandler,
+
+		// docs/52: the GitLab groups this tool created (group_ops.go).
+		"list_created_groups": s.listCreatedGroupsHandler,
+		"delete_group":        s.deleteGroupHandler,
 	}
 	return s, nil
 }

@@ -422,6 +422,8 @@ func TestOnlyDeleteRowsAddedToAllowlist(t *testing.T) {
 		{"DELETE", "/api/v4/projects/21", true}, {"DELETE", "/api/v4/projects/21/deploy_keys/9", true}, {"GET", "/api/v4/projects/21/deploy_keys", true},
 		{"DELETE", "/api/v4/deploy_keys/9", false}, {"DELETE", "/api/v4/projects/21/deploy_keys", false},
 		{"DELETE", "/api/v4/projects/team%2Fdemo", false}, {"DELETE", "/api/v4/groups/team", false},
+		// docs/52: the one group delete is by numeric id (gitlabGroupRows, TestGitLabGroupRowsExact)
+		{"DELETE", "/api/v4/groups/5", true}, {"DELETE", "/api/v4/groups/team%2Fsub", false}, {"DELETE", "/api/v4/groups/5/members/3", false},
 		{"DELETE", "/api/v4/projects/21/merge_requests/4/notes/5", false}, {"DELETE", "/api/v4/projects/21/merge_requests/4/notes", false},
 	} {
 		if allowed(tc.m, tc.p, nil) != tc.want {
@@ -431,9 +433,10 @@ func TestOnlyDeleteRowsAddedToAllowlist(t *testing.T) {
 }
 
 func TestDeleteVerbOnlyInRows(t *testing.T) {
-	// the DELETE verb is spelled in exactly three places: the two row tables
-	// (githubapi.go, gitlabapi.go: 2 literals each) and the four senders of
-	// delete_clients.go (http.MethodDelete). No other production file has it.
+	// the DELETE verb is spelled in exactly these places: the two row tables
+	// (githubapi.go, gitlabapi.go: 2 literals each), the four senders of
+	// delete_clients.go (http.MethodDelete) and, docs/52, the group row and its
+	// one sender in gitlab_group.go. No other production file has it.
 	files, _ := os.ReadDir(".")
 	fset := token.NewFileSet()
 	for _, de := range files {
@@ -463,6 +466,8 @@ func TestDeleteVerbOnlyInRows(t *testing.T) {
 			wantLits = 2
 		case "delete_clients.go":
 			wantMethods = 4
+		case "gitlab_group.go": // docs/52: DELETE /groups/{id} (row and sender)
+			wantLits, wantMethods = 1, 1
 		}
 		if lits != wantLits || methods != wantMethods {
 			t.Errorf("%s: DELETE literals %d (want %d), http.MethodDelete %d (want %d)", n, lits, wantLits, methods, wantMethods)
@@ -502,7 +507,14 @@ func TestNoGroupOrOrgOrTokenDeletion(t *testing.T) {
 			t.Errorf("github DELETE %s: %v", p, err)
 		}
 	}
-	for _, p := range []string{"/api/v4/groups/team", "/api/v4/groups/5", "/api/v4/projects/team%2Fdemo", "/api/v4/projects/21/members/5", "/api/v4/deploy_keys/9",
+	// docs/52: DELETE /api/v4/groups/{numeric id} is now allowlisted (one row,
+	// TestGitLabGroupRowsExact); a group by path, a sub path, a member or a
+	// token of a group still is not.
+	if !allowed("DELETE", "/api/v4/groups/5", nil) {
+		t.Error("the docs/52 group delete row is missing")
+	}
+	for _, p := range []string{"/api/v4/groups/team", "/api/v4/groups/team%2Fsub", "/api/v4/groups/5/", "/api/v4/groups/5/members/1",
+		"/api/v4/groups/5/projects", "/api/v4/groups/5/subgroups", "/api/v4/groups/5/access_tokens/1", "/api/v4/groups/0x5", "/api/v4/projects/team%2Fdemo", "/api/v4/projects/21/members/5", "/api/v4/deploy_keys/9",
 		"/api/v4/projects/21/deploy_keys", "/api/v4/projects/21/deploy_keys/9/enable", "/api/v4/projects/21/protected_branches/main", "/api/v4/personal_access_tokens/1",
 		"/api/v4/users/1", "/api/v4/projects/21/access_tokens/3", "/api/v4/projects/21/repository/files/a", "/api/v4/projects/21/", "/api/v4/projects/21/deploy_keys/..%2f9",
 		"/api/v4/projects/21/deploy_keys/9/", "/api/v4/projects/0x15", "/api/v4/projects/21/hooks/1", "/api/v4/user/keys/1"} {
@@ -513,11 +525,22 @@ func TestNoGroupOrOrgOrTokenDeletion(t *testing.T) {
 	// a query (permanently_remove, full_path) is never allowed on a delete
 	for _, q := range []string{"permanently_remove=true", "full_path=team%2Fdemo", "x=1"} {
 		vals, _ := parseQ(q)
+		if _, err := la.do(ctx, "DELETE", "/api/v4/groups/5", vals, nil, 202); ErrCode(err) != CodeNotAllowlisted {
+			t.Errorf("gitlab group DELETE with %s: %v", q, err)
+		}
 		if _, err := la.do(ctx, "DELETE", "/api/v4/projects/21", vals, nil, 202); ErrCode(err) != CodeNotAllowlisted {
 			t.Errorf("gitlab DELETE with %s: %v", q, err)
 		}
 		if _, err := ga.do(ctx, "DELETE", "/repos/a/b", vals, nil, 204); ErrCode(err) != CodeNotAllowlisted {
 			t.Errorf("github DELETE with %s: %v", q, err)
+		}
+	}
+	// no group update of any kind
+	for _, m := range []string{"PUT", "PATCH"} {
+		for _, p := range []string{"/api/v4/groups/5", "/api/v4/groups/team"} {
+			if _, err := la.do(ctx, m, p, nil, nil, 200); ErrCode(err) != CodeNotAllowlisted {
+				t.Errorf("gitlab %s %s: %v", m, p, err)
+			}
 		}
 	}
 	d.noHits("probes")

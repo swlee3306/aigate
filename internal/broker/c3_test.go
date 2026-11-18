@@ -55,6 +55,66 @@ type c3GL struct {
 	instKeys    []fakeKey                                         // docs/48: the instance deploy keys (admin GET /deploy_keys)
 	projKeys    []fakeKey                                         // docs/48: the keys enabled on project 21
 	members     map[int64]string                                  // docs/50: raw answer of GET /projects/21/members/all/{user_id} (absent = 404)
+	// docs/52: per group id, the projects (active and archived, like GitLab's
+	// archived filter: true = archived only, false = active only, absent = all)
+	// and the subgroups the group holds; grpDelStatus answers DELETE
+	// /groups/{id} (0 = 202, the group is then gone).
+	grpActive, grpArchived, grpSubs map[int64]int
+	grpDelStatus                    int
+}
+
+var (
+	fakeGroupListRE = regexp.MustCompile(`^/api/v4/groups/([0-9]+)/(projects|subgroups)$`)
+	fakeGroupDelRE  = regexp.MustCompile(`^/api/v4/groups/([0-9]+)$`)
+)
+
+// serveGroups answers the docs/52 group endpoints. Called with f.mu held.
+func (f *c3GL) serveGroups(w http.ResponseWriter, r *http.Request) bool {
+	p := r.URL.EscapedPath()
+	switch {
+	case r.Method == "GET" && fakeGroupListRE.MatchString(p):
+		m := fakeGroupListRE.FindStringSubmatch(p)
+		var id int64
+		fmt.Sscanf(m[1], "%d", &id)
+		n := f.grpSubs[id]
+		if m[2] == "projects" {
+			switch r.URL.Query().Get("archived") {
+			case "true":
+				n = f.grpArchived[id]
+			case "false":
+				n = f.grpActive[id]
+			default:
+				n = f.grpActive[id] + f.grpArchived[id]
+			}
+		}
+		per := 20
+		fmt.Sscanf(r.URL.Query().Get("per_page"), "%d", &per)
+		if n > per {
+			n = per
+		}
+		var parts []string
+		for i := 0; i < n; i++ {
+			parts = append(parts, fmt.Sprintf(`{"id":%d,"name":"x%d","path":"x%d","description":"`+c3Canary+`"}`, 500+i, i, i))
+		}
+		fmt.Fprint(w, "["+strings.Join(parts, ",")+"]")
+	case r.Method == "DELETE" && fakeGroupDelRE.MatchString(p):
+		st := f.grpDelStatus
+		if st == 0 {
+			st = 202
+		}
+		if st == 202 {
+			for gp, id := range f.groups {
+				if fmt.Sprint(id) == fakeGroupDelRE.FindStringSubmatch(p)[1] {
+					delete(f.groups, gp)
+				}
+			}
+		}
+		w.WriteHeader(st)
+		fmt.Fprint(w, `{"message":"`+c3Canary+`-REFLECT"}`)
+	default:
+		return false
+	}
+	return true
 }
 
 // fakeKey is one deploy key of the fake GitLab (docs/48).
@@ -226,7 +286,8 @@ func (f *c3GL) serveMRs(w http.ResponseWriter, r *http.Request, b []byte) {
 
 func newC3GL(t *testing.T) *c3GL {
 	t.Helper()
-	f := &c3GL{fail: map[string]int{}, groups: map[string]int64{"team": 7, "team/sub": 9}, existP: map[string]bool{}, defBr: "main", delay: map[string]time.Duration{}}
+	f := &c3GL{fail: map[string]int{}, groups: map[string]int64{"team": 7, "team/sub": 9}, existP: map[string]bool{}, defBr: "main", delay: map[string]time.Duration{},
+		grpActive: map[int64]int{}, grpArchived: map[int64]int{}, grpSubs: map[int64]int{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
 	return f
@@ -266,6 +327,7 @@ func (f *c3GL) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
+	case f.serveGroups(w, r):
 	case r.Method == "GET" && p == "/api/v4/groups":
 		page := r.URL.Query().Get("page")
 		if f.listAll != nil {

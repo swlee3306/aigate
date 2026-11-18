@@ -871,6 +871,8 @@ func (h *handler) recordW3c(actor, action, subject string, ok bool, code string)
 		typ = "key_remove"
 	case registrymsg.ActionClearOrphan:
 		typ = "orphan_clear"
+	case registrymsg.ActionDeleteGroup:
+		typ = "group_delete"
 	}
 	home, err := gate.Home(h.grants.Home)
 	if err != nil {

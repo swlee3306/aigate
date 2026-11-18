@@ -75,10 +75,8 @@ func (s *RegistryStore) DeleteProvider(id string) error {
 		if i < 0 {
 			return ErrProviderUnknown
 		}
-		for _, p := range r.Projects {
-			if p.Provider != nil && *p.Provider == id {
-				return ErrProviderInUse
-			}
+		if providerReferenced(r, id) { // a project or a group record (docs/52) uses it
+			return ErrProviderInUse
 		}
 		r.Providers = append(r.Providers[:i:i], r.Providers[i+1:]...)
 		return nil

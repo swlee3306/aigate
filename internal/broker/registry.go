@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,40 +26,46 @@ import (
 //
 // Fail closed: only a truly missing file starts a fresh registry (and migrates
 // the legacy broker.json entries once). A file that is broken, unknown-keyed,
-// of a version other than 1, 2, 3, 4 or 5, not owned by the broker account or not
+// of a version other than 1 to 7, not owned by the broker account or not
 // 0600 is never treated as "absent": the broker keeps running but every read
 // and write that depends on the registry answers registry_unavailable.
 //
-// Versions. The file is version 6 (docs/42: a project may carry the switches
+// Versions. The file is version 7 (docs/52: the registry may carry `groups`,
+// the records of the GitLab groups this tool created; absent means none).
+// Version 6 (docs/42) let a project carry the switches
 // pr, review_openai, review_claude and review_codex, booleans; absent means
-// on). Version 5 (W3h) let a remote carry key_sha256, the
+// on. Version 5 (W3h) let a remote carry key_sha256, the
 // signed deploy_key_sha256 of the registration that linked it. Version 4 (W3f)
 // gave every project its origin, created|linked|unknown|legacy, and
 // remote_deleted_at. Version 3
 // (W3e) added provider kinds gitlab and github, per-project remote:{path,id}
 // and orphan records. A valid version 1 (W3a/W3b), version 2 (W3c,
-// gitlab:{project,project_id} links), version 3, 4 or 5 file is migrated
-// to 6 when it is opened: same content and meaning (v1-v3 rows get their
+// gitlab:{project,project_id} links), version 3, 4, 5 or 6 file is migrated
+// to 7 when it is opened: same content and meaning (v1-v3 rows get their
 // origin; v4 rows are kept as they are, with no key hash; v5 rows get no
-// switch fields, which means every switch is on), rewritten
+// switch fields, which means every switch is on; no file before v7 has group
+// records), rewritten
 // atomically as 0600 (temp file, fsync, rename), after a byte-exact backup
 // registry.json.v<N>.bak that is never overwritten; if either write fails the
 // old file is untouched and the open is a start failure. An older broker
 // accepts only its own version and refuses unknown keys, so it treats a newer
 // file as broken (fail closed): rolling the broker back means restoring the
 // registry from that backup (W3g: registry.json.v4.bak; docs/42:
-// registry.json.v5.bak).
+// registry.json.v5.bak; docs/52: registry.json.v6.bak).
 
 const (
 	// RegistryFileName and UsedRequestsFileName live in the state directory.
 	RegistryFileName     = "registry.json"
 	UsedRequestsFileName = "used-requests.json"
 
-	// registryVersion is what this code writes. registryVersionV5, V4, V3, V2
-	// and V1 are the older versions it still reads (and migrates).
-	// TestOldBrokerRefusesV6, TestOldBrokerRefusesV5, TestOldBrokerRefusesV4,
-	// TestOldBrokerRefusesV3 and TestOldBrokerVersionRefusesV2 pin them.
-	registryVersion = 6
+	// registryVersion is what this code writes. registryVersionV6, V5, V4, V3,
+	// V2 and V1 are the older versions it still reads (and migrates).
+	// TestOldBrokerRefusesV7, TestOldBrokerRefusesV6, TestOldBrokerRefusesV5,
+	// TestOldBrokerRefusesV4, TestOldBrokerRefusesV3 and
+	// TestOldBrokerVersionRefusesV2 pin them.
+	registryVersion = 7
+	// registryVersionV6 is the docs/42 file shape: no group records.
+	registryVersionV6 = 6
 	// registryVersionV5 is the W3h file shape: projects have no switches.
 	registryVersionV5 = 5
 	// registryVersionV4 is the W3f/W3g file shape: remotes have no key_sha256.
@@ -74,6 +81,7 @@ const (
 	maxPathBytes      = 4096
 	maxProviders      = 20
 	maxOrphans        = 100
+	maxGroups         = 200 // docs/52: records of created groups
 )
 
 var (
@@ -95,13 +103,27 @@ const orphanTimeLayout = "2006-01-02T15:04:05Z"
 // broker.json (the old config knows no classes).
 const legacyKind = "legacy"
 
-// Registry is the D1 shape (version 6).
+// Registry is the D1 shape (version 7).
 type Registry struct {
 	Version         int           `json:"version"`
 	Providers       []Provider    `json:"providers"`
 	Projects        []Project     `json:"projects"`
 	AutoMergeGlobal AutoMergeGlob `json:"auto_merge_global"`
 	Orphans         []Orphan      `json:"orphans"`
+	// Groups (version 7, docs/52 G-D1) records the GitLab groups this tool
+	// created (create_group). Optional: absent means none (and none is not
+	// written). Only a group with a record may be deleted (delete_group).
+	Groups []CreatedGroup `json:"groups,omitempty"`
+}
+
+// CreatedGroup is the record of one GitLab group create_group made: the
+// provider (a registered GitLab provider), the group's full path and numeric
+// id as GitLab answered them, and when (UTC "2006-01-02T15:04:05Z").
+type CreatedGroup struct {
+	Provider  string `json:"provider"`
+	Path      string `json:"path"`
+	ID        int64  `json:"id"`
+	CreatedAt string `json:"created_at"`
 }
 
 // Provider is a configured Git provider: kind gitlab or github. TokenRef names
@@ -544,6 +566,9 @@ func emptyRegistry() Registry {
 func cloneRegistry(r Registry) Registry {
 	c := r
 	c.Providers = append([]Provider{}, r.Providers...)
+	if r.Groups != nil {
+		c.Groups = append([]CreatedGroup{}, r.Groups...)
+	}
 	c.Orphans = make([]Orphan, len(r.Orphans))
 	for i, o := range r.Orphans {
 		if o.ProjectID != nil {
@@ -618,6 +643,16 @@ func (g *remoteLinkV4) toRemote() *RemoteLink {
 		r.ID = &id
 	}
 	return r
+}
+
+// registryV6 is the exact version 6 file shape (docs/42): the current shape
+// without the group records.
+type registryV6 struct {
+	Version         int           `json:"version"`
+	Providers       []Provider    `json:"providers"`
+	Projects        []Project     `json:"projects"`
+	AutoMergeGlobal AutoMergeGlob `json:"auto_merge_global"`
+	Orphans         []Orphan      `json:"orphans"`
 }
 
 // registryV5 is the exact version 5 file shape (W3h): the current shape
@@ -724,7 +759,7 @@ type projectV2 struct {
 }
 
 // topLevelVersion is the raw version token of a file parseRegistry accepted
-// ("1", "2", "3" or "4" when it is being migrated).
+// ("1" to "6" when it is being migrated).
 func topLevelVersion(data []byte) string {
 	head, _ := topLevelKeys(data)
 	return string(head["version"])
@@ -735,7 +770,7 @@ func topLevelVersion(data []byte) string {
 // is never replaced, fsynced (file and directory). An existing backup is not an
 // error.
 func writeBackupOnce(path string, data []byte, version string) error {
-	if version != "1" && version != "2" && version != "3" && version != "4" && version != "5" {
+	if version != "1" && version != "2" && version != "3" && version != "4" && version != "5" && version != "6" {
 		return errors.New("unexpected version")
 	}
 	bak := path + ".v" + version + ".bak"
@@ -808,12 +843,13 @@ func topLevelKeys(data []byte) (map[string]json.RawMessage, bool) {
 	return out, true
 }
 
-// parseRegistry decodes and validates a registry file. Only versions 1 to 6
+// parseRegistry decodes and validates a registry file. Only versions 1 to 7
 // are known; all are decoded strictly, each in its own shape (unknown keys,
 // trailing data and wrong types are refused; a key_sha256 in a version 3 or 4
-// file and a switch in a version 1-5 file are unknown keys). migrated reports
-// that data was a valid version 1, 2, 3, 4 or 5 file that was converted to the
-// version 6 shape in memory (content and meaning unchanged; each project of a
+// file, a switch in a version 1-5 file and groups in a version 1-6 file are
+// unknown keys). migrated reports
+// that data was a valid version 1 to 6 file that was converted to the
+// version 7 shape in memory (content and meaning unchanged; each project of a
 // version 1-3 file gets the origin legacy when its kind is legacy and unknown
 // otherwise; version 4 rows are kept as they are, without a key hash; no row
 // gets a switch field, so every switch reads as on): the caller rewrites it.
@@ -833,10 +869,26 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 	}
 	needOrigin := false // versions 1-3 have no project origin
 	switch string(head["version"]) {
-	case "6":
-		if !strict(&r) || r.Version != registryVersion || !switchKeysStrict(head["projects"]) {
+	case "7":
+		if !strict(&r) || r.Version != registryVersion || !switchKeysStrict(head["projects"]) || !groupsStrict(head["groups"]) {
 			return Registry{}, false, ErrRegistryBroken
 		}
+		if r.Providers == nil {
+			r.Providers = []Provider{}
+		}
+		if r.Projects == nil {
+			r.Projects = []Project{}
+		}
+		if r.Orphans == nil {
+			r.Orphans = []Orphan{}
+		}
+	case "6":
+		var v6 registryV6
+		if !strict(&v6) || v6.Version != registryVersionV6 || !switchKeysStrict(head["projects"]) {
+			return Registry{}, false, ErrRegistryBroken
+		}
+		r = Registry{Version: registryVersion, Providers: v6.Providers, Projects: v6.Projects, AutoMergeGlobal: v6.AutoMergeGlobal, Orphans: v6.Orphans}
+		migrated = true
 		if r.Providers == nil {
 			r.Providers = []Provider{}
 		}
@@ -971,6 +1023,7 @@ var (
 	errRegTooBig   = errors.New("등록부가 너무 커서 저장할 수 없습니다")
 	errRegProvider = errors.New("제공자(provider) 항목이 올바르지 않습니다")
 	errRegOrphan   = errors.New("등록부의 고아 기록이 올바르지 않습니다")
+	errRegGroup    = errors.New("등록부의 그룹 기록이 올바르지 않습니다")
 )
 
 func validateRegistry(r *Registry) error {
@@ -992,6 +1045,9 @@ func validateRegistry(r *Registry) error {
 		if !validOrphan(o) {
 			return errRegOrphan
 		}
+	}
+	if err := validateGroups(r); err != nil {
+		return err
 	}
 	if r.AutoMergeGlobal.Enabled {
 		return errRegAutoOff
@@ -1079,6 +1135,56 @@ func validOrphan(o Orphan) bool {
 	}
 	t, err := time.Parse(orphanTimeLayout, o.At)
 	return err == nil && t.Format(orphanTimeLayout) == o.At
+}
+
+// validateGroups applies the docs/52 G-D1 rules to the group records: at most
+// maxGroups; each names a REGISTERED provider of kind gitlab (a provider a
+// record names is in use: providerReferenced), a valid group path, an id
+// above zero and a whole-second UTC time; (provider, id) and (provider, path)
+// appear once each.
+func validateGroups(r *Registry) error {
+	if len(r.Groups) > maxGroups {
+		return errRegGroup
+	}
+	kinds := map[string]string{}
+	for _, p := range r.Providers {
+		kinds[p.ID] = p.Kind
+	}
+	ids, paths := map[string]bool{}, map[string]bool{}
+	for _, g := range r.Groups {
+		if kinds[g.Provider] != "gitlab" || !registrymsg.ValidGroupPath(g.Path) || g.ID <= 0 {
+			return errRegGroup
+		}
+		t, err := time.Parse(orphanTimeLayout, g.CreatedAt)
+		if err != nil || t.Format(orphanTimeLayout) != g.CreatedAt {
+			return errRegGroup
+		}
+		idKey, pathKey := g.Provider+"#"+strconv.FormatInt(g.ID, 10), g.Provider+"#"+g.Path
+		if ids[idKey] || paths[pathKey] {
+			return errRegGroup
+		}
+		ids[idKey], paths[pathKey] = true, true
+	}
+	return nil
+}
+
+// groupsStrict: the top-level "groups" of a version 7 file, when present, is
+// an array of objects (a null entry would decode to a zero record and is
+// refused here before validation sees it). Absent is fine.
+func groupsStrict(raw json.RawMessage) bool {
+	if raw == nil {
+		return true
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		return false
+	}
+	for _, e := range list {
+		if len(e) == 0 || e[0] != '{' {
+			return false
+		}
+	}
+	return true
 }
 
 func cleanAbs(p string) bool {

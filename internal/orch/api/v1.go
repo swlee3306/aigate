@@ -68,6 +68,11 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+v1Prefix+"/projects/remove-key/apply", h.requireWrite(h.removeKeyApply))
 	mux.HandleFunc("POST "+v1Prefix+"/orphans/clear/propose", h.requireWrite(h.orphanClearPropose))
 	mux.HandleFunc("POST "+v1Prefix+"/orphans/clear/apply", h.requireWrite(h.orphanClearApply))
+	// docs/52: the GitLab groups this tool created (groups_delete.go): a read
+	// and a signed propose/apply pair.
+	mux.HandleFunc("GET "+v1Prefix+"/providers/{id}/created-groups", h.createdGroups)
+	mux.HandleFunc("POST "+v1Prefix+"/providers/{id}/created-groups/delete/propose", h.requireWrite(h.groupDeletePropose))
+	mux.HandleFunc("POST "+v1Prefix+"/providers/{id}/created-groups/delete/apply", h.requireWrite(h.groupDeleteApply))
 	mux.HandleFunc("GET "+v1Prefix+"/settings/tokens", h.tokensList)
 	mux.HandleFunc("POST "+v1Prefix+"/tokens/begin", h.requireWrite(h.tokensBegin))
 	mux.HandleFunc("POST "+v1Prefix+"/tokens/message", h.requireWrite(h.tokensMessage))
