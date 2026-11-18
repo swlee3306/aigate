@@ -1127,3 +1127,8 @@ API(시험에서 나온 실제 모양):
 - 성공 문장은 apply 답의 `deleted_*`를 쓰지 않고 서명한 수만 쓴다(계획의 "있고 일치하면 사용"은 결과가 같다).
 - 서버 미리보기 문장에 수가 들어가는지는 계획에 없어 `mentions()`에 수를 더하지 않았다.
 - 서버의 실제 `describe`·propose 모양(`projects`/`subgroups`/`inventory_incomplete`, `fields.expected_*` 문자열, `group` 행의 수, apply의 `deleted_*`)은 Go 브랜치와 병합 후 다시 맞춰 봐야 한다.
+
+### 서버 반영: 그룹 삭제 하위 포함 (2026-11-18 16:38 KST)
+main(`5a3d23a`: docs/55, `a19714c` Go + 웹)을 broker와 orchd에 반영(실행 중 작업 0개 확인 후). broker `38bdee92…` → `55f134f6…`(새 바이너리 `-check` 서비스 사용자로 통과 후 교체·재시작), orchd `ae4e5e51…` → `46b21afa…`. 등록부 v7 그대로(providers 2·projects 5·groups 0), 정책 해시 `2a98350f…`·`broker.json`·정책 불변, 백업 `/root/backup-gc32/`(`orch-broker.before`, `orchd.before`, `registry.json.before`, `broker.json.before`). broker·orchd active, 콘솔 200. 되돌리기: 백업 두 바이너리를 복원하고 broker, orchd 순으로 재시작(등록부는 v7 그대로).
+**읽기 전용 실서버 확인**: `groups/describe?path=orch-test` → `{"state":"ok","project_count":1,"subgroup_count":0,"capped":false,"projects":["orch-test/gl-test-project"],"subgroups":[],"inventory_incomplete":false,"registered_projects":1,...}`: 실제 GitLab의 `path_with_namespace` 필드로 프로젝트 목록이 나오고(필드 모양 확인됨), 등록된 프로젝트가 안에 있어 삭제는 `group_in_use`로 거절될 상태.
+못 본 것: 내용이 있는 그룹을 실제로 지우는 흐름(서명, 수 일치, GitLab에서 그룹과 프로젝트가 함께 사라짐)은 사용자가 시험 그룹으로 확인.
