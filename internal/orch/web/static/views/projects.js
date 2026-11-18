@@ -15,12 +15,17 @@
 // Every string from the server is a text node (el()); the server's error
 // words are never shown, only fixed sentences chosen by code. Nothing is
 // stored in the browser, and this view never navigates or reads the clock.
+// docs/53 W-D4: its address may carry a query from the groups panel
+// (#/projects?newproject=1&provider=<id>&group=<path> or
+// #/projects?newgroup=1&provider=<id>&parent=<path>) that opens the create
+// form or the new-group form with those values chosen; nothing is sent, and a
+// value that is unknown or of the wrong shape leaves the normal list.
 
 import { el, inline, clear, findHostile, errorPane, whyBox, sanitize } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
 import { expiryBanner, foldBanner } from '../expiry.js';
-import { skeleton, openDialog, openTextDialog } from '../ui.js';
+import { skeleton, openDialog, openTextDialog, routeQuery } from '../ui.js';
 import {
   signRegistryChange, checkRegistryMessage, sha256Hex, activeSigners, rememberedPasskey, supported, waText,
 } from '../webauthn.js';
@@ -70,6 +75,31 @@ const TEMPLATE_TEXT = { basic: 'basic — README, .gitignore, .aigate.yml (검�
 const PUBLISH_TEXT = { write: '쓰기 — 이 서버가 브랜치를 올릴 수 있음', read: '읽기 — 읽기 전용' };
 
 const utf8Len = (s) => new TextEncoder().encode(s).length;
+
+// --- docs/53 W-D4: a form filled in from the address ------------------------------
+
+export const PREFILL_GROUP_MISSING = '고른 그룹이 이 목록에 없습니다(프로젝트를 만들 권한이 없을 수 있음). 목록에서 고르세요';
+export const PREFILL_PARENT_MISSING = '상위 그룹이 이 목록에 없습니다(그룹을 만들 권한이 없을 수 있음). 다시 고르세요';
+
+// parseProjectsQuery: what a #/projects address asks to open (params: URLSearchParams), or null for the
+// plain list. {mode: 'project', provider, group} or {mode: 'group', provider, parent ('' = top level)}.
+// Only shapes are checked here; the provider and the group must also be in the lists read later.
+export function parseProjectsQuery(params) {
+  if (!params || typeof params.get !== 'function') return null;
+  const np = params.get('newproject');
+  const ng = params.get('newgroup');
+  const provider = params.get('provider');
+  if ((np === '1') === (ng === '1') || typeof provider !== 'string' || !PROVIDER_ID_RE.test(provider)) return null;
+  if (np === '1') {
+    const group = params.get('group');
+    if (typeof group !== 'string' || !(validGroupPath(group) || validGitHubOwner(group))) return null;
+    return { mode: 'project', provider, group };
+  }
+  const parent = params.get('parent');
+  if (parent === null || parent === '') return { mode: 'group', provider, parent: '' };
+  if (!validGroupPath(parent) || parent.split('/').length >= MAX_GROUP_DEPTH) return null;
+  return { mode: 'group', provider, parent };
+}
 
 export function isSafeProjectPath(s) {
   return typeof s === 'string' && s.length > 0 && PATH_TEXT_RE.test(s) && utf8Len(s) <= MAX_PATH_BYTES;
@@ -1177,7 +1207,7 @@ export function projectsView(ctx) {
     const field = (labelText, id, control, hint) => el('div', { class: 'field' }, [el('label', { for: id }, labelText), control, hint ? el('span', { class: 'hint' }, hint) : null]);
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-projects' }, '새 그룹 만들기'),
-      el('p', { class: 'lead' }, 'GitLab에 비공개 그룹을 만듭니다(서명 따로). 이 도구는 그룹을 지우지 않습니다'),
+      el('p', { class: 'lead' }, 'GitLab에 비공개 그룹을 만듭니다(서명 따로). 빈 그룹은 제공자 화면의 그룹 보기에서 지울 수 있습니다'),
       el('div', { class: 'form' }, [
         field('상위 그룹', 'cg-parent', g.parent, '그룹은 4단계까지'),
         field('그룹 이름', 'cg-name', g.name, '소문자·숫자·하이픈, 2~40자'),
@@ -2013,12 +2043,50 @@ export function projectsView(ctx) {
     ]);
   }
 
+  // docs/53 W-D4: the form the address asks for, once the list is there. Nothing is submitted.
+  async function applyPrefill(pre) {
+    if (gone() || st.step !== 'list' || st.busy || flow.busy) return;
+    const provs = await readProviders();
+    if (provs === null || gone() || st.step !== 'list') return;
+    const p = provs.find((x) => x.id === pre.provider);
+    const fits = !!p && (pre.mode === 'project' ? validOwnerForKind(p.kind, pre.group) : p.kind === 'gitlab');
+    if (!fits) {
+      paint(); // an unknown provider or a value of the wrong kind: the normal list
+      return;
+    }
+    cp.f = buildCreateForm();
+    cp.f.provider.value = p.id;
+    st.step = 'cp_form';
+    paint();
+    await loadGroups(p.id, pre.mode === 'project' ? pre.group : null);
+    const f = cp.f;
+    if (gone() || st.step !== 'cp_form' || !f || f.provider.value !== p.id || cp.groups === null) return; // a failed read says so on the form
+    if (pre.mode === 'project') {
+      if (f.group.value !== pre.group) {
+        setProblem(f, PREFILL_GROUP_MISSING);
+        paint();
+      }
+      return;
+    }
+    if (pre.parent !== '' && !cp.groups.some((g) => g.path === pre.parent)) {
+      setProblem(f, PREFILL_PARENT_MISSING);
+      paint();
+      return;
+    }
+    openGroupForm();
+    if (cp.g) cp.g.parent.value = pre.parent;
+    paint();
+  }
+
+  const prefill = parseProjectsQuery(routeQuery());
   ctx.root.append(renderLoading());
   // One read per visit and after each change: the page never polls, so a
   // refresh can not wipe a confirmation.
   loadExpiry();
   loadPolicy();
-  return loadList();
+  const listed = loadList();
+  if (prefill) listed.then(() => applyPrefill(prefill));
+  return listed;
 }
 
 // resolveSigner: the passkey of the logged-in principal (this tab's login, or
