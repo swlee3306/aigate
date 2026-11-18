@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -134,6 +135,69 @@ func TestGroupsDescribe(t *testing.T) {
 	}
 }
 
+// docs/55 (X-D3, X-D4): the lists of an ok, uncapped group pass through;
+// a reply whose lists are not plausible is a broker error.
+func TestGroupsDescribeContents(t *testing.T) {
+	g := newGDEnv(t)
+	with := func(projects, subgroups []string, incomplete bool, mod func(d map[string]any)) map[string]any {
+		d := gpDescRow("team/sub", 9, "ok", false, 0, 3, 2, false)
+		d["projects"], d["subgroups"], d["inventory_incomplete"] = projects, subgroups, incomplete
+		if mod != nil {
+			mod(d)
+		}
+		return d
+	}
+	g.desc["team/sub"] = with([]string{"team/sub/app", "team/sub/x1/lib", "team/sub/zz"}, []string{"team/sub/x1", "team/sub/x2"}, false, nil)
+	c, b := g.sockJSON(t, "GET", gpBase+"/describe?path=team/sub", "")
+	if c != 200 || string(b) != `{"path":"team/sub","name":"sub","id":9,"state":"ok","tool_created":false,"registered_projects":0,"project_count":3,`+
+		`"subgroup_count":2,"capped":false,"projects":["team/sub/app","team/sub/x1/lib","team/sub/zz"],"subgroups":["team/sub/x1","team/sub/x2"],`+
+		`"inventory_incomplete":false}`+"\n" {
+		t.Fatalf("%d %s", c, b)
+	}
+	// empty lists of an empty group, and a list with skipped entries
+	g.desc["team/sub"] = with([]string{}, []string{}, false, func(d map[string]any) { d["project_count"], d["subgroup_count"] = 0, 0 })
+	if c, b := g.sockJSON(t, "GET", gpBase+"/describe?path=team/sub", ""); c != 200 || !strings.Contains(string(b), `"projects":[],"subgroups":[],"inventory_incomplete":false}`) {
+		t.Fatalf("empty: %d %s", c, b)
+	}
+	g.desc["team/sub"] = with([]string{"team/sub/app"}, []string{}, true, nil)
+	if c, b := g.sockJSON(t, "GET", gpBase+"/describe?path=team/sub", ""); c != 200 || !strings.Contains(string(b), `"projects":["team/sub/app"],"subgroups":[],"inventory_incomplete":true}`) {
+		t.Fatalf("incomplete: %d %s", c, b)
+	}
+	// propose shows the same group row (with its lists)
+	if c, b := g.proposeGD(t, "team/sub", "team/sub"); c != 200 || !strings.Contains(string(b), `"inventory_incomplete":true`) {
+		t.Fatalf("propose: %d %s", c, b)
+	}
+	many := make([]string, 100)
+	for i := range many {
+		many[i] = fmt.Sprintf("team/sub/p%03d", i)
+	}
+	for name, d := range map[string]map[string]any{
+		"outside the group":   with([]string{"team/other/app", "team/sub/b1", "team/sub/c1"}, []string{"team/sub/x1", "team/sub/x2"}, false, nil),
+		"sibling prefix":      with([]string{"team/subway/app", "team/sub/b1", "team/sub/c1"}, []string{"team/sub/x1", "team/sub/x2"}, false, nil),
+		"the group itself":    with([]string{"team/sub/a1", "team/sub/b1", "team/sub/c1"}, []string{"team/sub", "team/sub/x2"}, false, nil),
+		"bad project path":    with([]string{"team/sub/App", "team/sub/b1", "team/sub/c1"}, []string{"team/sub/x1", "team/sub/x2"}, false, nil),
+		"hostile path":        with([]string{"team/sub/a\u202eb", "team/sub/b1", "team/sub/c1"}, []string{"team/sub/x1", "team/sub/x2"}, false, nil),
+		"too deep subgroup":   with([]string{"team/sub/a1", "team/sub/b1", "team/sub/c1"}, []string{"team/sub/x1/y1/z1", "team/sub/x2"}, false, nil),
+		"fewer, not flagged":  with([]string{"team/sub/a1"}, []string{"team/sub/x1", "team/sub/x2"}, false, nil),
+		"more than the count": with([]string{"team/sub/a1", "team/sub/b1", "team/sub/c1", "team/sub/d1"}, []string{"team/sub/x1", "team/sub/x2"}, true, nil),
+		"100 entries":         with(many, []string{}, true, func(d map[string]any) { d["project_count"] = 100 }),
+		"lists of a capped":   with([]string{}, []string{}, true, func(d map[string]any) { d["capped"] = true }),
+		"lists of unknown":    with([]string{}, []string{}, true, func(d map[string]any) { d["state"], d["name"] = "unknown", "" }),
+		"one list missing":    with([]string{"team/sub/a1", "team/sub/b1", "team/sub/c1"}, nil, false, func(d map[string]any) { delete(d, "subgroups") }),
+		"no flag":             with([]string{"team/sub/a1", "team/sub/b1", "team/sub/c1"}, []string{"team/sub/x1", "team/sub/x2"}, false, func(d map[string]any) { delete(d, "inventory_incomplete") }),
+	} {
+		g.desc["team/sub"] = d
+		if c, b := g.sockJSON(t, "GET", gpBase+"/describe?path=team/sub", ""); c != 502 || v1Code(b) != "broker_error" {
+			t.Errorf("%s: %d %s", name, c, b)
+		}
+	}
+	// a reply the client cannot decode is the broker's failure (as before)
+	g.desc["team/sub"] = with(nil, []string{"team/sub/x1", "team/sub/x2"}, false, func(d map[string]any) { d["projects"] = []any{"team/sub/a1", 7, "team/sub/c1"} })
+	if c, b := g.sockJSON(t, "GET", gpBase+"/describe?path=team/sub", ""); c != 503 || strings.Contains(string(b), "team/sub/a1") {
+		t.Errorf("a number in a list: %d %s", c, b)
+	}
+}
+
 func TestGroupsPanelTiers(t *testing.T) {
 	g := newGDEnv(t)
 	g.desc["team/free"] = gpDescRow("team/free", 12, "ok", false, 0, 0, 0, false)
@@ -195,7 +259,7 @@ func TestGroupDeleteUnrecorded(t *testing.T) {
 		}
 		var p w3cProposal
 		json.Unmarshal(b, &p)
-		want := map[string]any{"group_path": "team/free", "group_id": "12", "confirm_name": "team/free"}
+		want := map[string]any{"group_path": "team/free", "group_id": "12", "confirm_name": "team/free", "expected_projects": "0", "expected_subgroups": "0"}
 		if p.Action != "delete_group" || p.Subject != "gl" || jsonBody(p.Fields) != jsonBody(want) {
 			t.Fatalf("proposal %+v", p)
 		}
@@ -220,13 +284,13 @@ func TestGroupDeleteUnrecorded(t *testing.T) {
 			t.Fatalf("apply with the last segment: %d %s", c, b)
 		}
 		c, b = g.sockJSON(t, "POST", base+"/delete/apply", jsonBody(gdApplyBody(p, "team/free", "team/free")))
-		if c != 200 || string(b) != `{"group":"team/free","provider":"gl","state":"requested"}`+"\n" {
+		if c != 200 || string(b) != `{"deleted_projects":0,"deleted_subgroups":0,"group":"team/free","provider":"gl","state":"requested"}`+"\n" {
 			t.Fatalf("apply: %d %s", c, b)
 		}
 		calls := g.deletes()
 		var args map[string]any
 		if len(calls) != 1 || json.Unmarshal(calls[0].Args, &args) != nil || args["group_path"] != "team/free" || args["group_id"] != "12" ||
-			args["confirm_name"] != "team/free" || len(args) != 8 {
+			args["confirm_name"] != "team/free" || len(args) != 10 {
 			t.Fatalf("broker calls %+v", calls)
 		}
 		// the group was read with describe_group, never with the record list
@@ -242,13 +306,13 @@ func TestGroupDeleteUnrecordedRefusedBeforeSigning(t *testing.T) {
 		status int
 		code   string
 	}{
-		"missing":            {gpDescRow("team/free", 0, "missing", false, 0, 0, 0, false), 404, "not_found"},
-		"missing, recorded":  {gpDescRow("team/free", 12, "missing", true, 0, 0, 0, false), 409, "remote_changed"},
-		"changed":            {gpDescRow("team/free", 12, "changed", true, 0, 0, 0, false), 409, "remote_changed"},
-		"unknown":            {gpDescRow("team/free", 0, "unknown", false, 0, 0, 0, false), 502, "provider_unreachable"},
-		"a project":          {gpDescRow("team/free", 12, "ok", false, 0, 1, 0, false), 409, "group_not_empty"},
-		"a subgroup":         {gpDescRow("team/free", 12, "ok", false, 0, 0, 1, false), 409, "group_not_empty"},
-		"capped":             {gpDescRow("team/free", 12, "ok", false, 0, 0, 0, true), 409, "group_not_empty"},
+		"missing":           {gpDescRow("team/free", 0, "missing", false, 0, 0, 0, false), 404, "not_found"},
+		"missing, recorded": {gpDescRow("team/free", 12, "missing", true, 0, 0, 0, false), 409, "remote_changed"},
+		"changed":           {gpDescRow("team/free", 12, "changed", true, 0, 0, 0, false), 409, "remote_changed"},
+		"unknown":           {gpDescRow("team/free", 0, "unknown", false, 0, 0, 0, false), 502, "provider_unreachable"},
+		// docs/55: contents are no refusal; too many are
+		"capped":             {gpDescRow("team/free", 12, "ok", false, 0, 0, 0, true), 409, "group_too_large"},
+		"100 projects":       {gpDescRow("team/free", 12, "ok", false, 0, 100, 0, false), 409, "group_too_large"},
 		"registered project": {gpDescRow("team/free", 12, "ok", false, 1, 0, 0, false), 409, "group_in_use"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -36,11 +36,14 @@ import (
 //	POST /api/v1/providers/{id}/groups/delete/apply     {path, confirm_name, change, request, issued, signature}
 //
 // The signed fields are recomputed by the server from the broker's live read
-// of the group (describe_group: group_path, group_id) and the typed name: a
-// group that is not ok, not empty, or holds a registered project, and a typed
-// name that is not the record's last segment (a group this tool created) or
-// the full path (any other group), are refused before anything is signed (and
-// again at apply, before anything is sent).
+// of the group (describe_group: group_path, group_id, and docs/55: the LIVE
+// counts expected_projects / expected_subgroups) and the typed name: a group
+// that is not ok, too large (capped, 100 or more), or holds a registered
+// project, and a typed name that is not the record's last segment (an empty
+// group this tool created) or the full path (any other group, and every group
+// with contents), are refused before anything is signed (and again at apply,
+// before anything is sent). The client never sends counts; counts that
+// changed since the proposal give another change (change_mismatch).
 
 // DeleteGroupPerActorHour caps delete_group applies per actor (G-D7; the
 // broker has its own broker-wide cap).
@@ -64,7 +67,15 @@ var (
 	// docs/53: a group this tool did not create
 	errGroupConfirmPath = apiErr(http.StatusBadRequest, "confirm_mismatch", "입력한 값이 그룹의 전체 경로와 글자 그대로 같지 않습니다. 이 도구가 만들지 않은 그룹은 전체 경로(예: team/sub)를 입력해야 합니다. 변경 없음")
 	errGroupNotFound    = apiErr(http.StatusNotFound, "not_found", "GitLab에 그 경로의 그룹이 없습니다(이미 지워졌거나 경로가 바뀌었을 수 있음). 아무것도 지우지 않았습니다. 목록을 다시 읽으세요")
+	// docs/55: a group with its contents
+	errGroupConfirmFull     = apiErr(http.StatusBadRequest, "confirm_mismatch", "입력한 값이 그룹의 전체 경로와 글자 그대로 같지 않습니다. 안의 프로젝트나 하위 그룹까지 지울 때는 전체 경로(예: team/sub)를 입력해야 합니다. 변경 없음")
+	errGroupTooLarge        = apiErr(http.StatusConflict, "group_too_large", "그룹 안의 프로젝트나 하위 그룹이 100개 이상이라 이 도구로는 지울 수 없습니다. 변경 없음")
+	errGroupContentsChanged = apiErr(http.StatusConflict, "group_changed", "승인한 뒤 그룹 안의 프로젝트나 하위 그룹 수가 바뀌어 아무것도 지우지 않았습니다. 목록을 다시 읽은 뒤 다시 승인하세요")
 )
+
+// maxGroupContents is the most projects (or subgroups) a deletable group
+// holds: the signed counts are 0..99 (registrymsg.ValidExpectedCount).
+const maxGroupContents = 99
 
 // docs/53: bounds of the panel's broker replies (five pages of 100 groups; a
 // count of registered projects no registry can exceed).
@@ -166,16 +177,21 @@ type ProviderGroupView struct {
 
 // GroupDescView is GET .../groups/describe and the `group` of a delete
 // proposal (docs/53). name and the counts mean something only for ok.
+// docs/55: projects, subgroups and inventory_incomplete are present only for
+// an ok group that is not capped (when the broker sends them).
 type GroupDescView struct {
-	Path               string `json:"path"`
-	Name               string `json:"name"`
-	ID                 int64  `json:"id"`
-	State              string `json:"state"`
-	ToolCreated        bool   `json:"tool_created"`
-	RegisteredProjects int    `json:"registered_projects"`
-	ProjectCount       int    `json:"project_count"`
-	SubgroupCount      int    `json:"subgroup_count"`
-	Capped             bool   `json:"capped"`
+	Path                string    `json:"path"`
+	Name                string    `json:"name"`
+	ID                  int64     `json:"id"`
+	State               string    `json:"state"`
+	ToolCreated         bool      `json:"tool_created"`
+	RegisteredProjects  int       `json:"registered_projects"`
+	ProjectCount        int       `json:"project_count"`
+	SubgroupCount       int       `json:"subgroup_count"`
+	Capped              bool      `json:"capped"`
+	Projects            *[]string `json:"projects,omitempty"`
+	Subgroups           *[]string `json:"subgroups,omitempty"`
+	InventoryIncomplete *bool     `json:"inventory_incomplete,omitempty"`
 }
 
 // groupDescView re-bounds a describe_group reply for path; false when it is
@@ -192,7 +208,37 @@ func groupDescView(d broker.GroupDescription, path string) (GroupDescView, bool)
 		d.RegisteredProjects < 0 || d.RegisteredProjects > maxRegisteredInGroup {
 		return GroupDescView{}, false
 	}
+	if !groupInventoryOK(d, path) {
+		return GroupDescView{}, false
+	}
 	return GroupDescView(d), true
+}
+
+// groupInventoryOK re-bounds the docs/55 lists of a describe_group reply:
+// all three or none; only for an ok group that is not capped; each path
+// inside the group and of our path rules (a project: a GitLab remote path, a
+// subgroup: a group path), at most 99 and no more than the count; as many as
+// the count unless inventory_incomplete.
+func groupInventoryOK(d broker.GroupDescription, path string) bool {
+	if d.Projects == nil && d.Subgroups == nil && d.InventoryIncomplete == nil {
+		return true
+	}
+	if d.Projects == nil || d.Subgroups == nil || d.InventoryIncomplete == nil || d.State != "ok" || d.Capped {
+		return false
+	}
+	list := func(paths []string, count int, valid func(string) bool) bool {
+		if len(paths) > maxGroupContents || len(paths) > count || (!*d.InventoryIncomplete && len(paths) != count) {
+			return false
+		}
+		for _, p := range paths {
+			if !strings.HasPrefix(p, path+"/") || !valid(p) {
+				return false
+			}
+		}
+		return true
+	}
+	return list(*d.Projects, d.ProjectCount, func(p string) bool { return registrymsg.ValidRemotePathForKind("gitlab", p) }) &&
+		list(*d.Subgroups, d.SubgroupCount, registrymsg.ValidGroupPath)
 }
 
 // groupReadError maps a broker failure of the panel's reads (one slot of the
@@ -324,10 +370,12 @@ func readGroupDelBody(w http.ResponseWriter, r *http.Request, apply bool) (group
 }
 
 // groupDelChecks is everything orchd can check before anything is signed or
-// sent: the group read live (state ok, empty, not capped), the typed name (the
-// last segment of a group this tool created, else the full path, docs/53), and
-// no registered project inside the group (the broker's rules; it still
-// decides). It returns the group and the signed fields.
+// sent: the group read live (state ok, not capped, under 100 projects and
+// subgroups), the typed name (the last segment of an empty group this tool
+// created, else the full path: docs/53, docs/55), and no registered project
+// inside the group (the broker's rules; it still decides). It returns the
+// group and the signed fields, with the LIVE counts as expected_projects /
+// expected_subgroups (docs/55 X-D4).
 func (h *handler) groupDelChecks(ctx context.Context, actor, provider string, q groupDelRequest) (GroupDescView, map[string]any, error) {
 	g, err := h.readGroupDescription(ctx, actor, provider, q.path)
 	if err != nil {
@@ -340,13 +388,16 @@ func (h *handler) groupDelChecks(ctx context.Context, actor, provider string, q 
 		return GroupDescView{}, nil, errGroupChanged
 	case g.State != "ok":
 		return GroupDescView{}, nil, errGroupStateUnknown
-	case g.ProjectCount > 0 || g.SubgroupCount > 0 || g.Capped:
-		return GroupDescView{}, nil, errGroupNotEmpty
+	case g.Capped || g.ProjectCount > maxGroupContents || g.SubgroupCount > maxGroupContents:
+		return GroupDescView{}, nil, errGroupTooLarge
 	}
-	if g.ToolCreated && q.confirm != g.Path[strings.LastIndexByte(g.Path, '/')+1:] {
+	contents := g.ProjectCount > 0 || g.SubgroupCount > 0
+	switch {
+	case contents && q.confirm != g.Path:
+		return GroupDescView{}, nil, errGroupConfirmFull
+	case !contents && g.ToolCreated && q.confirm != g.Path[strings.LastIndexByte(g.Path, '/')+1:]:
 		return GroupDescView{}, nil, errGroupConfirmMismatch
-	}
-	if !g.ToolCreated && q.confirm != g.Path {
+	case !contents && !g.ToolCreated && q.confirm != g.Path:
 		return GroupDescView{}, nil, errGroupConfirmPath
 	}
 	if g.RegisteredProjects > 0 {
@@ -361,7 +412,8 @@ func (h *handler) groupDelChecks(ctx context.Context, actor, provider string, q 
 			return GroupDescView{}, nil, errGroupInUse
 		}
 	}
-	fields := map[string]any{"group_path": g.Path, "group_id": strconv.FormatInt(g.ID, 10), "confirm_name": q.confirm}
+	fields := map[string]any{"group_path": g.Path, "group_id": strconv.FormatInt(g.ID, 10), "confirm_name": q.confirm,
+		"expected_projects": strconv.Itoa(g.ProjectCount), "expected_subgroups": strconv.Itoa(g.SubgroupCount)}
 	return g, fields, nil
 }
 
@@ -371,6 +423,14 @@ func groupDelPreview(provider string, g GroupDescView) []string {
 	if !g.ToolCreated {
 		what = "이 도구가 만들지 않은 그룹입니다. 다른 사람이 만든 그룹일 수 있고 삭제하면 되돌릴 수 없습니다. 지금 프로젝트 0개·하위 그룹 0개로 비어 있습니다. 전체 경로 '" + g.Path + "'를 직접 입력해 확인했습니다"
 		after = "이 도구에는 이 그룹의 기록이 없어 등록부는 바뀌지 않습니다. 결과를 알 수 없으면 아무것도 더 하지 않고 자동으로 다시 시도하지 않습니다"
+	}
+	if g.ProjectCount > 0 || g.SubgroupCount > 0 {
+		// docs/55: the contents go with the group
+		what = "이 그룹과 안의 프로젝트 " + strconv.Itoa(g.ProjectCount) + "개, 하위 그룹 " + strconv.Itoa(g.SubgroupCount) +
+			"개가 모두 삭제됩니다. 저장소의 코드와 기록이 사라지며 되돌릴 수 없습니다. 서명한 뒤 그 수가 바뀌면 아무것도 지우지 않습니다. 전체 경로 '" + g.Path + "'를 직접 입력해 확인했습니다"
+		if !g.ToolCreated {
+			what = "이 도구가 만들지 않은 그룹입니다. 다른 사람이 만든 그룹일 수 있습니다. " + what
+		}
 	}
 	return []string{
 		"[중요] 제공자 '" + provider + "'의 GitLab 그룹 '" + g.Path + "'(id " + strconv.FormatInt(g.ID, 10) + ")를 삭제합니다. 되돌릴 수 없습니다(GitLab 설정에 따라 복구 가능 기간이 있을 수 있으나 이 도구는 복구하지 않습니다)",
@@ -446,8 +506,12 @@ func groupDeleteBrokerError(e *broker.OpError) *httpError {
 		return errGroupConfirmMismatch
 	case "group_in_use":
 		return errGroupInUse
-	case "group_not_empty":
+	case "group_not_empty": // an older broker
 		return errGroupNotEmpty
+	case "group_changed":
+		return errGroupContentsChanged
+	case "group_too_large":
+		return errGroupTooLarge
 	case "remote_changed":
 		return errGroupChanged
 	case broker.CodeDeleteGroupPartial:
@@ -560,14 +624,19 @@ func (h *handler) groupDeleteApply(w http.ResponseWriter, r *http.Request) {
 	}
 	h.registryChanged()
 	var d struct {
-		Group string `json:"group"`
-		State string `json:"state"`
+		Group    string `json:"group"`
+		State    string `json:"state"`
+		Projects *int   `json:"deleted_projects"`
+		Subs     *int   `json:"deleted_subgroups"`
 	}
-	if json.Unmarshal(res, &d) != nil || d.Group != q.path || d.State != "requested" {
+	// docs/55: the broker answers the signed counts it deleted with
+	if json.Unmarshal(res, &d) != nil || d.Group != q.path || d.State != "requested" || d.Projects == nil || d.Subs == nil ||
+		strconv.Itoa(*d.Projects) != fields["expected_projects"] || strconv.Itoa(*d.Subs) != fields["expected_subgroups"] {
 		h.recordW3c(actor, registrymsg.ActionDeleteGroup, provider, false, errGroupDeleteUnknown.v1Code)
 		writeErr(w, errGroupDeleteUnknown)
 		return
 	}
 	h.recordW3c(actor, registrymsg.ActionDeleteGroup, provider, true, "ok")
-	writeJSON(w, http.StatusOK, map[string]any{"provider": provider, "group": q.path, "state": "requested"})
+	writeJSON(w, http.StatusOK, map[string]any{"provider": provider, "group": q.path, "state": "requested",
+		"deleted_projects": *d.Projects, "deleted_subgroups": *d.Subs})
 }
