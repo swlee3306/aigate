@@ -28,30 +28,47 @@ beforeEach(() => {
 // case the page now accepts (and it must be exactly that: a valid group path).
 const WIDENED = new Set(['confirm with slash']);
 
-// docs/55 X-D1 adds two signed fields (expected_projects, expected_subgroups). The Go side regenerates
-// groupdel-vectors.json with them; until then a vector of the old three-field shape is checked as the same
-// change with two zero counts spliced in at their sorted place (the bytes of every other pair unchanged),
-// and the page refuses the old shape itself. Once the fixture carries the counts, the comparison is exact.
+// docs/55 X-D1 adds two signed fields (expected_projects, expected_subgroups) and docs/56 Y-D1 two more
+// (expected_registered, registered_sha256). The Go side regenerates groupdel-vectors.json with them; until then
+// a vector of an older shape is checked as the same change with the fields its generation lacks filled in with
+// their "nothing" value (0 / the hash of the empty input): the page's canonical bytes, with exactly those pairs
+// taken out again, must be the fixture's bytes (every other pair unchanged), and the page refuses the older shape
+// itself. Once the fixture carries all of them, the comparison is exact.
+const EMPTY_HASH = sha('');
 const COUNT_FIELDS = ['expected_projects', 'expected_subgroups'];
-const hasCounts = (f) => COUNT_FIELDS.every((k) => Object.prototype.hasOwnProperty.call(f, k));
-const zero = (f) => ({ ...f, expected_projects: '0', expected_subgroups: '0' });
-// the fixture's generation: OLD = written before docs/55 (no vector carries the counts)
-const OLD = !VEC.good.some((g) => hasCounts(g.fields));
-function spliceZero(canonical) {
-  const at = canonical.indexOf(',"group_id":');
-  assert.ok(at > 0 && canonical.indexOf(',"group_id":', at + 1) === -1, canonical);
-  return canonical.slice(0, at) + ',"expected_projects":"0","expected_subgroups":"0"' + canonical.slice(at);
+const REG_FIELDS = ['expected_registered', 'registered_sha256'];
+const NOTHING = { expected_projects: '0', expected_subgroups: '0', expected_registered: '0', registered_sha256: EMPTY_HASH };
+const hasAll = (f, keys) => keys.every((k) => Object.prototype.hasOwnProperty.call(f, k));
+// the fields this fixture's generation lacks (none in a fixture written after docs/56)
+const MISSING = [...COUNT_FIELDS, ...REG_FIELDS].filter((k) => !VEC.good.some((g) => Object.prototype.hasOwnProperty.call(g.fields, k)));
+// OLD = written before docs/55 (no vector carries the counts)
+const OLD = MISSING.includes('expected_projects');
+const fill = (f) => {
+  const out = { ...f };
+  for (const k of MISSING) if (!Object.prototype.hasOwnProperty.call(out, k)) out[k] = NOTHING[k];
+  return out;
+};
+// all seven fields, the four docs/55-56 ones as given or "nothing"
+const full7 = (f) => ({ ...NOTHING, ...f });
+function strip(canonical) {
+  let out = canonical;
+  for (const k of MISSING) {
+    const pair = ',' + JSON.stringify(k) + ':' + JSON.stringify(NOTHING[k]);
+    assert.equal(out.split(pair).length, 2, canonical + ' carries ' + pair + ' once');
+    out = out.replace(pair, '');
+  }
+  return out;
 }
 
 test('TestGroupDelVectorsMatchGo', async () => {
   assert.ok(VEC.good.length >= 3 && VEC.refused.length >= 10 && VEC.messages.length === VEC.good.length);
   for (const g of VEC.good) {
-    const fields = hasCounts(g.fields) ? g.fields : zero(g.fields);
-    const canonical = hasCounts(g.fields) ? g.canonical : spliceZero(g.canonical);
-    assert.equal(P.canonicalChange(g.action, g.subject, fields), canonical, g.name);
+    const fields = fill(g.fields);
+    const canonical = P.canonicalChange(g.action, g.subject, fields);
+    assert.equal(strip(canonical), g.canonical, g.name);
     assert.equal(await P.computeChange(g.action, g.subject, fields), sha(canonical), g.name);
-    if (hasCounts(g.fields)) assert.equal(await P.computeChange(g.action, g.subject, fields), g.change, g.name);
-    else assert.throws(() => P.canonicalChange(g.action, g.subject, g.fields), { name: 'ChangeError' }, g.name + ': the old shape is refused');
+    if (MISSING.length === 0) assert.equal(await P.computeChange(g.action, g.subject, fields), g.change, g.name);
+    else assert.throws(() => P.canonicalChange(g.action, g.subject, g.fields), { name: 'ChangeError' }, g.name + ': the older shape is refused');
     // the order the fields arrive in does not matter
     const rev = {};
     for (const k of Object.keys(fields).reverse()) rev[k] = fields[k];
@@ -59,23 +76,23 @@ test('TestGroupDelVectorsMatchGo', async () => {
     assert.equal(sha(g.canonical), g.change, g.name);
   }
   for (const r of VEC.refused) {
-    // an old-shape vector is refused for its own reason too (not only for the missing counts)
-    // (only in an OLD fixture: a new one's refused vectors, e.g. a missing count, are compared as they are)
-    const fields = OLD ? zero(r.fields) : r.fields;
-    if (WIDENED.has(r.name)) {
+    // an older-shape vector is refused for its own reason too (not only for the missing fields): only the
+    // fields its generation lacks are filled in, so e.g. a missing count of a docs/55 fixture stays missing
+    const fields = fill(r.fields);
+    if (OLD && WIDENED.has(r.name)) {
       assert.ok(P.validGroupPath(r.fields.confirm_name), r.name);
       assert.equal(sha(P.canonicalChange(r.action, r.subject, fields)), await P.computeChange(r.action, r.subject, fields));
       continue;
     }
     await assert.rejects(async () => P.computeChange(r.action, r.subject, r.fields), { name: 'ChangeError' }, r.name);
-    await assert.rejects(async () => P.computeChange(r.action, r.subject, fields), { name: 'ChangeError' }, r.name + ' (with counts)');
+    await assert.rejects(async () => P.computeChange(r.action, r.subject, fields), { name: 'ChangeError' }, r.name + ' (filled in)');
   }
   for (const m of VEC.messages) {
     assert.equal(sha(m.text), m.digest, m.name);
     assert.deepEqual(wa.checkRegistryMessage(m.text), { action: 'delete_group', subject: VEC.good.find((g) => g.name === m.name).subject, change: m.change, request: m.request, issued: m.issued });
   }
   // wrong types (JSON cannot carry these in the fixture)
-  const ok = OLD ? zero(VEC.good[0].fields) : VEC.good[0].fields;
+  const ok = fill(VEC.good[0].fields);
   assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...ok, group_id: 7 }), { name: 'ChangeError' });
   assert.throws(() => P.canonicalChange('delete_group', 'gl', { group_path: 'team', group_id: '7' }), { name: 'ChangeError' });
 });
@@ -83,9 +100,10 @@ test('TestGroupDelVectorsMatchGo', async () => {
 // docs/55 X-D1, web side: the two counts are decimal strings 0..99 (regexp ^(0|[1-9][0-9]?)$), both required,
 // sorted into the canonical change like every other field
 test('TestGroupDelExpectedCountsShape', async () => {
-  const base = { group_path: 'team/sub', group_id: '9', confirm_name: 'team/sub' };
+  const base = { group_path: 'team/sub', group_id: '9', confirm_name: 'team/sub', expected_registered: '0', registered_sha256: EMPTY_HASH };
   for (const [p, g] of [['0', '0'], ['3', '2'], ['99', '99'], ['10', '0'], ['0', '7']]) {
-    const want = '{"action":"delete_group","fields":{"confirm_name":"team/sub","expected_projects":"' + p + '","expected_subgroups":"' + g + '","group_id":"9","group_path":"team/sub"},"subject":"gl"}';
+    const want = '{"action":"delete_group","fields":{"confirm_name":"team/sub","expected_projects":"' + p + '","expected_registered":"0","expected_subgroups":"' + g +
+      '","group_id":"9","group_path":"team/sub","registered_sha256":"' + EMPTY_HASH + '"},"subject":"gl"}';
     const f = { ...base, expected_projects: p, expected_subgroups: g };
     assert.equal(P.canonicalChange('delete_group', 'gl', f), want, p + '/' + g);
     assert.equal(await P.computeChange('delete_group', 'gl', f), sha(want), p + '/' + g);
@@ -97,8 +115,8 @@ test('TestGroupDelExpectedCountsShape', async () => {
   }
   for (const k of COUNT_FIELDS) {
     // a number, a boolean, or the field missing
-    for (const v of [3, true, null]) assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...zero(base), [k]: v }), { name: 'ChangeError' }, k + '=' + v);
-    const less = zero(base);
+    for (const v of [3, true, null]) assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...full7(base), [k]: v }), { name: 'ChangeError' }, k + '=' + v);
+    const less = full7(base);
     delete less[k];
     assert.throws(() => P.canonicalChange('delete_group', 'gl', less), { name: 'ChangeError' }, 'without ' + k);
   }
@@ -107,7 +125,7 @@ test('TestGroupDelExpectedCountsShape', async () => {
 
 // web-side cases of the widened rule (mirrors registrymsg: a single ValidName or a ValidGroupPath)
 test('TestGroupDelConfirmNameIsANameOrAWholePath', () => {
-  const f = (confirm) => ({ group_path: 'team/sub/leaf', group_id: '9', confirm_name: confirm, expected_projects: '0', expected_subgroups: '0' });
+  const f = (confirm) => full7({ group_path: 'team/sub/leaf', group_id: '9', confirm_name: confirm });
   for (const good of ['leaf', 'team/sub/leaf', 'team', 'a1/b2/c3/d4', 'ab']) {
     const c = P.canonicalChange('delete_group', 'gl', f(good));
     assert.ok(c.includes('"confirm_name":' + JSON.stringify(good)), good);
@@ -220,7 +238,8 @@ const DESCRIBE = {
   'team/empty-one': D('team/empty-one'),
   'old-group': D('old-group'),
   'team/sub': D('team/sub', { subgroup_count: 1, subgroups: ['team/sub/deep'] }),
-  team: D('team', { project_count: 3, subgroup_count: 2 }),
+  // two projects registered on this server inside (docs/56: they go with it)
+  team: D('team', { project_count: 3, subgroup_count: 2, registered: [{ id: 'test-1', remote_path: 'team/test-1' }, { id: 'test-2', remote_path: 'team/sub/test-2' }], registered_foreign: false }),
   gone: { path: 'gone', state: 'missing', tool_created: false, registered_projects: 0 },
   full: D('full', { project_count: 100, capped: true }),
   'team-x': D('team-x', { project_count: 2, projects: ['team-x/api', 'team-x/web'] }),
@@ -228,12 +247,18 @@ const DESCRIBE = {
 const STAMP = '서명하면 이 변경이 바로 적용됩니다. 이 서명은 5분 안에 한 번만 쓸 수 있습니다';
 
 let seq = 0;
-// proposeFor: what orchd answers: the live counts of the group (its describe) signed as expected_* (docs/55 X-D4)
+// regHashOf: docs/56 Y-D1 computed here independently of the page (node's own SHA-256): the ids sorted, "\n"
+const regHashOf = (ids) => sha([...ids].sort().join('\n'));
+// proposeFor: what orchd answers: the live counts of the group (its describe) signed as expected_* (docs/55 X-D4),
+// and the registered projects of its describe as their number and the hash of their ids (docs/56 Y-D4)
 async function proposeFor(provider, body, rows, over, desc) {
   const g = rows.find((r) => r.path === body.path);
   const d = (desc && desc[body.path]) || {};
-  const counts = { project_count: d.project_count || 0, subgroup_count: d.subgroup_count || 0 };
-  const fields = { group_path: body.path, group_id: String(g.id), confirm_name: body.confirm_name, expected_projects: String(counts.project_count), expected_subgroups: String(counts.subgroup_count) };
+  const d0 = typeof d === 'function' ? d() : d;
+  const counts = { project_count: d0.project_count || 0, subgroup_count: d0.subgroup_count || 0 };
+  const reg = Array.isArray(d0.registered) ? d0.registered.map((x) => x.id) : [];
+  const fields = { group_path: body.path, group_id: String(g.id), confirm_name: body.confirm_name, expected_projects: String(counts.project_count), expected_subgroups: String(counts.subgroup_count),
+    expected_registered: String(reg.length), registered_sha256: regHashOf(reg) };
   const change = await P.computeChange('delete_group', provider, fields);
   seq++;
   const request = seq.toString(16).padStart(32, '0');
@@ -553,11 +578,11 @@ test('TestGroupMenuItemsAndWhyTheyAreOff', async () => {
   assert.equal(text(byData(menuOf('full'), 'why', 'delete')[0]), '프로젝트나 하위 그룹이 100개 이상이라 지울 수 없습니다');
   await countOf('gone');
   assert.equal(text(byData(menuOf('gone'), 'why', 'delete')[0]), 'GitLab에 그룹이 없습니다');
-  // a group with projects registered on this server: off even before a count, and after one
-  assert.equal(text(byData(menuOf('team'), 'why', 'delete')[0]), '이 서버에 등록된 프로젝트 2개가 안에 있습니다. 먼저 정리하세요');
+  // docs/56 Y-D5 (1): a group with projects registered on this server is like any other: count first, then on
+  assert.equal(text(byData(menuOf('team'), 'why', 'delete')[0]), P.GROUP_COUNT_FIRST);
   await countOf('team');
-  assert.ok(menuBtn('team', 'delete').hasAttribute('disabled'));
-  assert.equal(text(byData(menuOf('team'), 'why', 'delete')[0]), '이 서버에 등록된 프로젝트 2개가 안에 있습니다. 먼저 정리하세요');
+  assert.ok(!menuBtn('team', 'delete').hasAttribute('disabled'), 'registered projects inside: on');
+  assert.equal(byData(menuOf('team'), 'why', 'delete').length, 0);
   // a fourth-level group has no subgroups
   const s = byId(globalThis.document.body, 'gv-search');
   s.value = 'leaf';
@@ -696,7 +721,7 @@ test('TestGroupDeleteExistingGroupNeedsTheWholePath', async () => {
   const [pp, pa] = ctx.posts;
   assert.deepEqual(pp.body, { path: 'team/sub/plain', confirm_name: 'team/sub/plain' });
   assert.equal(pa.body.confirm_name, 'team/sub/plain');
-  assert.equal(pa.body.change, await P.computeChange('delete_group', 'gl', { group_path: 'team/sub/plain', group_id: '40', confirm_name: 'team/sub/plain', expected_projects: '0', expected_subgroups: '0' }));
+  assert.equal(pa.body.change, await P.computeChange('delete_group', 'gl', full7({ group_path: 'team/sub/plain', group_id: '40', confirm_name: 'team/sub/plain', expected_projects: '0', expected_subgroups: '0' })));
   assert.equal(resultText(ctx), P.GROUP_DEL_OK);
   ctx.leave();
 });
@@ -717,7 +742,7 @@ test('TestGroupDeleteFlowOrderAndLongTimeouts', async () => {
   assert.deepEqual(Object.keys(pa.body).sort(), ['change', 'confirm_name', 'issued', 'path', 'request', 'signature']);
   assert.equal(pa.body.path, 'team/empty-one');
   assert.equal(pa.body.confirm_name, 'empty-one');
-  const want = await P.computeChange('delete_group', 'gl', { group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' });
+  const want = await P.computeChange('delete_group', 'gl', full7({ group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' }));
   assert.equal(pa.body.change, want);
   assert.equal(pa.body.signature.signer, 'phone');
   assert.equal(pa.opts.timeoutMs, P.GROUP_DELETE_APPLY_TIMEOUT_MS);
@@ -738,8 +763,8 @@ test('TestGroupDeleteFlowOrderAndLongTimeouts', async () => {
 
 test('TestGroupDeleteNeverSignsWhatTheScreenDoesNotSay', async () => {
   const cases = {
-    'other id': { fields: { group_path: 'team/empty-one', group_id: '99', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' } },
-    'other path': { fields: { group_path: 'team/sub', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' } },
+    'other id': { fields: full7({ group_path: 'team/empty-one', group_id: '99', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' }) },
+    'other path': { fields: full7({ group_path: 'team/sub', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' }) },
     'fields without the counts': { fields: { group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one' } },
     'change of other values': { change: 'a'.repeat(64) },
     'other subject': { subject: 'gl2' },
@@ -945,7 +970,7 @@ test('TestGroupDeleteEmptyPanelIsUnchanged', async () => {
   click(signBtn(ctx));
   await until(() => resultText(ctx) !== null, 'result');
   assert.equal(resultText(ctx), P.GROUP_DEL_OK);
-  assert.equal(ctx.posts[1].body.change, await P.computeChange('delete_group', 'gl', { group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' }));
+  assert.equal(ctx.posts[1].body.change, await P.computeChange('delete_group', 'gl', full7({ group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' })));
   ctx.leave();
 });
 
@@ -1014,7 +1039,7 @@ test('TestGroupDeleteWithContentsFlowSignsTheCountsShown', async () => {
   // the request body is as before: the counts are the server's to put in the message
   assert.deepEqual(pp.body, { path: 'team/big', confirm_name: 'team/big' });
   assert.deepEqual(Object.keys(pa.body).sort(), ['change', 'confirm_name', 'issued', 'path', 'request', 'signature']);
-  const want = await P.computeChange('delete_group', 'gl', { group_path: 'team/big', group_id: '70', confirm_name: 'team/big', expected_projects: '25', expected_subgroups: '2' });
+  const want = await P.computeChange('delete_group', 'gl', full7({ group_path: 'team/big', group_id: '70', confirm_name: 'team/big', expected_projects: '25', expected_subgroups: '2' }));
   assert.equal(pa.body.change, want);
   const msg = 'aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: ' + want + '\nrequest: ' + pa.body.request + '\nissued: ' + pa.body.issued + '\n';
   assert.deepEqual(Buffer.from(ctx.auth.gets[0].publicKey.challenge).toString('hex'), sha(msg));

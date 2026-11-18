@@ -961,3 +961,16 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-gdel-ack > input[type="checkbox"] { width: 24px; height: 24px; }
 }
 /* ---- end phase 8 ---- */
+/* ---- phase 9: group delete with registered projects ---- */
+/* docs/56 Y-D5: the red warning's second line (the projects registered on this server that go with the group: their
+   ids as code text in the sentence, the first 20 then 외 N개) and the result line when some server files were left.
+   Tokens only; no new movement (nothing to switch off for reduced motion). */
+.ui-gdel-danger > p { margin: 0; min-width: 0; }
+.ui-gdel-danger > p + p { margin-top: var(--sp-2); }
+.ui-gdel-reg .ui-code { display: inline; white-space: normal; overflow-wrap: anywhere; font-weight: 400; }
+.ui-gdel-reg > .ui-gdel-more { padding: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); font-weight: 400; vertical-align: baseline; }
+.ui-gv-result > .ui-gv-partial { flex: 1 0 100%; }
+@media (max-width: 760px), (pointer: coarse) {
+  .ui-gdel-reg > .ui-gdel-more { min-height: 44px; }
+}
+/* ---- end phase 9 ---- */

@@ -71,6 +71,10 @@ export const DELETE_ACTIONS = [ACTION_REMOVE_PROJECT, ACTION_DELETE_REMOTE_REPO,
 export const REMOTE_ID_RE = /^[1-9][0-9]{0,14}$/;
 // docs/55 X-D1: the signed counts of a group delete (what the person saw): a decimal 0..99.
 export const EXPECTED_COUNT_RE = /^(0|[1-9][0-9]?)$/;
+// docs/56 Y-D1: registered_sha256 of a group delete without projects registered on this server (the SHA-256 of
+// the empty input), and the project id rule of the registry (broker projectIDRE) the listed ids must match.
+export const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+export const PROJECT_ID_RE = /^[a-z][a-z0-9-]{0,39}$/;
 // W3e: provider kinds (set_provider.kind), the visibility of a new GitHub repository
 // (signed, no default), the GitHub address defaults and the name rules of a GitHub
 // owner / repository. TestConstantsAgreeWithWeb compares all of them with registrymsg.
@@ -154,7 +158,7 @@ const SCHEMA = {
   [ACTION_DELETE_REMOTE_REPO]: { remote_path: 's', remote_id: 's', confirm_name: 's', also_local: 'b' },
   [ACTION_REMOVE_DEPLOY_KEY]: { remote_path: 's' },
   [ACTION_CLEAR_ORPHAN]: { project: 's' },
-  [ACTION_DELETE_GROUP]: { group_path: 's', group_id: 's', confirm_name: 's', expected_projects: 's', expected_subgroups: 's' },
+  [ACTION_DELETE_GROUP]: { group_path: 's', group_id: 's', confirm_name: 's', expected_projects: 's', expected_subgroups: 's', expected_registered: 's', registered_sha256: 's' },
 };
 // Fields that may be present or absent (registrymsg's optionalFields): `visibility` of a GitHub
 // create. Whether it must be there is the server's call per provider kind; this page sends it
@@ -368,6 +372,9 @@ function checkField(action, name, v) {
     case ACTION_DELETE_GROUP + '.confirm_name': return ok(validGroupPath(v));
     // docs/55 X-D1: the project and subgroup counts the person saw, signed (0..99, no leading zero)
     case ACTION_DELETE_GROUP + '.expected_projects': case ACTION_DELETE_GROUP + '.expected_subgroups': return ok(EXPECTED_COUNT_RE.test(v));
+    // docs/56 Y-D1: how many projects registered on this server go with it (0..99) and the hash of their ids
+    case ACTION_DELETE_GROUP + '.expected_registered': return ok(EXPECTED_COUNT_RE.test(v));
+    case ACTION_DELETE_GROUP + '.registered_sha256': return ok(HASH_RE.test(v));
     default: return ok(false);
   }
 }
@@ -408,6 +415,14 @@ export function canonicalChange(action, subject, fields) {
 // canonicalChange. Async because WebCrypto is.
 export async function computeChange(action, subject, fields) {
   return sha256Hex(canonicalChange(action, subject, fields));
+}
+
+// registeredHash: registered_sha256 of docs/56 Y-D1, computed in the browser from the ids it listed: the
+// project ids sorted (plain code-unit order; the ids match PROJECT_ID_RE, ASCII, so this is Go's sort.Strings),
+// joined with "\n", UTF-8, SHA-256 (WebCrypto), lowercase hex. No ids: the hash of the empty input.
+export async function registeredHash(ids) {
+  if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string' || !PROJECT_ID_RE.test(x))) throw new ChangeError('bad registered ids');
+  return sha256Hex(ids.slice().sort().join('\n'));
 }
 
 // --- the deploy key: the signed hash and the fingerprint shown -----------------
@@ -1147,7 +1162,17 @@ export const GROUP_DEL_WARN_EXISTING = '이 도구가 만들지 않은 그룹입
 export const GROUP_COUNT_FIRST = '먼저 개수 보기를 누르세요';
 // docs/55 X-D5: deleting a group with its contents (projects and subgroups go with it).
 export const GROUP_DEL_TOO_LARGE_WHY = '프로젝트나 하위 그룹이 100개 이상이라 지울 수 없습니다';
+// (docs/55's rule "registered projects inside: off" is gone with docs/56; kept for older callers only)
 export const groupRegisteredWhy = (n) => '이 서버에 등록된 프로젝트 ' + n + '개가 안에 있습니다. 먼저 정리하세요';
+// docs/56 Y-D5 (1): a registry row of another provider has a remote under the same path (the server refuses it)
+export const GROUP_DEL_FOREIGN_WHY = '다른 제공자에 등록된 프로젝트가 같은 경로에 있습니다';
+// docs/56 Y-D5 (2): the line the red warning adds when projects registered on this server go with the group
+// (built in the panel around the ids, as code text: groupRegisteredWarn gives the two fixed parts)
+export const groupRegisteredWarn = (n) => ['이 서버에 등록된 프로젝트 ' + n + '개(', ')의 등록 정보와 서버의 클론·키 폴더도 함께 지워집니다. 작업 기록은 남습니다'];
+// docs/56 Y-D5 (4): some local files of the removed registered projects were left (the group is deleted already)
+export const GROUP_DEL_LOCAL_PARTIAL = '일부 서버 파일을 지우지 못했습니다';
+// the states of a local item that mean it is gone (anything else in `local` is what was left)
+const LOCAL_DONE = ['removed', 'absent', 'already_gone', 'not_managed'];
 export const groupContentsWarn = (p, g) => '이 그룹과 안의 프로젝트 ' + p + '개, 하위 그룹 ' + g + '개가 모두 삭제됩니다. 저장소의 코드와 기록이 사라지며 되돌릴 수 없습니다';
 export const GROUP_DEL_ACK = '위 목록이 모두 삭제되는 것을 이해했습니다';
 export const GROUP_DEL_INCOMPLETE = '목록의 일부를 표시하지 못했습니다';
@@ -1157,10 +1182,30 @@ export const GROUP_DEL_CHANGED = '그룹 안의 내용이 바뀌었습니다. �
 export const GROUP_DEL_LIST_SHOWN = 20;
 // the most paths of each list a describe answer carries (a full page of 100 is `capped`)
 export const GROUP_CONTENT_MAX = 99;
-// groupDelOkText: the success sentence, with the counts that were SIGNED (0/0 keeps the old sentence).
-export function groupDelOkText(projects, subgroups) {
-  if (projects === 0 && subgroups === 0) return GROUP_DEL_OK;
-  return '삭제를 요청했습니다. 안의 프로젝트 ' + projects + '개와 하위 그룹 ' + subgroups + '개도 GitLab이 지웁니다';
+// groupDelOkText: the success sentence, with the counts that were SIGNED (0/0 keeps the old sentence; no
+// registered projects keeps the docs/55 one).
+export function groupDelOkText(projects, subgroups, registered) {
+  if (projects === 0 && subgroups === 0 && !registered) return GROUP_DEL_OK;
+  const s = '삭제를 요청했습니다. 안의 프로젝트 ' + projects + '개와 하위 그룹 ' + subgroups + '개도 GitLab이 지웁니다';
+  return registered > 0 ? s + '. 이 서버의 등록 프로젝트 ' + registered + '개와 클론도 지웠습니다' : s;
+}
+
+// groupDelLocalPartial: the fixed sentence of an apply answer with local_partial (docs/56 Y-D4), or null when
+// the answer does not say so. What was left is read from `local` ({id: {clone, key}}) for the ids that were
+// SIGNED only, each named in fixed words; when `local` does not have that shape the sentence has no list.
+export function groupDelLocalPartial(data, signedIds) {
+  if (!isObj(data) || data.local_partial !== true) return null;
+  const local = data.local;
+  const left = [];
+  if (isObj(local) && Object.keys(local).every((id) => PROJECT_ID_RE.test(id) && signedIds.includes(id) && isObj(local[id]) &&
+      typeof local[id].clone === 'string' && typeof local[id].key === 'string')) {
+    for (const id of signedIds.slice().sort()) {
+      if (!has(local, id)) continue;
+      if (!LOCAL_DONE.includes(local[id].clone)) left.push(id + ' 클론 폴더');
+      if (!LOCAL_DONE.includes(local[id].key)) left.push(id + ' 키 폴더');
+    }
+  }
+  return left.length > 0 ? GROUP_DEL_LOCAL_PARTIAL + ': ' + left.join(', ') : GROUP_DEL_LOCAL_PARTIAL + '. 어느 파일인지는 서버 기록에서 확인하세요';
 }
 
 // GROUP_DEL_TEXT: one fixed sentence per code the group delete endpoints answer (never the server's words).
@@ -1171,7 +1216,8 @@ export const GROUP_DEL_TEXT = {
   provider_unreachable: 'GitLab에서 그룹의 지금 상태를 읽지 못했습니다. 아무것도 지우지 않았습니다\n잠시 후 다시 시도하세요',
   group_not_empty: '그룹 안에 프로젝트나 하위 그룹이 있어 지울 수 없습니다. 아무것도 지우지 않았습니다',
   confirm_mismatch: '입력한 값이 확인할 이름(또는 전체 경로)과 글자 그대로 같지 않습니다. 아무것도 지우지 않았습니다',
-  group_in_use: '등록된 프로젝트의 원격 저장소가 이 그룹 안에 있어 지울 수 없습니다. 아무것도 지우지 않았습니다',
+  // docs/56 Y-D2: the only registered rows that still refuse a delete are another provider's
+  group_in_use: GROUP_DEL_FOREIGN_WHY,
   change_mismatch: '서명한 내용과 서버가 지금 계산한 내용이 다릅니다. 아무것도 지우지 않았습니다\n그룹 보기에서 다시 확인하고 처음부터 하세요',
   not_signed: '서명이 없는 요청이라 거부되었습니다. 아무것도 지우지 않았습니다',
   bad_request: '요청 형식이 올바르지 않아 거부되었습니다. 아무것도 지우지 않았습니다',
@@ -1188,6 +1234,10 @@ export const GROUP_DEL_TEXT = {
   group_changed: '그룹 안의 프로젝트나 하위 그룹 수가 서명한 것과 달라 아무것도 지우지 않았습니다\n그룹 보기에서 목록을 다시 읽어 확인하세요',
   group_too_large: '그룹 안의 프로젝트나 하위 그룹이 100개 이상이라 아무것도 지우지 않았습니다',
 };
+// docs/56 Y-D4: orchd refuses a delete PROPOSE with busy when a registered project inside has work going on
+// (an apply's busy keeps the sentence above: another change of the same group).
+export const GROUP_DEL_BUSY_REGISTERED = '등록된 프로젝트에 진행 중인 작업이 있습니다. 끝난 뒤 다시 시도하세요';
+export const groupDelProposeText = (err) => (err && err.code === 'busy' ? GROUP_DEL_BUSY_REGISTERED : groupDelText(err));
 // The two answers that mean "it may have been deleted": never retried, the list is read again.
 const GROUP_DEL_UNKNOWN_CODES = ['delete_group_partial', 'outcome_unknown'];
 
@@ -1217,12 +1267,17 @@ export function overviewRow(g) {
 // The counts and the name only mean something when the state is ok. docs/55 X-D3: an ok, not capped answer
 // also lists what a delete takes with it (`projects`: project paths, `subgroups`: direct subgroup paths);
 // an entry that is not a path of the right shape is left out and the list is marked incomplete.
+// docs/56 Y-D3: `registered` lists the projects registered on this server that go with it ({id, remote_path});
+// an entry that is not a checked id with a remote under this group, a repeat, more than 99 or more than the
+// project count makes `registeredBad` (shown as incomplete; the panel then never signs: see submitGroupDelete).
+// `registered_foreign` says another provider's registry row sits under the same path (absent = false).
 export function describeResult(d, path) {
   if (!isObj(d) || d.path !== path || !GROUP_STATES.includes(d.state) || typeof d.tool_created !== 'boolean' || !countOk(d.registered_projects)) return null;
   if (d.state !== 'ok') return { path, state: d.state, tool_created: d.tool_created, registered_projects: d.registered_projects };
   if (!idOk(d.id) || typeof d.name !== 'string' || !countOk(d.project_count) || !countOk(d.subgroup_count) || typeof d.capped !== 'boolean') return null;
+  if (d.registered_foreign !== undefined && typeof d.registered_foreign !== 'boolean') return null;
   const out = { path, id: d.id, name: d.name, state: 'ok', tool_created: d.tool_created, registered_projects: d.registered_projects, project_count: d.project_count, subgroup_count: d.subgroup_count, capped: d.capped,
-    projects: [], subgroups: [], incomplete: false };
+    projects: [], subgroups: [], incomplete: false, registered: [], registeredBad: false, registered_foreign: d.registered_foreign === true };
   if (d.capped) return out;
   const under = (x) => x.startsWith(path + '/');
   const list = (raw, count, valid) => {
@@ -1236,7 +1291,23 @@ export function describeResult(d, path) {
   out.projects = pr.items;
   out.subgroups = sg.items;
   out.incomplete = d.inventory_incomplete === true || pr.bad || sg.bad;
+  const rg = registeredList(d.registered, path, d.project_count);
+  out.registered = rg.items;
+  out.registeredBad = rg.bad;
   return out;
+}
+
+// registeredList: the checked entries of a describe answer's `registered` (absent = none) and whether any was
+// left out. The remote is compared in lower case, as the broker folds it (docs/56 Y-D2).
+function registeredList(raw, path, projectCount) {
+  if (raw === undefined) return { items: [], bad: false };
+  if (!Array.isArray(raw)) return { items: [], bad: true };
+  const seen = new Set();
+  const under = path.toLowerCase() + '/';
+  const items = raw.slice(0, GROUP_CONTENT_MAX).filter((x) => isObj(x) && typeof x.id === 'string' && PROJECT_ID_RE.test(x.id) &&
+    typeof x.remote_path === 'string' && validRemotePathForKind('gitlab', x.remote_path) && x.remote_path.toLowerCase().startsWith(under) &&
+    !seen.has(x.id) && (seen.add(x.id), true)).map((x) => ({ id: x.id, remote_path: x.remote_path }));
+  return { items, bad: items.length !== raw.length || items.length > projectCount };
 }
 
 // comparePaths orders group paths segment by segment, so a group's subgroups follow it directly
@@ -1270,23 +1341,23 @@ export function filterGroups(rows, filter, query) {
 }
 
 // groupDeleteReason: why `삭제` of a row is off (null: it is on). docs/55 X-D5 (1): it is on after a 개수 보기
-// answer (`count`) that says ok and not capped and no project of this server inside; a group that is not
-// empty is deleted together with its contents (the panel lists them and asks for more).
+// answer (`count`) that says ok and not capped; a group that is not empty is deleted together with its contents
+// (the panel lists them and asks for more). docs/56 Y-D5 (1): projects registered on this server inside no
+// longer turn it off (they are removed with it); only another provider's row under the same path does.
 export function groupDeleteReason(r, count) {
-  if (r.registered_projects > 0) return groupRegisteredWhy(r.registered_projects);
   if (!count || count.status !== 'ok') return GROUP_COUNT_FIRST;
   const d = count.data;
   if (d.state === 'missing') return 'GitLab에 그룹이 없습니다';
   if (d.state === 'changed') return '그룹이 기록과 다릅니다';
   if (d.state !== 'ok') return '지금 확인할 수 없습니다';
   if (d.id !== r.id) return '그룹 번호가 목록과 다릅니다. 새로고침하세요';
-  if (d.registered_projects > 0) return groupRegisteredWhy(d.registered_projects);
+  if (d.registered_foreign === true) return GROUP_DEL_FOREIGN_WHY;
   if (d.capped || d.project_count > GROUP_CONTENT_MAX || d.subgroup_count > GROUP_CONTENT_MAX) return GROUP_DEL_TOO_LARGE_WHY;
   return null;
 }
 
 // groupHasContents: whether a delete takes projects or subgroups with it.
-export const groupHasContents = (row) => (row.project_count || 0) + (row.subgroup_count || 0) > 0;
+export const groupHasContents = (row) => (row.project_count || 0) + (row.subgroup_count || 0) + (Array.isArray(row.registered) ? row.registered.length : 0) > 0;
 
 // groupLastName: the last segment of a path.
 export const groupLastName = (path) => path.slice(path.lastIndexOf('/') + 1);
@@ -1590,6 +1661,7 @@ export function providersView(ctx) {
     openGroupDelete(id, {
       path: r.path, id: d.id, name: d.name, tool_created: d.tool_created,
       project_count: d.project_count, subgroup_count: d.subgroup_count, projects: d.projects, subgroups: d.subgroups, incomplete: d.incomplete,
+      registered: d.registered, registeredBad: d.registeredBad,
     });
   }
 
@@ -1598,7 +1670,8 @@ export function providersView(ctx) {
     onChange: () => { if (st.step === 'list') paintKeep(); },
     onResult: onGroupResult,
     kindOf: () => 'gitlab',
-    failText: (err) => groupDelText(err),
+    // a propose's busy is docs/56's (a registered project inside has work going on); an apply's keeps its own
+    failText: (err) => groupDelProposeText(err),
     failWhy: () => null,
     requestFor: groupDelRequest,
   });
@@ -1618,6 +1691,7 @@ export function providersView(ctx) {
   function openGroupDelete(id, row) {
     if (gflow.busy || gflow.phase === 'sending' || !PROVIDER_ID_RE.test(id) || !validGroupPath(row.path) || !idOk(row.id) || st.step !== 'list') return;
     if (!countOk(row.project_count) || !countOk(row.subgroup_count) || row.project_count > GROUP_CONTENT_MAX || row.subgroup_count > GROUP_CONTENT_MAX) return;
+    if (!Array.isArray(row.registered) || row.registered.length > GROUP_CONTENT_MAX || row.registered.some((x) => !isObj(x) || !PROJECT_ID_RE.test(x.id))) return;
     gflow.reset();
     const recheck = () => { const now = typedOk(); if (now !== gd.ok) { gd.ok = now; paintKeep(); } };
     const lastOnly = groupConfirmText(row) !== row.path;
@@ -1629,7 +1703,7 @@ export function providersView(ctx) {
     // kept across repaints like the input (its checked state is the element's own)
     const ack = el('input', { type: 'checkbox', id: 'cg-ack', 'data-focus-key': 'cg-ack', on: { change: recheck } });
     ack.checked = false;
-    gd = { provider: id, row, input, ack, ok: false, note: null, more: { projects: false, subgroups: false } };
+    gd = { provider: id, row, input, ack, ok: false, note: null, more: { projects: false, subgroups: false, registered: false } };
     st.groupNote = null;
     paint();
     if (typeof input.focus === 'function') input.focus();
@@ -1657,10 +1731,28 @@ export function providersView(ctx) {
     const mine = gd;
     mine.note = null;
     const row = mine.row;
-    // the counts on screen are signed (docs/55 X-D1): the server signs what it counts live, the browser compares
+    // docs/56: a registered list the browser could not read whole is never signed (its hash would be computed over
+    // fewer ids than the server removes): the generic mismatch, nothing proposed
+    if (row.registeredBad) {
+      mine.note = { error: true, text: TEXT.mismatch };
+      paintKeep();
+      return;
+    }
+    // the counts on screen are signed (docs/55 X-D1): the server signs what it counts live, the browser compares;
+    // docs/56 Y-D1: so are the registered projects listed on screen, as their number and the hash of their ids
+    let regHash;
+    try {
+      regHash = await registeredHash(row.registered.map((x) => x.id));
+    } catch {
+      mine.note = { error: true, text: TEXT.mismatch };
+      paintKeep();
+      return;
+    }
+    if (gone() || gd !== mine) return;
     const sent = { action: ACTION_DELETE_GROUP, subject: mine.provider, fields: {
       group_path: row.path, group_id: String(row.id), confirm_name: mine.input.value,
       expected_projects: String(row.project_count), expected_subgroups: String(row.subgroup_count),
+      expected_registered: String(row.registered.length), registered_sha256: regHash,
     } };
     try {
       canonicalChange(sent.action, sent.subject, sent.fields);
@@ -1686,6 +1778,7 @@ export function providersView(ctx) {
     const rf = isObj(resp.fields) ? resp.fields : {};
     const differs = (said, shown) => said !== undefined && said !== shown;
     if (differs(rf.expected_projects, sent.fields.expected_projects) || differs(rf.expected_subgroups, sent.fields.expected_subgroups) ||
+        differs(rf.expected_registered, sent.fields.expected_registered) || differs(rf.registered_sha256, sent.fields.registered_sha256) ||
         (isObj(g) && (differs(g.project_count, row.project_count) || differs(g.subgroup_count, row.subgroup_count)))) {
       gflow.problems.push('counts');
     }
@@ -1708,8 +1801,12 @@ export function providersView(ctx) {
     if (!id) return;
     let note;
     // the counts in the sentence are the SIGNED ones (the answer's deleted_* never override them)
-    if (result.ok) note = { error: false, text: groupDelOkText(Number(sent.fields.expected_projects), Number(sent.fields.expected_subgroups)) };
-    else note = { error: true, text: groupDelUnknown(result.err) ? GROUP_DEL_UNKNOWN : groupDelText(result.err) };
+    if (result.ok) {
+      // docs/56: the registered number is the signed one too; the ids the local sentence may name are the signed ones
+      const signedIds = gd ? gd.row.registered.map((x) => x.id) : [];
+      note = { error: false, text: groupDelOkText(Number(sent.fields.expected_projects), Number(sent.fields.expected_subgroups), Number(sent.fields.expected_registered)),
+        partial: groupDelLocalPartial(result.data, signedIds) };
+    } else note = { error: true, text: groupDelUnknown(result.err) ? GROUP_DEL_UNKNOWN : groupDelText(result.err) };
     closeGroupDelete();
     st.groupNote = { provider: id, note };
     if (st.step === 'list') paint();
@@ -2157,7 +2254,9 @@ export function providersView(ctx) {
         li('내용', '프로젝트 ' + row.project_count + '개 · 하위 그룹 ' + row.subgroup_count + '개', { 'data-field': full ? 'contents' : 'empty' }),
         li('만든 곳', row.tool_created ? '이 도구가 만든 그룹' : '이 도구가 만들지 않은 그룹', { 'data-field': 'origin' }),
       ]),
-      full ? el('div', { class: 'ui-gdel-danger', role: 'note', 'data-warn': 'contents' }, groupContentsWarn(row.project_count, row.subgroup_count)) : null,
+      full ? el('div', { class: 'ui-gdel-danger', role: 'note', 'data-warn': 'contents' }, row.registered.length > 0
+        ? [el('p', {}, groupContentsWarn(row.project_count, row.subgroup_count)), renderRegistered(row.registered)]
+        : groupContentsWarn(row.project_count, row.subgroup_count)) : null,
       row.tool_created ? null : el('p', { class: ['note', 'err', 'ui-gdel-warn'], role: 'note', 'data-warn': 'existing' }, GROUP_DEL_WARN_EXISTING),
       full ? renderDoomed(row) : null,
       el('p', { class: 'hint' }, 'GitLab은 삭제 요청을 받은 뒤 잠시 뒤에 그룹을 지웁니다. 되돌릴 수 없습니다'),
@@ -2200,7 +2299,31 @@ export function providersView(ctx) {
     return el('section', { class: 'ui-gdel-doomed', 'aria-label': '함께 삭제되는 것' }, [
       part('projects', '프로젝트', row.projects || [], row.project_count),
       part('subgroups', '하위 그룹', row.subgroups || [], row.subgroup_count),
-      row.incomplete ? el('p', { class: 'note', 'data-warn': 'incomplete' }, GROUP_DEL_INCOMPLETE) : null,
+      row.incomplete || row.registeredBad ? el('p', { class: 'note', 'data-warn': 'incomplete' }, GROUP_DEL_INCOMPLETE) : null,
+    ]);
+  }
+
+  // docs/56 Y-D5 (2): the line of the red warning about the projects registered on this server that go with the
+  // group: their ids as code text, the first 20, then 외 N개
+  function renderRegistered(list) {
+    const open = gd.more.registered;
+    const ids = list.map((x) => x.id);
+    const shown = open ? ids : ids.slice(0, GROUP_DEL_LIST_SHOWN);
+    const rest = ids.length - GROUP_DEL_LIST_SHOWN;
+    const [head, tail] = groupRegisteredWarn(ids.length);
+    const parts = [];
+    shown.forEach((id, i) => {
+      if (i > 0) parts.push(', ');
+      parts.push(el('span', { class: 'ui-code', title: id }, id));
+    });
+    return el('p', { class: 'ui-gdel-reg', 'data-warn': 'registered' }, [
+      head,
+      el('span', { class: 'ui-gdel-reg-ids', id: 'cg-list-registered' }, parts),
+      rest > 0 ? [' ', el('button', {
+        type: 'button', class: ['btn', 'ui-gdel-more'], 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'cg-list-registered', 'data-focus-key': 'cg-more-registered',
+        on: { click: () => { gd.more.registered = !gd.more.registered; paintKeep(); } },
+      }, open ? '접기' : '외 ' + rest + '개')] : null,
+      tail,
     ]);
   }
 
@@ -2223,6 +2346,8 @@ export function providersView(ctx) {
     const p = providerOf(g.provider);
     return el('div', { class: ['ui-actions', 'ui-gv-result'] }, [
       el('p', { class: ['note', g.note.error ? 'err' : 'ok'], role: g.note.error ? 'alert' : 'status', 'data-groups-result': g.provider }, g.note.text),
+      // docs/56 Y-D5 (4): the group is deleted, but some server files of its registered projects are left
+      g.note.partial ? el('p', { class: ['note', 'err', 'ui-gv-partial'], role: 'alert', 'data-warn': 'local-partial' }, g.note.partial) : null,
       p ? el('button', { type: 'button', class: 'btn', 'data-focus-key': 'gv-again', on: { click: () => openPanel(g.provider) } }, '그룹 보기') : null,
     ]);
   }
