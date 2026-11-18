@@ -522,7 +522,7 @@ test('TestLeavePromptWarnsBeforeDiscarding', async () => {
   click(byId(ctx.root, 'p-discard'));
   click(inDlg('버리기'));
   assert.equal(dlgs().length, 0);
-  assert.deepEqual(ctx.nav, ['#/new']);
+  assert.deepEqual(ctx.nav, ['#/tasks/new']);
   assert.equal(ctx.guard(), false, 'after the person agrees, the guard is off');
   assert.equal(listeners('beforeunload').length, before);
 
@@ -724,7 +724,7 @@ test('TestPlanNavigatesThroughLocationWithoutCtxNavigate', async () => {
   await toChecklist(ctx);
   click(byId(ctx.root, 'p-discard'));
   click(inDlg('버리기'));
-  assert.equal(globalThis.location.hash, '#/new', 'discard lands on #/new');
+  assert.equal(globalThis.location.hash, '#/tasks/new', 'discard lands on #/tasks/new');
   assert.equal(ctx.guard(), false);
 
   const c2 = await mount();

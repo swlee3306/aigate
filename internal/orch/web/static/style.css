@@ -1033,7 +1033,12 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-tab:hover { color: var(--text); text-decoration: none; }
 .ui-tab.on { color: var(--text); border-bottom-color: var(--accent); }
 .ui-conn-body { min-width: 0; }
-.ui-ttable .ui-tc-use { width: 16%; }
+/* eight columns: the fixed ones give back some width so the name column keeps room for its 사용 불가 chip */
+.ui-ttable .ui-tc-use { width: 14%; }
+.ui-ttable .ui-tc-last { width: 80px; }
+.ui-ttable .ui-tc-exp { width: 104px; }
+.ui-ttable .ui-tc-days { width: 88px; }
+.ui-ttable .ui-tc-src { width: 72px; }
 .ui-ttable td .ui-code-wrap { font-size: var(--fs-sm); }
 .ui-actions > .btn[data-focus-key="new-task"] { white-space: nowrap; }
 @media (max-width: 760px) {

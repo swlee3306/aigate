@@ -393,7 +393,7 @@ test('TestHomeHostileStringsStayText', async () => {
   assert.equal(findAll(ctx.root, (e) => !['MAIN', 'DIV', 'SECTION', 'ASIDE', 'H1', 'H2', 'P', 'SPAN', 'STRONG', 'OL', 'UL', 'LI', 'A', 'BUTTON'].includes(e.tagName)).length, 0);
   assert.ok(!s.includes('onerror') && !s.includes('‮'), 'no server text is drawn: counts and fixed words only');
   // every link goes to a fixed route or a checked task number
-  for (const a of findAll(ctx.root, (e) => e.tagName === 'A')) assert.match(a.getAttribute('href'), /^#\/(approvals|tasks(\/\d+)?|tokens|providers|projects|new)$/);
+  for (const a of findAll(ctx.root, (e) => e.tagName === 'A')) assert.match(a.getAttribute('href'), /^#\/(approvals|tasks(\/\d+|\/new)?|connections\/(tokens|providers)|projects)$/);
   ctx.leave();
 });
 
