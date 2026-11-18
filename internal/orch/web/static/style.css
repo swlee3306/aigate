@@ -967,9 +967,15 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
    Tokens only; no new movement (nothing to switch off for reduced motion). */
 .ui-gdel-danger > p { margin: 0; min-width: 0; }
 .ui-gdel-danger > p + p { margin-top: var(--sp-2); }
-.ui-gdel-reg .ui-code { display: inline; white-space: normal; overflow-wrap: anywhere; font-weight: 400; }
+/* each id stays whole on its line when it fits (a box of its own, on the text baseline: overflow visible), and wraps
+   inside only when it is longer than the line */
+.ui-gdel-reg .ui-code { display: inline-block; max-width: 100%; overflow: visible; white-space: normal; overflow-wrap: anywhere; font-weight: 400; }
 .ui-gdel-reg > .ui-gdel-more { padding: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); font-weight: 400; vertical-align: baseline; }
-.ui-gv-result > .ui-gv-partial { flex: 1 0 100%; }
+.note.ui-gv-partial { margin: 0 0 var(--sp-3); min-width: 0; }
+/* the result row: the longer sentence wraps the 그룹 보기 button under it instead of squeezing it (the list page's
+   one-row rule for its action buttons is not meant for this row) */
+.ui-list-page .ui-gv-result { flex-wrap: wrap; }
+.ui-gv-result > .btn { flex: none; }
 @media (max-width: 760px), (pointer: coarse) {
   .ui-gdel-reg > .ui-gdel-more { min-height: 44px; }
 }

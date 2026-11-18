@@ -2344,12 +2344,14 @@ export function providersView(ctx) {
     const g = st.groupNote;
     if (!g) return null;
     const p = providerOf(g.provider);
-    return el('div', { class: ['ui-actions', 'ui-gv-result'] }, [
-      el('p', { class: ['note', g.note.error ? 'err' : 'ok'], role: g.note.error ? 'alert' : 'status', 'data-groups-result': g.provider }, g.note.text),
-      // docs/56 Y-D5 (4): the group is deleted, but some server files of its registered projects are left
+    return [
+      el('div', { class: ['ui-actions', 'ui-gv-result'] }, [
+        el('p', { class: ['note', g.note.error ? 'err' : 'ok'], role: g.note.error ? 'alert' : 'status', 'data-groups-result': g.provider }, g.note.text),
+        p ? el('button', { type: 'button', class: 'btn', 'data-focus-key': 'gv-again', on: { click: () => openPanel(g.provider) } }, '그룹 보기') : null,
+      ]),
+      // docs/56 Y-D5 (4): the group is deleted, but some server files of its registered projects are left (its own line)
       g.note.partial ? el('p', { class: ['note', 'err', 'ui-gv-partial'], role: 'alert', 'data-warn': 'local-partial' }, g.note.partial) : null,
-      p ? el('button', { type: 'button', class: 'btn', 'data-focus-key': 'gv-again', on: { click: () => openPanel(g.provider) } }, '그룹 보기') : null,
-    ]);
+    ];
   }
 
   function renderForm() {
