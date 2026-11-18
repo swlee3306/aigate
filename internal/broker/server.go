@@ -144,7 +144,10 @@ var fixedMessages = map[string]string{
 	"orphan_unknown":      "그런 고아 기록이 없습니다.",
 
 	// docs/52: deleting a GitLab group this tool created. Fixed sentences only.
-	"group_not_empty":      "그룹 안에 프로젝트나 하위 그룹이 있어 지우지 않았습니다. 이 도구는 비어 있는 그룹만 지웁니다.",
+	// docs/55: the signed counts of the contents are compared with live ones
+	// (group_not_empty is gone: a group with contents may be deleted).
+	"group_changed":        "서명한 뒤 그룹 안의 프로젝트나 하위 그룹 수가 바뀌어 아무것도 지우지 않았습니다. 목록을 다시 읽은 뒤 다시 승인하세요.",
+	"group_too_large":      "그룹 안의 프로젝트나 하위 그룹이 100개 이상이라 이 도구로는 지우지 않았습니다.",
 	"group_in_use":         "등록된 프로젝트의 원격 저장소가 이 그룹 안에 있어 그룹을 지우지 않았습니다.",
 	"delete_group_partial": "그룹 삭제 요청의 결과를 알 수 없거나, 삭제가 받아들여진 뒤 기록을 지우지 못했습니다. 자동으로 다시 시도하지 않습니다. GitLab 화면과 이 화면에서 현재 상태를 다시 확인한 뒤 결정하세요.",
 }

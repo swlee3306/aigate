@@ -62,6 +62,11 @@ type c3GL struct {
 	// /groups/{id} (0 = 202, the group is then gone).
 	grpActive, grpArchived, grpSubs map[int64]int
 	grpDelStatus                    int
+	// docs/55: generated entries carry path_with_namespace (projects:
+	// <group>/pNN active, <group>/aNN archived) or full_path (subgroups:
+	// <group>/sNN) when the group id is in groups; grpRaw holds raw entries
+	// served first, keyed "<id>/projects/<archived>" or "<id>/subgroups".
+	grpRaw map[string][]string
 	// docs/54: GET /projects (the repository picker): projList holds raw
 	// project entries served like GitLab (search on the path, per_page and
 	// page); projPaths are full paths turned into entries (ids 1000+i).
@@ -120,25 +125,43 @@ func (f *c3GL) serveGroups(w http.ResponseWriter, r *http.Request) bool {
 		m := fakeGroupListRE.FindStringSubmatch(p)
 		var id int64
 		fmt.Sscanf(m[1], "%d", &id)
-		n := f.grpSubs[id]
-		if m[2] == "projects" {
-			switch r.URL.Query().Get("archived") {
-			case "true":
-				n = f.grpArchived[id]
-			case "false":
-				n = f.grpActive[id]
-			default:
-				n = f.grpActive[id] + f.grpArchived[id]
+		gp := ""
+		for p, gid := range f.groups {
+			if gid == id {
+				gp = p
 			}
+		}
+		// one generated entry: the path key only when the group is known
+		entry := func(i int, seg, key string) string {
+			e := fmt.Sprintf(`{"id":%d,"name":"%s%02d","path":"%s%02d","description":"`+c3Canary+`"`, 500+i, seg, i, seg, i)
+			if gp != "" {
+				e += fmt.Sprintf(`,%q:"%s/%s%02d"`, key, gp, seg, i)
+			}
+			return e + "}"
+		}
+		var parts []string
+		gen := func(n int, seg, key string) {
+			for i := 0; i < n; i++ {
+				parts = append(parts, entry(i, seg, key))
+			}
+		}
+		if m[2] == "projects" {
+			a := r.URL.Query().Get("archived")
+			parts = append(parts, f.grpRaw[m[1]+"/projects/"+a]...)
+			if a != "true" {
+				gen(f.grpActive[id], "p", "path_with_namespace")
+			}
+			if a != "false" {
+				gen(f.grpArchived[id], "a", "path_with_namespace")
+			}
+		} else {
+			parts = append(parts, f.grpRaw[m[1]+"/subgroups"]...)
+			gen(f.grpSubs[id], "s", "full_path")
 		}
 		per := 20
 		fmt.Sscanf(r.URL.Query().Get("per_page"), "%d", &per)
-		if n > per {
-			n = per
-		}
-		var parts []string
-		for i := 0; i < n; i++ {
-			parts = append(parts, fmt.Sprintf(`{"id":%d,"name":"x%d","path":"x%d","description":"`+c3Canary+`"}`, 500+i, i, i))
+		if len(parts) > per {
+			parts = parts[:per]
 		}
 		fmt.Fprint(w, "["+strings.Join(parts, ",")+"]")
 	case r.Method == "DELETE" && fakeGroupDelRE.MatchString(p):

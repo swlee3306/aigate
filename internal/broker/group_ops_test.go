@@ -31,7 +31,12 @@ func (c *c3env) addGroupRec(provider, path string, id int64) {
 func (c *c3env) groupRecs() []CreatedGroup { return c.s.Registry.Snapshot().Groups }
 
 func delGroupFields(path, id, confirm string) map[string]any {
-	return map[string]any{"group_path": path, "group_id": id, "confirm_name": confirm}
+	return delGroupFieldsN(path, id, confirm, "0", "0") // an empty group (docs/55: 0/0)
+}
+
+// delGroupFieldsN: the fields of a group with contents (docs/55 X-D1).
+func delGroupFieldsN(path, id, confirm, projects, subgroups string) map[string]any {
+	return map[string]any{"group_path": path, "group_id": id, "confirm_name": confirm, "expected_projects": projects, "expected_subgroups": subgroups}
 }
 
 // delGroupArgs: signed delete_group args (provider gl) for the record team/sub (id 9).
@@ -287,7 +292,7 @@ func TestDeleteGroupShapeRefusalsBurnNoID(t *testing.T) {
 	a["group_id"] = "10" // the signer saw 9; (team/sub, 10) has no record: the full path must be typed (docs/53)
 	c.refusedNoBurnGL("delete_group", a, "confirm_mismatch")
 	// strict args
-	for _, k := range []string{"group_path", "group_id", "confirm_name", "id", "request", "issued"} {
+	for _, k := range []string{"group_path", "group_id", "confirm_name", "expected_projects", "expected_subgroups", "id", "request", "issued"} {
 		a := c.delGroupArgs(nil)
 		delete(a, k)
 		_, e := c.do("delete_group", a)
@@ -308,6 +313,13 @@ func TestDeleteGroupShapeRefusalsBurnNoID(t *testing.T) {
 		"confirm upper":  func(f map[string]any) { f["confirm_name"] = "Sub" },
 		"confirm empty":  func(f map[string]any) { f["confirm_name"] = "" },
 		"path traversal": func(f map[string]any) { f["group_path"] = "team/../sub" },
+		// docs/55 (X-D1)
+		"projects 100":       func(f map[string]any) { f["expected_projects"] = "100" },
+		"projects 01":        func(f map[string]any) { f["expected_projects"] = "01" },
+		"projects -1":        func(f map[string]any) { f["expected_projects"] = "-1" },
+		"projects empty":     func(f map[string]any) { f["expected_projects"] = "" },
+		"subgroups text":     func(f map[string]any) { f["expected_subgroups"] = "two" },
+		"subgroups a number": func(f map[string]any) { f["expected_subgroups"] = 2 },
 	} {
 		f := delGroupFields("team/sub", "9", "sub")
 		mod(f)
@@ -331,6 +343,10 @@ func TestDeleteGroupShapeRefusalsBurnNoID(t *testing.T) {
 	// the typed name must be the recorded path's last segment, exactly (not the full path)
 	c.refusedNoBurnGL("delete_group", c.delGroupArgs(func(f map[string]any) { f["confirm_name"] = "team" }), "confirm_mismatch")
 	c.refusedNoBurnGL("delete_group", c.delGroupArgs(func(f map[string]any) { f["confirm_name"] = "team/sub" }), "confirm_mismatch")
+	// docs/55: with contents the typed name is the FULL path, recorded group or not
+	for _, n := range [][2]string{{"3", "2"}, {"1", "0"}, {"0", "1"}} {
+		c.refusedNoBurnGL("delete_group", c.signedArgs(c.alice, registrymsg.ActionDeleteGroup, "gl", delGroupFieldsN("team/sub", "9", "sub", n[0], n[1])), "confirm_mismatch")
+	}
 	// a registered project's remote inside the group
 	for _, remote := range []string{"team/sub/app", "team/sub/deeper/app"} {
 		cc := newGroupDel(t)
@@ -342,6 +358,8 @@ func TestDeleteGroupShapeRefusalsBurnNoID(t *testing.T) {
 			t.Fatal(err)
 		}
 		cc.refusedNoBurnGL("delete_group", cc.delGroupArgs(nil), "group_in_use")
+		// docs/55: still refused when the contents are signed (shape stage)
+		cc.refusedNoBurnGL("delete_group", cc.signedArgs(cc.alice, registrymsg.ActionDeleteGroup, "gl", delGroupFieldsN("team/sub", "9", "team/sub", "3", "2")), "group_in_use")
 	}
 	// a project of a sibling group with the same prefix is not inside
 	cc := newGroupDel(t)
@@ -408,15 +426,16 @@ func TestDeleteGroupLiveChecks(t *testing.T) {
 		setup func(c *c3env)
 		code  string
 	}{
-		"group gone (404)":       {func(c *c3env) { delete(c.gl.groups, "team/sub") }, "remote_changed"},
-		"other id at the path":   {func(c *c3env) { c.gl.groups["team/sub"] = 99 }, "remote_changed"},
-		"read redirected":        {func(c *c3env) { c.gl.fail["GET /api/v4/groups/team%2Fsub"] = 301 }, "remote_changed"},
-		"read refused":           {func(c *c3env) { c.gl.fail["GET /api/v4/groups/team%2Fsub"] = 403 }, "gitlab_refused"},
-		"read 500":               {func(c *c3env) { c.gl.fail["GET /api/v4/groups/team%2Fsub"] = 500 }, "provider_unreachable"},
-		"a project":              {func(c *c3env) { c.gl.grpActive[9] = 1 }, "group_not_empty"},
-		"an archived project":    {func(c *c3env) { c.gl.grpArchived[9] = 1 }, "group_not_empty"},
-		"a subgroup":             {func(c *c3env) { c.gl.grpSubs[9] = 1 }, "group_not_empty"},
-		"a full page (capped)":   {func(c *c3env) { c.gl.grpActive[9] = 150 }, "group_not_empty"},
+		"group gone (404)":     {func(c *c3env) { delete(c.gl.groups, "team/sub") }, "remote_changed"},
+		"other id at the path": {func(c *c3env) { c.gl.groups["team/sub"] = 99 }, "remote_changed"},
+		"read redirected":      {func(c *c3env) { c.gl.fail["GET /api/v4/groups/team%2Fsub"] = 301 }, "remote_changed"},
+		"read refused":         {func(c *c3env) { c.gl.fail["GET /api/v4/groups/team%2Fsub"] = 403 }, "gitlab_refused"},
+		"read 500":             {func(c *c3env) { c.gl.fail["GET /api/v4/groups/team%2Fsub"] = 500 }, "provider_unreachable"},
+		// docs/55: signed 0/0, the live counts differ: group_changed
+		"a project":              {func(c *c3env) { c.gl.grpActive[9] = 1 }, "group_changed"},
+		"an archived project":    {func(c *c3env) { c.gl.grpArchived[9] = 1 }, "group_changed"},
+		"a subgroup":             {func(c *c3env) { c.gl.grpSubs[9] = 1 }, "group_changed"},
+		"a full page (capped)":   {func(c *c3env) { c.gl.grpActive[9] = 150 }, "group_too_large"},
 		"count refused":          {func(c *c3env) { c.gl.fail["GET /api/v4/groups/9/projects"] = 403 }, "gitlab_refused"},
 		"count unreachable":      {func(c *c3env) { c.gl.fail["GET /api/v4/groups/9/subgroups"] = 502 }, "provider_unreachable"},
 		"hourly limit spent":     {func(c *c3env) { c.s.State.DeleteGroup = NewHourlyLimiter(1, nil); c.s.State.DeleteGroup.Allow() }, "rate_limited"},
@@ -457,7 +476,7 @@ func TestDeleteGroupSuccess(t *testing.T) {
 		t.Fatal(e.Code)
 	}
 	b, _ := json.Marshal(res)
-	if string(b) != `{"group":"team/sub","state":"requested"}` {
+	if string(b) != `{"deleted_projects":0,"deleted_subgroups":0,"group":"team/sub","state":"requested"}` {
 		t.Fatalf("result %s", b)
 	}
 	w := c.gl.writes()
@@ -625,7 +644,7 @@ func TestDeleteGroupLimitConfig(t *testing.T) {
 }
 
 func TestGroupOpsRegistered(t *testing.T) {
-	for _, code := range []string{"group_not_empty", "group_in_use", "delete_group_partial"} {
+	for _, code := range []string{"group_changed", "group_too_large", "group_in_use", "delete_group_partial"} {
 		if strings.TrimSpace(fixedMessages[code]) == "" {
 			t.Errorf("%s has no fixed sentence", code)
 		}

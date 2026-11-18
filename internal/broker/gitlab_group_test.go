@@ -100,34 +100,37 @@ func newGroupAPI(t *testing.T) (*c3env, *GitLabAPI) {
 func TestGroupCountsCountsEveryProjectAndSubgroup(t *testing.T) {
 	c, api := newGroupAPI(t)
 	ctx := t.Context()
-	np, ns, capped, err := api.GroupCounts(ctx, 9)
-	if err != nil || np != 0 || ns != 0 || capped {
-		t.Fatalf("empty: %d %d %v %v", np, ns, capped, err)
+	inv, err := api.GroupCounts(ctx, 9)
+	if err != nil || inv.Projects != 0 || inv.Subgroups != 0 || inv.Capped || inv.Incomplete {
+		t.Fatalf("empty: %+v %v", inv, err)
 	}
 	// both the active and the archived projects count, whatever GitLab's
 	// default of the archived filter is
 	for _, tc := range []struct{ active, archived, subs, np, ns int }{
-		{1, 0, 0, 1, 0}, {0, 1, 0, 1, 0}, {2, 3, 0, 5, 0}, {0, 0, 4, 0, 4},
+		{1, 0, 0, 1, 0}, {0, 1, 0, 1, 0}, {2, 3, 0, 5, 0}, {0, 0, 4, 0, 4}, {60, 39, 99, 99, 99},
 	} {
 		c.gl.mu.Lock()
 		c.gl.grpActive[9], c.gl.grpArchived[9], c.gl.grpSubs[9] = tc.active, tc.archived, tc.subs
 		c.gl.mu.Unlock()
-		np, ns, capped, err := api.GroupCounts(ctx, 9)
-		if err != nil || np != tc.np || ns != tc.ns || capped {
-			t.Errorf("%+v: %d %d %v %v", tc, np, ns, capped, err)
+		inv, err := api.GroupCounts(ctx, 9)
+		if err != nil || inv.Projects != tc.np || inv.Subgroups != tc.ns || inv.Capped {
+			t.Errorf("%+v: %+v %v", tc, inv, err)
 		}
 	}
-	// one page of 100 on either side is capped (never read as complete)
+	// one page of 100 on either side is capped (never read as complete), and
+	// so are 100 or more projects over the two lists (docs/55: never signed)
 	for _, set := range []func(){
 		func() { c.gl.grpActive[9], c.gl.grpArchived[9], c.gl.grpSubs[9] = 100, 0, 0 },
 		func() { c.gl.grpActive[9], c.gl.grpArchived[9], c.gl.grpSubs[9] = 0, 250, 0 },
 		func() { c.gl.grpActive[9], c.gl.grpArchived[9], c.gl.grpSubs[9] = 0, 0, 100 },
+		func() { c.gl.grpActive[9], c.gl.grpArchived[9], c.gl.grpSubs[9] = 60, 40, 0 },
+		func() { c.gl.grpActive[9], c.gl.grpArchived[9], c.gl.grpSubs[9] = 99, 99, 0 },
 	} {
 		c.gl.mu.Lock()
 		set()
 		c.gl.mu.Unlock()
-		if _, _, capped, err := api.GroupCounts(ctx, 9); err != nil || !capped {
-			t.Errorf("not capped: %v", err)
+		if inv, err := api.GroupCounts(ctx, 9); err != nil || !inv.Capped || inv.ProjectPaths != nil || inv.SubgroupPaths != nil {
+			t.Errorf("not capped, or paths of a capped group: %+v %v", inv, err)
 		}
 	}
 	// the requests: numeric id, the fixed queries, no page beyond the first
@@ -143,11 +146,56 @@ func TestGroupCountsCountsEveryProjectAndSubgroup(t *testing.T) {
 	}
 	// a refusal is an error, not a count
 	c.gl.fail["GET /api/v4/groups/9/subgroups"] = 403
-	if _, _, _, err := api.GroupCounts(ctx, 9); err == nil {
+	if _, err := api.GroupCounts(ctx, 9); err == nil {
 		t.Fatal("a refusal counted")
 	}
-	if _, _, _, err := api.GroupCounts(ctx, 0); !errors.Is(err, ErrBadInput) {
+	if _, err := api.GroupCounts(ctx, 0); !errors.Is(err, ErrBadInput) {
 		t.Fatalf("id 0: %v", err)
+	}
+}
+
+// docs/55 (X-D3): the paths come from the same three list requests (no new
+// request, no new query key): path_with_namespace of a project, full_path of a
+// subgroup, each through our path rules; anything else of an entry is ignored.
+func TestGroupCountsReadsThePathsOfTheSameLists(t *testing.T) {
+	c, api := newGroupAPI(t)
+	ctx := t.Context()
+	c.gl.mu.Lock()
+	c.gl.grpActive[9], c.gl.grpArchived[9], c.gl.grpSubs[9] = 2, 1, 2
+	c.gl.mu.Unlock()
+	before := len(c.gl.all())
+	inv, err := api.GroupCounts(ctx, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(c.gl.all()) - before; n != 3 {
+		t.Fatalf("%d requests, want exactly 3: %v", n, c.gl.trace())
+	}
+	want := GroupInventory{Projects: 3, Subgroups: 2, ProjectPaths: []string{"team/sub/a00", "team/sub/p00", "team/sub/p01"},
+		SubgroupPaths: []string{"team/sub/s00", "team/sub/s01"}}
+	if !reflect.DeepEqual(inv, want) {
+		t.Fatalf("inventory\n%+v\nwant\n%+v", inv, want)
+	}
+	// an entry outside our rules is counted, its path is skipped: incomplete
+	c.gl.mu.Lock()
+	c.gl.grpRaw = map[string][]string{
+		"9/projects/false": {`{"id":1,"path_with_namespace":"Team/Sub/Upper"}`, `{"id":2,"name":"no-path"}`, `{"id":3,"path_with_namespace":7}`,
+			`{"id":4,"path_with_namespace":"a1/b2/c3/d4/e5/deep"}`, `{"id":5,"path_with_namespace":"team/sub/ok-one","full_path":"x/evil"}`},
+		"9/subgroups": {`{"id":6,"full_path":"team/sub/../x"}`, `{"id":7,"path_with_namespace":"team/sub/wrong-key"}`},
+	}
+	c.gl.grpActive[9], c.gl.grpArchived[9], c.gl.grpSubs[9] = 0, 0, 0
+	c.gl.mu.Unlock()
+	inv, err = api.GroupCounts(ctx, 9)
+	want = GroupInventory{Projects: 5, Subgroups: 2, Incomplete: true, ProjectPaths: []string{"team/sub/ok-one"}, SubgroupPaths: []string{}}
+	if err != nil || !reflect.DeepEqual(inv, want) {
+		t.Fatalf("inventory\n%+v %v\nwant\n%+v", inv, err, want)
+	}
+	// an entry that is not an object is a bad answer, as before
+	c.gl.mu.Lock()
+	c.gl.grpRaw = map[string][]string{"9/subgroups": {`"team/sub/x"`}}
+	c.gl.mu.Unlock()
+	if _, err := api.GroupCounts(ctx, 9); err == nil {
+		t.Fatal("a string entry was accepted")
 	}
 }
 

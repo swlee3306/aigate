@@ -19,9 +19,10 @@ import (
 //	list_created_groups   read: the records of one provider, each read live
 //	list_provider_groups  read (docs/53): every group the token can see
 //	describe_group        read (docs/53): one group, read live
-//	delete_group          signed: deletes ONE EMPTY group (docs/53: recorded
-//	                      or not; an unrecorded group is confirmed by its
-//	                      full path)
+//	delete_group          signed: deletes ONE group (docs/53: recorded or
+//	                      not; an unrecorded group is confirmed by its full
+//	                      path) with the projects and subgroups whose counts
+//	                      were signed (docs/55)
 //
 // delete_group follows delete_remote_repo exactly: strict args -> registry
 // usable -> the shape stage (everything the request and the registry alone
@@ -30,9 +31,13 @@ import (
 // inside the group; a refusal here burns NO request ID) -> signature, signed
 // change, request ID consumed -> lock (provider + group path, try-lock) -> the
 // registry again -> live checks (the group at the signed path has the signed
-// id; its project and subgroup lists are both empty and not capped) -> the
-// hourly limit spent right before the write -> ONE DELETE /groups/{id}, never
-// retried -> the record removed (only when there is one).
+// id; its project and subgroup lists are not capped (group_too_large) and
+// their counts equal the signed expected_projects / expected_subgroups
+// exactly (group_changed), docs/55) -> the hourly limit spent right before the
+// write -> ONE DELETE /groups/{id}, never retried (GitLab deletes the projects
+// and subgroups with the group) -> the record removed (only when there is
+// one). With contents (signed counts not both 0) the typed name is always the
+// full path, recorded group or not.
 //
 // An error after the DELETE may have left (timeout, 5xx, a status that is not
 // 202, transport, a panic) or a record that cannot be removed afterwards is an
@@ -41,6 +46,10 @@ import (
 // deleted nothing (remove_refused / provider_rate_limited). The token is the
 // provider's own token_ref token; the ops take no token argument. Nothing
 // GitLab says is logged or returned.
+
+// maxGroupInventory bounds each list of describe_group (docs/55: a group of
+// 100 or more projects or subgroups is capped and carries no list).
+const maxGroupInventory = 99
 
 // defaultDeleteGroupPerHour is limits.delete_group_per_hour when absent.
 const defaultDeleteGroupPerHour = 5
@@ -53,7 +62,7 @@ var (
 	listCreatedGroupsKeys = []string{"provider"}
 	listProviderGrpKeys   = []string{"provider"}
 	describeGroupKeys     = []string{"provider", "path"}
-	deleteGroupKeys       = []string{"id", "group_path", "group_id", "confirm_name", "change", "request", "issued", "signature"}
+	deleteGroupKeys       = []string{"id", "group_path", "group_id", "confirm_name", "expected_projects", "expected_subgroups", "change", "request", "issued", "signature"}
 )
 
 func groupLockKey(provider, path string) string { return "group|" + provider + "|" + path }
@@ -158,11 +167,11 @@ func (s *Server) listCreatedGroupsHandler(ctx context.Context, raw json.RawMessa
 		case err != nil:
 			continue
 		}
-		np, ns, capped, err := api.GroupCounts(ctx, g.ID)
+		inv, err := api.GroupCounts(ctx, g.ID)
 		if err != nil {
 			continue
 		}
-		row["state"], row["name"], row["project_count"], row["subgroup_count"], row["capped"] = "ok", live.Name, np, ns, capped
+		row["state"], row["name"], row["project_count"], row["subgroup_count"], row["capped"] = "ok", live.Name, inv.Projects, inv.Subgroups, inv.Capped
 	}
 	return map[string]any{"provider": a.Provider, "groups": rows}, nil
 }
@@ -223,7 +232,10 @@ func (s *Server) listProviderGroupsHandler(ctx context.Context, raw json.RawMess
 // failure, also of a count). tool_created says a record of this group exists
 // (the one the state was judged against). name and the counts mean something
 // only for ok. The path is used in a URL only after ValidGroupPath (LiveGroup
-// checks it again and escapes it).
+// checks it again and escapes it). docs/55 (X-D3): an ok group that is not
+// capped also carries projects and subgroups (full paths read from the same
+// list requests, at most 99 each) and inventory_incomplete (a counted entry
+// whose path was skipped); otherwise none of the three.
 func (s *Server) describeGroupHandler(ctx context.Context, raw json.RawMessage) (any, *OpError) {
 	var a providerGroupArgs
 	if !decodeStrict(raw, &a, describeGroupKeys) || !registrymsg.ValidProviderID(a.Provider) || !registrymsg.ValidGroupPath(a.Path) {
@@ -274,12 +286,32 @@ func (s *Server) describeGroupHandler(ctx context.Context, raw json.RawMessage) 
 		row["state"], row["id"] = "missing", int64(0)
 		return row, nil
 	}
-	np, ns, capped, err := api.GroupCounts(ctx, live.ID)
+	inv, err := api.GroupCounts(ctx, live.ID)
 	if err != nil {
 		return row, nil
 	}
-	row["state"], row["name"], row["project_count"], row["subgroup_count"], row["capped"] = "ok", live.Name, np, ns, capped
+	row["state"], row["name"], row["project_count"], row["subgroup_count"], row["capped"] = "ok", live.Name, inv.Projects, inv.Subgroups, inv.Capped
+	if !inv.Capped {
+		// docs/55 (X-D3): what a delete takes with the group, only paths
+		// inside it (GroupCounts has applied our path rules)
+		projects, pOK := pathsInside(inv.ProjectPaths, a.Path)
+		subgroups, sOK := pathsInside(inv.SubgroupPaths, a.Path)
+		row["projects"], row["subgroups"], row["inventory_incomplete"] = projects, subgroups, inv.Incomplete || !pOK || !sOK
+	}
 	return row, nil
+}
+
+// pathsInside keeps the paths that lie inside the group at path (exact
+// prefix, as GitLab wrote them; at most maxGroupInventory) and reports whether
+// it kept them all.
+func pathsInside(paths []string, path string) ([]string, bool) {
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if strings.HasPrefix(p, path+"/") && len(out) < maxGroupInventory {
+			out = append(out, p)
+		}
+	}
+	return out, len(out) == len(paths)
 }
 
 func isRedirect(err error) bool {
@@ -293,14 +325,17 @@ func isRedirect(err error) bool {
 // ---------- delete_group ----------
 
 type deleteGroupArgs struct {
-	ID          string             `json:"id"` // the provider id (subject of the signed change)
-	GroupPath   string             `json:"group_path"`
-	GroupID     string             `json:"group_id"`
-	ConfirmName string             `json:"confirm_name"`
-	Change      string             `json:"change"`
-	Request     string             `json:"request"`
-	Issued      string             `json:"issued"`
-	Signature   *signing.Signature `json:"signature"`
+	ID          string `json:"id"` // the provider id (subject of the signed change)
+	GroupPath   string `json:"group_path"`
+	GroupID     string `json:"group_id"`
+	ConfirmName string `json:"confirm_name"`
+	// docs/55: the counts the signer saw (registrymsg.ValidExpectedCount)
+	ExpectedProjects  string             `json:"expected_projects"`
+	ExpectedSubgroups string             `json:"expected_subgroups"`
+	Change            string             `json:"change"`
+	Request           string             `json:"request"`
+	Issued            string             `json:"issued"`
+	Signature         *signing.Signature `json:"signature"`
 }
 
 // deleteGroupCode applies every registry rule of delete_group. Pure: no I/O.
@@ -309,6 +344,8 @@ type deleteGroupArgs struct {
 // the signed path and id), whether it is recorded, and "" or the refusal code.
 // docs/53: a group without a record may be deleted too; its typed name must
 // then be the FULL path (a recorded group: its last segment, as before).
+// docs/55: with contents (signed counts not both 0) the typed name is the
+// FULL path in every case.
 func deleteGroupCode(reg *Registry, a deleteGroupArgs) (CreatedGroup, bool, string) {
 	i := findProvider(reg, a.ID)
 	if i < 0 {
@@ -321,11 +358,17 @@ func deleteGroupCode(reg *Registry, a deleteGroupArgs) (CreatedGroup, bool, stri
 	if err != nil || id <= 0 {
 		return CreatedGroup{}, false, "bad_request"
 	}
+	np, ns, ok := expectedCounts(a)
+	if !ok {
+		return CreatedGroup{}, false, "bad_request"
+	}
 	target, recorded := CreatedGroup{Provider: a.ID, Path: a.GroupPath, ID: id}, false
 	want := a.GroupPath // the full path, exactly
 	if j := groupRecordIndex(reg, a.ID, a.GroupPath, id); j >= 0 {
 		target, recorded = reg.Groups[j], true
-		want = target.Path[strings.LastIndexByte(target.Path, '/')+1:] // the record's last segment, exactly
+		if np+ns == 0 {
+			want = target.Path[strings.LastIndexByte(target.Path, '/')+1:] // the record's last segment, exactly
+		}
 	}
 	if a.ConfirmName != want {
 		return target, recorded, "confirm_mismatch"
@@ -336,6 +379,16 @@ func deleteGroupCode(reg *Registry, a deleteGroupArgs) (CreatedGroup, bool, stri
 		return target, recorded, "group_in_use"
 	}
 	return target, recorded, ""
+}
+
+// expectedCounts parses the signed counts of delete_group (0..99 each).
+func expectedCounts(a deleteGroupArgs) (projects, subgroups int, ok bool) {
+	if !registrymsg.ValidExpectedCount(a.ExpectedProjects) || !registrymsg.ValidExpectedCount(a.ExpectedSubgroups) {
+		return 0, 0, false
+	}
+	p, err1 := strconv.Atoi(a.ExpectedProjects)
+	s, err2 := strconv.Atoi(a.ExpectedSubgroups)
+	return p, s, err1 == nil && err2 == nil
 }
 
 // allowDeleteGroup spends one slot of the hourly cap (fail closed without one).
@@ -368,10 +421,12 @@ func (s *Server) deleteGroupHandler(ctx context.Context, raw json.RawMessage) (r
 	if s.Registry.Err() != nil {
 		return fail("registry_unavailable")
 	}
-	fields := map[string]any{"group_path": a.GroupPath, "group_id": a.GroupID, "confirm_name": a.ConfirmName}
+	fields := map[string]any{"group_path": a.GroupPath, "group_id": a.GroupID, "confirm_name": a.ConfirmName,
+		"expected_projects": a.ExpectedProjects, "expected_subgroups": a.ExpectedSubgroups}
 	shape := func() *OpError {
 		if !registrymsg.ValidProviderID(a.ID) || !registrymsg.ValidGroupPath(a.GroupPath) || !registrymsg.ValidRemoteID(a.GroupID) ||
-			!registrymsg.ValidGroupPath(a.ConfirmName) {
+			!registrymsg.ValidGroupPath(a.ConfirmName) || !registrymsg.ValidExpectedCount(a.ExpectedProjects) ||
+			!registrymsg.ValidExpectedCount(a.ExpectedSubgroups) {
 			return fail1("bad_request")
 		}
 		reg := s.Registry.Snapshot()
@@ -408,12 +463,19 @@ func (s *Server) deleteGroupHandler(ctx context.Context, raw json.RawMessage) (r
 	if g.ID != rec.ID || g.FullPath != rec.Path {
 		return fail("remote_changed")
 	}
-	np, ns, capped, err := api.GroupCounts(ctx, g.ID)
+	inv, err := api.GroupCounts(ctx, g.ID)
 	if err != nil {
 		return nil, apiFail(err)
 	}
-	if np > 0 || ns > 0 || capped {
-		return fail("group_not_empty")
+	// docs/55: only what the signer saw is deleted. A capped list (or 100
+	// projects or more) cannot be bounded exactly; any other count than the
+	// signed one means the group changed since. Nothing is sent then.
+	np, ns, _ := expectedCounts(a) // valid: the shape stage passed
+	if inv.Capped || inv.Projects >= apiPerPage || inv.Subgroups >= apiPerPage {
+		return fail("group_too_large")
+	}
+	if inv.Projects != np || inv.Subgroups != ns {
+		return fail("group_changed")
 	}
 	// The quota is spent only now, right before the first (and only) write.
 	if !s.allowDeleteGroup() {
@@ -437,7 +499,7 @@ func (s *Server) deleteGroupHandler(ctx context.Context, raw json.RawMessage) (r
 	if !recorded {
 		// docs/53: no record of this group, the registry is not written
 		s.logf("delete_group: GitLab accepted the deletion of one group without a record")
-		return map[string]any{"group": rec.Path, "state": "requested"}, nil
+		return map[string]any{"group": rec.Path, "state": "requested", "deleted_projects": np, "deleted_subgroups": ns}, nil
 	}
 	err = s.Registry.Update(func(r *Registry) error {
 		i := groupRecordIndex(r, rec.Provider, rec.Path, rec.ID)
@@ -457,5 +519,5 @@ func (s *Server) deleteGroupHandler(ctx context.Context, raw json.RawMessage) (r
 		}
 	}
 	s.logf("delete_group: GitLab accepted the deletion of one recorded group")
-	return map[string]any{"group": rec.Path, "state": "requested"}, nil
+	return map[string]any{"group": rec.Path, "state": "requested", "deleted_projects": np, "deleted_subgroups": ns}, nil
 }
