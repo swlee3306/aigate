@@ -1281,3 +1281,36 @@ main(`a87a2df`: docs/56 Go `df174d4` + 웹)을 broker와 orchd에 반영(실행 
 **게이트**: `node --test "internal/orch/web/test/*.test.js"` 475개 통과(469 − 1 단계 메뉴 + 7 새 시험), `go test ./internal/orch/web ./internal/orch/api -count=1 -race` 통과(`TestConstantsAgreeWithWeb` 포함, 서버 복사본 문구를 건드리지 않아 Go 쪽 변경 없음), `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...` 통과.
 
 **캡처** (모의 개발 서버, ego-browser, `/Users/sampleuser/.claude/jobs/7017a766/tmp/ia1-shots/`): `#/overview`, `#/tasks`, `#/tasks/38`, `#/projects`(+행 메뉴), `#/providers`(+GitHub `그룹 보기` 패널), `#/tokens`, `#/approvals`, `#/ops`를 1280·1024·390에서. 비교용 main 캡처 `main-*`. `getBoundingClientRect`: 세 폭 모두 문서 가로 스크롤 없음, 새 버튼 이름 잘림 0, 바뀐 버튼 모두 한 줄(높이 37px, 휴대폰 44px; main과 같음). 1280 사이드바: 메뉴 끝 382px, 꼬리말 738–772px(레일 끝 788px)로 바닥에 붙고 사이 빈 블록 없음(main은 단계 블록 때문에 레일에 스크롤바가 생겼음). 1024는 꼬리말이 원래 숨겨짐, 390은 위쪽 가로 메뉴 그대로(높이 59px). 헤더 `일시정지`/`로그아웃` 알약의 4px 넘침(scrollWidth 70 > clientWidth 66, 390)은 main에도 똑같이 있는 것이라 이번 변경과 무관.
+
+## 콘솔 개선 2단계: 홈 (impl/ia-home)
+
+`docs/58` 2단계. 웹만 바꿨고 서버·서명되는 값은 그대로다.
+
+**라우트·메뉴**: 홈은 `#/home`. `#/overview`와 빈 주소는 `history.replaceState`로 `#/home`으로 바꿔 쓴다(`router.js` `canonicalHash`, `app.js` `show()`; 뒤로 가기가 옛 주소에 머물지 않음). 메뉴 `개요`→`홈`(`href="#/home"`, `data-nav="home"`), 두 주소 모두 `home` 뷰라 강조가 같다. 콘솔 안의 `#/overview` 링크(`← 개요`: 승인·서버 상태·토큰·프로젝트 오류 화면, `guard.js` 기본 복귀 주소)는 `#/home`, `← 홈`으로.
+
+**홈 화면** (`static/views/home.js`, 새 파일): 머리 `홈` / "지금 할 일과 전체 상태를 한눈에 봅니다", 그 아래 **시작하기**(4줄: 토큰 등록 → 제공자 등록 → 프로젝트 추가 → 첫 작업 제출, 줄마다 표시 기호와 글자 `완료`/`아직 안 함`/`확인하지 못했습니다`, 안 끝난 줄에 바로가기 버튼 `#/tokens`·`#/providers`·`#/projects`·`#/new`, 머리 `시작하기 (N / 4 완료)`, 넷 다 끝나면 한 줄 `시작하기를 마쳤습니다` + `펼치기` 버튼(aria-expanded); 펼침 상태는 그 화면을 보는 동안만 기억, 저장소 안 씀), **해야 할 일** 카드(승인 대기 N건 → `#/approvals`, 복구할 수 있는 실패 N건 → 가장 최근 그 작업 `#/tasks/<id>`, 토큰 만료 임박·만료 N개 → `#/tokens`, 중단된 생성·연결 N건 → `#/projects`, 진행 중인 작업 N건 → `#/tasks`; 0건 카드는 숨김, 다 없으면 "지금 할 일이 없습니다", 읽지 못한 것은 "확인하지 못했습니다: …"로 이름만), 그 아래 기존 개요(`작업 N건 중 …` 문장, 단계별 평균 시간 흐름, `상태별 건수` 카드)를 그대로. 옛 `사람이 볼 것` 막대는 승인 대기 카드로 대체했고 서버의 todo 문장은 더 이상 그리지 않는다(숫자와 고정 문장만).
+
+**계산 규칙** (기존 읽기 API만):
+| 항목 | 읽기 | 규칙 |
+|---|---|---|
+| 토큰 등록 | `GET /api/v1/settings/tokens` | 토큰 1개 이상 |
+| 제공자 등록 | `GET /api/v1/providers` | 제공자 1개 이상 |
+| 프로젝트 추가 | `GET /api/v1/projects/registry` | `provider`가 있거나 옛 `gitlab.project`가 있는 프로젝트 1개 이상(`remote_deleted_at`이 있으면 제외) |
+| 첫 작업 제출 | `GET /api/v1/tasks` | 작업 1개 이상 |
+| 승인 대기 | `GET /api/v1/approvals` (실패 시 개요의 `pending_approvals`) | 올바른 id의 항목 수 |
+| 복구할 수 있는 실패 | 작업 목록 + `GET /api/v1/tasks/{id}/repair` | `state == failed`인 최근(`updated_at`, 다음 번호) 10개만, 동시 3개, `available:true` 수; 한 호출 실패는 그 작업만 건너뜀; 실패 아닌 작업에는 호출 안 함 |
+| 토큰 만료 | 토큰 목록 | `expiry.js`의 `expiringRows`(토큰·프로젝트 배너와 같은 규칙, 서버 `warn_days`) |
+| 중단된 생성·연결 | 등록부 `orphans` | 프로젝트 화면과 같은 `validOrphan`·상한 50(`projects.js`에서 export만 추가) |
+| 진행 중인 작업 | 작업 목록 | `queued, preparing, agent_running, collecting, verifying, publishing` |
+
+**읽기 빈도**: 여섯 읽기(개요, 승인, 작업, 토큰, 제공자, 등록부)를 홈을 열 때와 기존 10초 폴링마다 함께(`Promise.allSettled`, 서로 독립). 하나가 실패하면 그 줄·카드만 "확인하지 못했습니다", 한 번 받은 값은 다음 실패 때도 유지. 개요가 실패하면 예전처럼 배너와 폴링 백오프, 나머지는 그려짐. 복구 확인은 홈을 열 때 한 번, 그 뒤 최대 60초마다(폴링 틱에서 확인). 값이 같으면 다시 그리지 않고, 다시 그릴 때는 `replaceContent`로 포커스(`data-focus-key`)를 지킨다. 처음 읽는 동안 세 구역 모두 스켈레톤.
+
+**docs/58과 다르게 한 것**: 브리프의 `GET /projects`·`/tokens`는 실제 경로 `/api/v1/projects/registry`·`/api/v1/settings/tokens`를 썼다. "프로젝트 추가"의 "제공자에 연결됨"은 옛 GitLab 등록(`provider` 없음, `gitlab.project` 있음)도 연결로 셌다. 복구 확인은 "홈을 열 때 한 번"에 더해 최대 60초마다 다시 한다(브리프 지시). 홈 로직은 시험을 위해 `app.js` 대신 `views/home.js`에 두고, `app.js`는 배지·배너만 넘긴다.
+
+**시험 갱신(의도적)**: `router.test.js`(`overview`→`home`, 별칭), `guard.test.js`(기본 복귀 `#/home`), `render.test.js` `TestOverviewShowsTodo`(막대·서버 문장 없음, h1 없음, h2 `작업 현황`), `ui_approvals.test.js` `TestOverviewAndOpsCardGrid`(개요 부분에 `ui-page-head` 0개). 새 `home.test.js` 19개: 별칭·replaceState·메뉴·강조, 16가지 조합의 체크리스트, 저장소 연결 판정, 접기/펼치기와 폴링 뒤 유지·새 방문 시 초기화, 저장소 미사용(접근 시 던지는 localStorage 함정), 카드 수·링크·순서, 0건 숨김·빈 문장, 카드별 규칙, 10개·동시 3개·호출 실패 건너뜀·중단 시 멈춤, 60초 제한, 여섯 원본 각각의 실패와 잘못된 모양, 마지막 정상 값 유지, 적대 문자열(태그 없음, 서버 문장 안 그림, 링크는 고정 경로), 스켈레톤, 화면 순서·같은 값 재그리기 없음, CSS 블록(`/* ---- phase 10: home ---- */`, 색·px·움직임·클래스 충돌·인라인 스타일).
+
+**모의 서버**: `ORCH_WEB_HOME=fresh|partial|todos|calm|failtokens` 또는 `/dev-set-home?state=…|off`. fresh(모두 비어 있음), partial(토큰·제공자만, 서버 폴더 프로젝트 하나), todos(승인 2, 실패 3 중 복구 가능 2, 만료 임박·만료 토큰 2, 고아 2, 진행 중 2, 적대 행), calm(모두 끝, 할 일 없음), failtokens(todos + `/settings/tokens` 500, 복구 호출 하나 500). 설정 안 하면 기존 모의 그대로.
+
+**게이트**: `node --test "internal/orch/web/test/*.test.js"` 494개 통과(475 + 19), `go test ./internal/orch/web ./internal/orch/api -count=1 -race` 통과, `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...` 통과.
+
+**캡처** (`/Users/sampleuser/.claude/jobs/7017a766/tmp/ia2-shots/`, ego-browser, 감소 모션 켬): 다섯 상태 × 1280·1024·390, 그리고 calm 펼친 화면. `getBoundingClientRect`: 모두 가로 스크롤 없음, 위 카드와 개요 카드의 좌우 끝 일치(1280: 244–1253, 1024: 92–997, 390: 12–378), 체크리스트 줄 왼쪽 끝 일치, 잘림 0(화면 읽기용 `.sr` 제외), 개요 흐름·상태별 건수 모두 있음, 홈 안의 애니메이션 0. `#/overview`로 들어가면 주소가 `#/home`, 메뉴 강조 `home`. 390에서 체크리스트 줄의 글이 표시 기호 옆에서 밀려 내려가던 것을 고침(글은 기호 옆, 버튼은 그 아래).
