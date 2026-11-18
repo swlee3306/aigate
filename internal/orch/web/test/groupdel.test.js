@@ -28,38 +28,86 @@ beforeEach(() => {
 // case the page now accepts (and it must be exactly that: a valid group path).
 const WIDENED = new Set(['confirm with slash']);
 
+// docs/55 X-D1 adds two signed fields (expected_projects, expected_subgroups). The Go side regenerates
+// groupdel-vectors.json with them; until then a vector of the old three-field shape is checked as the same
+// change with two zero counts spliced in at their sorted place (the bytes of every other pair unchanged),
+// and the page refuses the old shape itself. Once the fixture carries the counts, the comparison is exact.
+const COUNT_FIELDS = ['expected_projects', 'expected_subgroups'];
+const hasCounts = (f) => COUNT_FIELDS.every((k) => Object.prototype.hasOwnProperty.call(f, k));
+const zero = (f) => ({ ...f, expected_projects: '0', expected_subgroups: '0' });
+// the fixture's generation: OLD = written before docs/55 (no vector carries the counts)
+const OLD = !VEC.good.some((g) => hasCounts(g.fields));
+function spliceZero(canonical) {
+  const at = canonical.indexOf(',"group_id":');
+  assert.ok(at > 0 && canonical.indexOf(',"group_id":', at + 1) === -1, canonical);
+  return canonical.slice(0, at) + ',"expected_projects":"0","expected_subgroups":"0"' + canonical.slice(at);
+}
+
 test('TestGroupDelVectorsMatchGo', async () => {
   assert.ok(VEC.good.length >= 3 && VEC.refused.length >= 10 && VEC.messages.length === VEC.good.length);
   for (const g of VEC.good) {
-    assert.equal(P.canonicalChange(g.action, g.subject, g.fields), g.canonical, g.name);
-    assert.equal(await P.computeChange(g.action, g.subject, g.fields), g.change, g.name);
+    const fields = hasCounts(g.fields) ? g.fields : zero(g.fields);
+    const canonical = hasCounts(g.fields) ? g.canonical : spliceZero(g.canonical);
+    assert.equal(P.canonicalChange(g.action, g.subject, fields), canonical, g.name);
+    assert.equal(await P.computeChange(g.action, g.subject, fields), sha(canonical), g.name);
+    if (hasCounts(g.fields)) assert.equal(await P.computeChange(g.action, g.subject, fields), g.change, g.name);
+    else assert.throws(() => P.canonicalChange(g.action, g.subject, g.fields), { name: 'ChangeError' }, g.name + ': the old shape is refused');
     // the order the fields arrive in does not matter
     const rev = {};
-    for (const k of Object.keys(g.fields).reverse()) rev[k] = g.fields[k];
-    assert.equal(P.canonicalChange(g.action, g.subject, rev), g.canonical, g.name + ' (reversed)');
+    for (const k of Object.keys(fields).reverse()) rev[k] = fields[k];
+    assert.equal(P.canonicalChange(g.action, g.subject, rev), canonical, g.name + ' (reversed)');
     assert.equal(sha(g.canonical), g.change, g.name);
   }
   for (const r of VEC.refused) {
+    // an old-shape vector is refused for its own reason too (not only for the missing counts)
+    // (only in an OLD fixture: a new one's refused vectors, e.g. a missing count, are compared as they are)
+    const fields = OLD ? zero(r.fields) : r.fields;
     if (WIDENED.has(r.name)) {
       assert.ok(P.validGroupPath(r.fields.confirm_name), r.name);
-      assert.equal(sha(P.canonicalChange(r.action, r.subject, r.fields)), await P.computeChange(r.action, r.subject, r.fields));
+      assert.equal(sha(P.canonicalChange(r.action, r.subject, fields)), await P.computeChange(r.action, r.subject, fields));
       continue;
     }
     await assert.rejects(async () => P.computeChange(r.action, r.subject, r.fields), { name: 'ChangeError' }, r.name);
+    await assert.rejects(async () => P.computeChange(r.action, r.subject, fields), { name: 'ChangeError' }, r.name + ' (with counts)');
   }
   for (const m of VEC.messages) {
     assert.equal(sha(m.text), m.digest, m.name);
     assert.deepEqual(wa.checkRegistryMessage(m.text), { action: 'delete_group', subject: VEC.good.find((g) => g.name === m.name).subject, change: m.change, request: m.request, issued: m.issued });
   }
   // wrong types (JSON cannot carry these in the fixture)
-  const ok = VEC.good[0].fields;
+  const ok = OLD ? zero(VEC.good[0].fields) : VEC.good[0].fields;
   assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...ok, group_id: 7 }), { name: 'ChangeError' });
   assert.throws(() => P.canonicalChange('delete_group', 'gl', { group_path: 'team', group_id: '7' }), { name: 'ChangeError' });
 });
 
+// docs/55 X-D1, web side: the two counts are decimal strings 0..99 (regexp ^(0|[1-9][0-9]?)$), both required,
+// sorted into the canonical change like every other field
+test('TestGroupDelExpectedCountsShape', async () => {
+  const base = { group_path: 'team/sub', group_id: '9', confirm_name: 'team/sub' };
+  for (const [p, g] of [['0', '0'], ['3', '2'], ['99', '99'], ['10', '0'], ['0', '7']]) {
+    const want = '{"action":"delete_group","fields":{"confirm_name":"team/sub","expected_projects":"' + p + '","expected_subgroups":"' + g + '","group_id":"9","group_path":"team/sub"},"subject":"gl"}';
+    const f = { ...base, expected_projects: p, expected_subgroups: g };
+    assert.equal(P.canonicalChange('delete_group', 'gl', f), want, p + '/' + g);
+    assert.equal(await P.computeChange('delete_group', 'gl', f), sha(want), p + '/' + g);
+  }
+  for (const bad of ['100', '01', '-1', '', ' 1', '1 ', '+1', '1.0', 'a', '3a', '٣', '0x1', '999']) {
+    for (const k of COUNT_FIELDS) {
+      assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...base, expected_projects: '0', expected_subgroups: '0', [k]: bad }), { name: 'ChangeError' }, k + '=' + JSON.stringify(bad));
+    }
+  }
+  for (const k of COUNT_FIELDS) {
+    // a number, a boolean, or the field missing
+    for (const v of [3, true, null]) assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...zero(base), [k]: v }), { name: 'ChangeError' }, k + '=' + v);
+    const less = zero(base);
+    delete less[k];
+    assert.throws(() => P.canonicalChange('delete_group', 'gl', less), { name: 'ChangeError' }, 'without ' + k);
+  }
+  assert.equal(P.EXPECTED_COUNT_RE.source, '^(0|[1-9][0-9]?)$');
+});
+
 // web-side cases of the widened rule (mirrors registrymsg: a single ValidName or a ValidGroupPath)
 test('TestGroupDelConfirmNameIsANameOrAWholePath', () => {
-  const f = (confirm) => ({ group_path: 'team/sub/leaf', group_id: '9', confirm_name: confirm });
+  const f = (confirm) => ({ group_path: 'team/sub/leaf', group_id: '9', confirm_name: confirm, expected_projects: '0', expected_subgroups: '0' });
   for (const good of ['leaf', 'team/sub/leaf', 'team', 'a1/b2/c3/d4', 'ab']) {
     const c = P.canonicalChange('delete_group', 'gl', f(good));
     assert.ok(c.includes('"confirm_name":' + JSON.stringify(good)), good);
@@ -171,18 +219,21 @@ const D = (path, over) => {
 const DESCRIBE = {
   'team/empty-one': D('team/empty-one'),
   'old-group': D('old-group'),
-  'team/sub': D('team/sub', { subgroup_count: 1 }),
+  'team/sub': D('team/sub', { subgroup_count: 1, subgroups: ['team/sub/deep'] }),
   team: D('team', { project_count: 3, subgroup_count: 2 }),
   gone: { path: 'gone', state: 'missing', tool_created: false, registered_projects: 0 },
   full: D('full', { project_count: 100, capped: true }),
-  'team-x': D('team-x', { project_count: 2 }),
+  'team-x': D('team-x', { project_count: 2, projects: ['team-x/api', 'team-x/web'] }),
 };
 const STAMP = '서명하면 이 변경이 바로 적용됩니다. 이 서명은 5분 안에 한 번만 쓸 수 있습니다';
 
 let seq = 0;
-async function proposeFor(provider, body, rows, over) {
+// proposeFor: what orchd answers: the live counts of the group (its describe) signed as expected_* (docs/55 X-D4)
+async function proposeFor(provider, body, rows, over, desc) {
   const g = rows.find((r) => r.path === body.path);
-  const fields = { group_path: body.path, group_id: String(g.id), confirm_name: body.confirm_name };
+  const d = (desc && desc[body.path]) || {};
+  const counts = { project_count: d.project_count || 0, subgroup_count: d.subgroup_count || 0 };
+  const fields = { group_path: body.path, group_id: String(g.id), confirm_name: body.confirm_name, expected_projects: String(counts.project_count), expected_subgroups: String(counts.subgroup_count) };
   const change = await P.computeChange('delete_group', provider, fields);
   seq++;
   const request = seq.toString(16).padStart(32, '0');
@@ -194,8 +245,8 @@ async function proposeFor(provider, body, rows, over) {
     preview: ["[중요] 제공자 '" + provider + "'의 GitLab 그룹 '" + body.path + "'(id " + g.id + ')를 삭제합니다. 되돌릴 수 없습니다',
       "지금 프로젝트 0개·하위 그룹 0개로 비어 있습니다. '" + body.confirm_name + "'을 직접 입력해 확인했습니다", STAMP],
     tool_created: g.tool_created,
-    group: { ...g },
-    ...(over || {}),
+    group: { ...g, ...counts },
+    ...(typeof over === 'function' ? over(fields) : over || {}),
   };
 }
 
@@ -230,17 +281,18 @@ async function mount(opt) {
     'POST /api/v1/providers/gl/groups/delete/propose': (b) => {
       events.push('propose');
       if (opt.proposeErr) throw opt.proposeErr;
-      return proposeFor('gl', b, rows, opt.proposeOver);
+      return proposeFor('gl', b, rows, opt.proposeOver, desc);
     },
     'POST /api/v1/providers/gl/groups/delete/apply': (b) => {
       events.push('apply');
       if (opt.applyErr) throw opt.applyErr;
       rows = rows.filter((r) => r.path !== b.path);
-      return { provider: 'gl', group: b.path, state: 'requested' };
+      return { provider: 'gl', group: b.path, state: 'requested', ...(opt.applyOver || {}) };
     },
     ...(opt.over || {}),
   };
-  for (const r of ROWS) {
+  for (const r of opt.rows || ROWS) {
+    if (opt.over && opt.over[descKey(r.path)]) continue; // a test's own describe route wins
     routes[descKey(r.path)] = (b, o2) => {
       gets.push(o2);
       events.push('describe');
@@ -488,19 +540,24 @@ test('TestGroupMenuItemsAndWhyTheyAreOff', async () => {
   assert.equal(findAll(gvRow('old-group'), (e) => e.getAttribute('role') === 'menu').length, 0);
   assert.ok(!!drawer());
   assert.equal(globalThis.document.activeElement, byData(gvRow('old-group'), 'focus-key', 'gv-more-old-group')[0]);
-  // after 개수 보기: empty -> on; not empty -> off with the count as the reason
+  // after 개수 보기 (docs/55 X-D5 (1)): ok and not capped and nothing of this server inside -> on, empty or not
   await countOf('old-group');
   assert.ok(!menuBtn('old-group', 'delete').hasAttribute('disabled'));
   await countOf('team/sub');
-  assert.equal(text(byData(menuOf('team/sub'), 'why', 'delete')[0]), '하위 그룹이 남아 있습니다');
+  assert.ok(!menuBtn('team/sub', 'delete').hasAttribute('disabled'), 'subgroups inside: on');
+  assert.equal(byData(menuOf('team/sub'), 'why', 'delete').length, 0);
   await countOf('team-x');
-  assert.equal(text(byData(menuOf('team-x'), 'why', 'delete')[0]), '프로젝트 2개가 남아 있습니다');
+  assert.ok(!menuBtn('team-x', 'delete').hasAttribute('disabled'), 'projects inside: on');
   await countOf('full');
-  assert.equal(text(byData(menuOf('full'), 'why', 'delete')[0]), '100개 이상이라 비어 있는지 알 수 없습니다');
+  assert.ok(menuBtn('full', 'delete').hasAttribute('disabled'));
+  assert.equal(text(byData(menuOf('full'), 'why', 'delete')[0]), '프로젝트나 하위 그룹이 100개 이상이라 지울 수 없습니다');
   await countOf('gone');
   assert.equal(text(byData(menuOf('gone'), 'why', 'delete')[0]), 'GitLab에 그룹이 없습니다');
-  // a group with projects registered on this server: off even before a count
-  assert.equal(text(byData(menuOf('team'), 'why', 'delete')[0]), '이 서버에 등록된 프로젝트가 안에 있습니다');
+  // a group with projects registered on this server: off even before a count, and after one
+  assert.equal(text(byData(menuOf('team'), 'why', 'delete')[0]), '이 서버에 등록된 프로젝트 2개가 안에 있습니다. 먼저 정리하세요');
+  await countOf('team');
+  assert.ok(menuBtn('team', 'delete').hasAttribute('disabled'));
+  assert.equal(text(byData(menuOf('team'), 'why', 'delete')[0]), '이 서버에 등록된 프로젝트 2개가 안에 있습니다. 먼저 정리하세요');
   // a fourth-level group has no subgroups
   const s = byId(globalThis.document.body, 'gv-search');
   s.value = 'leaf';
@@ -639,7 +696,7 @@ test('TestGroupDeleteExistingGroupNeedsTheWholePath', async () => {
   const [pp, pa] = ctx.posts;
   assert.deepEqual(pp.body, { path: 'team/sub/plain', confirm_name: 'team/sub/plain' });
   assert.equal(pa.body.confirm_name, 'team/sub/plain');
-  assert.equal(pa.body.change, await P.computeChange('delete_group', 'gl', { group_path: 'team/sub/plain', group_id: '40', confirm_name: 'team/sub/plain' }));
+  assert.equal(pa.body.change, await P.computeChange('delete_group', 'gl', { group_path: 'team/sub/plain', group_id: '40', confirm_name: 'team/sub/plain', expected_projects: '0', expected_subgroups: '0' }));
   assert.equal(resultText(ctx), P.GROUP_DEL_OK);
   ctx.leave();
 });
@@ -660,7 +717,7 @@ test('TestGroupDeleteFlowOrderAndLongTimeouts', async () => {
   assert.deepEqual(Object.keys(pa.body).sort(), ['change', 'confirm_name', 'issued', 'path', 'request', 'signature']);
   assert.equal(pa.body.path, 'team/empty-one');
   assert.equal(pa.body.confirm_name, 'empty-one');
-  const want = await P.computeChange('delete_group', 'gl', { group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one' });
+  const want = await P.computeChange('delete_group', 'gl', { group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' });
   assert.equal(pa.body.change, want);
   assert.equal(pa.body.signature.signer, 'phone');
   assert.equal(pa.opts.timeoutMs, P.GROUP_DELETE_APPLY_TIMEOUT_MS);
@@ -681,13 +738,14 @@ test('TestGroupDeleteFlowOrderAndLongTimeouts', async () => {
 
 test('TestGroupDeleteNeverSignsWhatTheScreenDoesNotSay', async () => {
   const cases = {
-    'other id': { fields: { group_path: 'team/empty-one', group_id: '99', confirm_name: 'empty-one' } },
-    'other path': { fields: { group_path: 'team/sub', group_id: '31', confirm_name: 'empty-one' } },
+    'other id': { fields: { group_path: 'team/empty-one', group_id: '99', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' } },
+    'other path': { fields: { group_path: 'team/sub', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' } },
+    'fields without the counts': { fields: { group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one' } },
     'change of other values': { change: 'a'.repeat(64) },
     'other subject': { subject: 'gl2' },
     'other action': { action: 'delete_remote_repo' },
     'message of another action': { message: 'aigate-registry-v1\naction: set_flag\nsubject: gl\nchange: ' + 'a'.repeat(64) + '\nrequest: ' + 'b'.repeat(32) + '\nissued: 2026-11-18T03:00:00Z\n' },
-    'other group row': { group: { ...ROWS[1] } },
+    'other group row': { group: { ...ROWS[1], project_count: 0, subgroup_count: 0 } },
     'preview without the id': { preview: ['그룹을 지웁니다', STAMP] },
     // the server thinks this tool did not make it (so the whole path would have been the confirmation)
     'tool_created differs': { tool_created: false },
@@ -721,7 +779,7 @@ test('TestGroupDeleteToolCreatedMaySitOnTheGroupRowOnly', async () => {
 });
 
 test('TestGroupDeleteErrorTextsPerCode', async () => {
-  const codes = [['remote_changed', 409], ['provider_unreachable', 502], ['group_not_empty', 409], ['confirm_mismatch', 400],
+  const codes = [['remote_changed', 409], ['provider_unreachable', 502], ['group_not_empty', 409], ['confirm_mismatch', 400], ['group_changed', 409], ['group_too_large', 409],
     ['group_in_use', 409], ['change_mismatch', 400], ['not_signed', 400], ['bad_request', 400], ['remove_refused', 502], ['provider_rate_limited', 429],
     ['delete_rate_limited', 429], ['busy', 409], ['project_rate_limited', 429], ['not_supported_for_provider', 400], ['not_found', 404]];
   // each code its own sentence (the two "maybe deleted" codes share the unknown one)
@@ -828,4 +886,206 @@ test('TestProviderSavedOffersItsGroups', async () => {
   await until(() => !!panelHost() && gvPaths().length > 0, 'panel after save');
   assert.equal(panelHost().getAttribute('data-gv'), 'gl');
   ctx.leave();
+});
+
+// ---- docs/55: deleting a group together with its projects and subgroups ----------------------------
+
+// a group this tool created with 25 projects and 2 subgroups (the panel shows 20 projects, then 외 5개)
+const BIG_PROJECTS = Array.from({ length: 25 }, (_, i) => 'team/big/' + (i < 1 ? 'sub-a/' : '') + 'p' + String(i + 1).padStart(2, '0'));
+const BIG_ROW = o('team/big', 70, true, 0);
+const BIG = { path: 'team/big', name: 'big', id: 70, state: 'ok', tool_created: true, registered_projects: 0, project_count: 25, subgroup_count: 2, capped: false,
+  projects: BIG_PROJECTS, subgroups: ['team/big/sub-a', 'team/big/sub-b'] };
+const mountBig = (opt) => mount({ rows: [...ROWS, BIG_ROW], ...(opt || {}), describe: { 'team/big': (opt && opt.big) || BIG } });
+const ack = (ctx) => byId(ctx.root, 'cg-ack');
+function tick(ctx, on) {
+  const a = ack(ctx);
+  a.checked = on;
+  fire(a, 'change');
+}
+const listOf = (ctx, key) => byData(inlinePanel(ctx), 'doomed', key)[0];
+const pathsIn = (n) => findAll(n, (e) => cls(e).includes('ui-code')).map(text);
+
+test('TestDescribeResultReadsTheListsOfWhatGoes', () => {
+  const ok = { path: 'team', name: 'team', id: 10, state: 'ok', tool_created: false, registered_projects: 0, project_count: 2, subgroup_count: 1, capped: false };
+  // the two lists as given
+  let d = P.describeResult({ ...ok, projects: ['team/api', 'team/sub/web'], subgroups: ['team/sub'] }, 'team');
+  assert.deepEqual([d.projects, d.subgroups, d.incomplete], [['team/api', 'team/sub/web'], ['team/sub'], false]);
+  // the server says some could not be listed
+  d = P.describeResult({ ...ok, projects: ['team/api', 'team/sub/web'], subgroups: ['team/sub'], inventory_incomplete: true }, 'team');
+  assert.equal(d.incomplete, true);
+  // what is not a path of this group (wrong shape, hostile, outside, a subgroup that is not direct, a repeat) is left out
+  d = P.describeResult({ ...ok, project_count: 6, subgroup_count: 3, projects: ['team/api', HOSTILE, 'other/xy', 'team', 'team/api', 7], subgroups: ['team/sub', 'team/sub/deeper', 'Team/Up'] }, 'team');
+  assert.deepEqual([d.projects, d.subgroups, d.incomplete], [['team/api'], ['team/sub'], true]);
+  // no lists although there are contents: shown as incomplete, the delete itself is not blocked by it
+  d = P.describeResult(ok, 'team');
+  assert.deepEqual([d.projects, d.subgroups, d.incomplete], [[], [], true]);
+  assert.equal(P.groupDeleteReason(o('team', 10, false, 0), { status: 'ok', data: d }), null);
+  // capped: no lists (and 삭제 stays off)
+  d = P.describeResult({ ...ok, project_count: 100, capped: true, projects: ['team/a'] }, 'team');
+  assert.deepEqual([d.projects, d.subgroups], [[], []]);
+  assert.equal(P.groupDeleteReason(o('team', 10, false, 0), { status: 'ok', data: d }), P.GROUP_DEL_TOO_LARGE_WHY);
+  // at most 99 of each
+  d = P.describeResult({ ...ok, project_count: 99, projects: Array.from({ length: 120 }, (_, i) => 'team/p' + i) }, 'team');
+  assert.equal(d.projects.length, 99);
+  // empty: 0/0 as before
+  d = P.describeResult({ ...ok, project_count: 0, subgroup_count: 0 }, 'team');
+  assert.deepEqual([d.projects, d.subgroups, d.incomplete], [[], [], false]);
+});
+
+test('TestGroupDeleteEmptyPanelIsUnchanged', async () => {
+  const ctx = await mount();
+  await openDelete(ctx, 'team/empty-one');
+  // no warning block, no list, no box: the last segment as before
+  assert.equal(byData(inlinePanel(ctx), 'warn', 'contents').length, 0);
+  assert.equal(byData(inlinePanel(ctx), 'doomed').length, 0);
+  assert.equal(ack(ctx), undefined);
+  assert.equal(text(byData(inlinePanel(ctx), 'field', 'empty')[0]), '내용: 프로젝트 0개 · 하위 그룹 0개');
+  type(ctx, 'empty-one');
+  assert.ok(!signBtn(ctx).hasAttribute('disabled'));
+  click(signBtn(ctx));
+  await until(() => resultText(ctx) !== null, 'result');
+  assert.equal(resultText(ctx), P.GROUP_DEL_OK);
+  assert.equal(ctx.posts[1].body.change, await P.computeChange('delete_group', 'gl', { group_path: 'team/empty-one', group_id: '31', confirm_name: 'empty-one', expected_projects: '0', expected_subgroups: '0' }));
+  ctx.leave();
+});
+
+test('TestGroupDeleteWithContentsPanel', async () => {
+  const ctx = await mountBig();
+  await openGl(ctx);
+  await countOf('team/big');
+  assert.equal(text(byData(gvRow('team/big'), 'gv-count', 'team/big')[0]), '프로젝트 25개 · 하위 그룹 2개');
+  click(menuBtn('team/big', 'delete'));
+  await until(() => !!inlinePanel(ctx), 'inline panel');
+  // inline, never a dialog
+  assert.equal(drawer(), undefined);
+  assert.equal(findAll(globalThis.document.body, (e) => e.getAttribute('role') === 'dialog' || e.tagName === 'DIALOG').length, 0);
+  assert.ok(ctx.root.contains(inlinePanel(ctx)));
+  // the red block with the counts
+  const warn = byData(inlinePanel(ctx), 'warn', 'contents')[0];
+  assert.equal(text(warn), '이 그룹과 안의 프로젝트 25개, 하위 그룹 2개가 모두 삭제됩니다. 저장소의 코드와 기록이 사라지며 되돌릴 수 없습니다');
+  assert.ok(cls(warn).includes('ui-gdel-danger'));
+  assert.equal(text(byData(inlinePanel(ctx), 'field', 'contents')[0]), '내용: 프로젝트 25개 · 하위 그룹 2개');
+  // the list: the first 20 projects, then 외 5개; the subgroups all; every path as code text
+  const pr = listOf(ctx, 'projects');
+  assert.ok(text(pr).includes('프로젝트 25개'));
+  assert.deepEqual(pathsIn(pr), BIG_PROJECTS.slice(0, 20));
+  const more = byLabel(pr, '외 5개')[0];
+  assert.equal(more.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(pathsIn(listOf(ctx, 'subgroups')), ['team/big/sub-a', 'team/big/sub-b']);
+  assert.equal(byLabel(listOf(ctx, 'subgroups'), '외').length, 0);
+  click(more);
+  assert.deepEqual(pathsIn(listOf(ctx, 'projects')), BIG_PROJECTS);
+  const less = byLabel(listOf(ctx, 'projects'), '접기')[0];
+  assert.equal(less.getAttribute('aria-expanded'), 'true');
+  click(less);
+  assert.equal(pathsIn(listOf(ctx, 'projects')).length, 20);
+  assert.equal(byData(inlinePanel(ctx), 'warn', 'incomplete').length, 0);
+  // a group this tool made, but with contents: the WHOLE path, and the box
+  const label = findAll(inlinePanel(ctx), (e) => e.tagName === 'LABEL' && e.getAttribute('for') === 'cg-typed')[0];
+  assert.ok(text(label).includes('전체 경로 team/big'));
+  assert.equal(byId(ctx.root, 'cg-typed').getAttribute('maxlength'), '200');
+  assert.equal(text(findAll(inlinePanel(ctx), (e) => e.tagName === 'LABEL' && e.getAttribute('for') === 'cg-ack')[0]), '위 목록이 모두 삭제되는 것을 이해했습니다');
+  assert.equal(ack(ctx).getAttribute('type'), 'checkbox');
+  assert.ok(signBtn(ctx).hasAttribute('disabled'));
+  type(ctx, 'big');
+  tick(ctx, true);
+  assert.ok(signBtn(ctx).hasAttribute('disabled'), 'the last segment is not enough');
+  tick(ctx, false);
+  type(ctx, 'team/big');
+  assert.ok(signBtn(ctx).hasAttribute('disabled'), 'the path without the box');
+  tick(ctx, true);
+  assert.ok(!signBtn(ctx).hasAttribute('disabled'), 'both: on');
+  tick(ctx, false);
+  assert.ok(signBtn(ctx).hasAttribute('disabled'), 'unticked again: off');
+  assert.equal(ctx.posts.length, 0);
+  ctx.leave();
+});
+
+test('TestGroupDeleteWithContentsFlowSignsTheCountsShown', async () => {
+  // the apply answer's deleted_* disagree: the sentence still says what was signed
+  const ctx = await mountBig({ applyOver: { deleted_projects: 3, deleted_subgroups: 0 } });
+  await openDelete(ctx, 'team/big');
+  type(ctx, 'team/big');
+  tick(ctx, true);
+  click(signBtn(ctx));
+  await until(() => resultText(ctx) !== null && ctx.events.length === 6, 'result');
+  assert.deepEqual(ctx.events, ['overview', 'describe', 'propose', 'sign', 'apply', 'overview']);
+  const [pp, pa] = ctx.posts;
+  // the request body is as before: the counts are the server's to put in the message
+  assert.deepEqual(pp.body, { path: 'team/big', confirm_name: 'team/big' });
+  assert.deepEqual(Object.keys(pa.body).sort(), ['change', 'confirm_name', 'issued', 'path', 'request', 'signature']);
+  const want = await P.computeChange('delete_group', 'gl', { group_path: 'team/big', group_id: '70', confirm_name: 'team/big', expected_projects: '25', expected_subgroups: '2' });
+  assert.equal(pa.body.change, want);
+  const msg = 'aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: ' + want + '\nrequest: ' + pa.body.request + '\nissued: ' + pa.body.issued + '\n';
+  assert.deepEqual(Buffer.from(ctx.auth.gets[0].publicKey.challenge).toString('hex'), sha(msg));
+  assert.equal(resultText(ctx), '삭제를 요청했습니다. 안의 프로젝트 25개와 하위 그룹 2개도 GitLab이 지웁니다');
+  assert.equal(P.groupDelOkText(25, 2), resultText(ctx));
+  assert.equal(P.groupDelOkText(0, 0), P.GROUP_DEL_OK);
+  ctx.leave();
+});
+
+test('TestGroupDeleteStopsWhenTheCountsChanged', async () => {
+  const cases = {
+    'one more project': (f) => ({ fields: { ...f, expected_projects: '26' } }),
+    'one subgroup less': (f) => ({ fields: { ...f, expected_subgroups: '1' } }),
+    'group row says other counts': () => ({ group: { ...BIG_ROW, project_count: 24, subgroup_count: 2 } }),
+  };
+  for (const [name, over] of Object.entries(cases)) {
+    const ctx = await mountBig({ proposeOver: over });
+    await openDelete(ctx, 'team/big');
+    type(ctx, 'team/big');
+    tick(ctx, true);
+    click(signBtn(ctx));
+    await until(() => byData(ctx.root, 'warn', 'changed').length > 0, 'changed ' + name);
+    await sleep(5);
+    assert.equal(text(byData(ctx.root, 'warn', 'changed')[0]), '그룹 안의 내용이 바뀌었습니다. 목록을 다시 읽어 주세요.', name);
+    assert.equal(byData(ctx.root, 'warn', 'mismatch').length, 0, name + ': its own sentence');
+    // nothing signed, nothing applied
+    assert.deepEqual(ctx.events, ['overview', 'describe', 'propose'], name);
+    assert.equal(ctx.auth.gets.length, 0, name);
+    assert.ok(signBtn(ctx).hasAttribute('disabled'), name + ': no second try from what is out of date');
+    ctx.leave();
+  }
+  // 목록 다시 읽기: the panel closes, the groups open and read again; the old count is gone
+  const ctx = await mountBig({ proposeOver: (f) => ({ fields: { ...f, expected_projects: '26' } }) });
+  await openDelete(ctx, 'team/big');
+  type(ctx, 'team/big');
+  tick(ctx, true);
+  click(signBtn(ctx));
+  await until(() => byData(ctx.root, 'warn', 'changed').length > 0, 'changed');
+  click(byLabel(inlinePanel(ctx), '목록 다시 읽기')[0]);
+  assert.equal(inlinePanel(ctx), undefined);
+  await until(() => !!panelHost() && !!gvRow('team/big'), 'panel again');
+  assert.equal(byData(gvRow('team/big'), 'gv-count').length, 0, 'count dropped');
+  assert.ok(menuBtn('team/big', 'delete').hasAttribute('disabled'), 'count first');
+  assert.equal(ctx.auth.gets.length, 0);
+  ctx.leave();
+});
+
+test('TestGroupDeleteWithContentsListIncompleteAndHostile', async () => {
+  const big = { ...BIG, project_count: 3, subgroup_count: 0, projects: ['team/big/ok-one', HOSTILE, 'team/big/' + HOSTILE], subgroups: [], inventory_incomplete: true };
+  const ctx = await mountBig({ big, describe: { 'team/big': big } });
+  await openDelete(ctx, 'team/big');
+  assert.deepEqual(pathsIn(listOf(ctx, 'projects')), ['team/big/ok-one']);
+  assert.equal(listOf(ctx, 'subgroups'), undefined, 'no subgroups: no part');
+  assert.equal(text(byData(inlinePanel(ctx), 'warn', 'incomplete')[0]), '목록의 일부를 표시하지 못했습니다');
+  assert.ok(!text(ctx.root).includes('SERVER-WORDS'));
+  assert.equal(byTag(ctx.root, 'img').length, 0);
+  // a hostile group name stays text in the warning panel too
+  ctx.leave();
+  const ctx2 = await mountBig({ big: { ...BIG, name: HOSTILE }, describe: { 'team/big': { ...BIG, name: HOSTILE } } });
+  await openDelete(ctx2, 'team/big');
+  assert.ok(text(inlinePanel(ctx2)).includes(HOSTILE));
+  assert.equal(byTag(ctx2.root, 'img').length, 0);
+  ctx2.leave();
+});
+
+test('TestGroupDeleteNewErrorTexts', () => {
+  assert.equal(P.GROUP_DEL_TEXT.group_changed, '그룹 안의 프로젝트나 하위 그룹 수가 서명한 것과 달라 아무것도 지우지 않았습니다\n그룹 보기에서 목록을 다시 읽어 확인하세요');
+  assert.equal(P.GROUP_DEL_TEXT.group_too_large, '그룹 안의 프로젝트나 하위 그룹이 100개 이상이라 아무것도 지우지 않았습니다');
+  assert.equal(P.groupDelText(apiError(409, 'group_changed', HOSTILE)), P.GROUP_DEL_TEXT.group_changed);
+  assert.equal(P.groupDelText(apiError(409, 'group_too_large', HOSTILE)), P.GROUP_DEL_TEXT.group_too_large);
+  // the old ones keep their sentences
+  assert.equal(P.groupDelText(apiError(409, 'group_in_use', HOSTILE)), P.GROUP_DEL_TEXT.group_in_use);
+  assert.equal(P.groupDelText(apiError(504, 'delete_group_partial', HOSTILE)), P.GROUP_DEL_UNKNOWN);
 });

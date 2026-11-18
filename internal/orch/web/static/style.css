@@ -936,3 +936,28 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-rp-badges { justify-content: flex-start; }
 }
 /* ---- end phase 7 ---- */
+
+/* ---- phase 8: group delete with contents ---- */
+/* docs/55 X-D5: the inline delete panel of a group that is not empty: a red warning block, the list of what
+   goes with it (paths, the first 20 of each list then 외 N개), the box to tick, and the content-changed stop.
+   Tokens only; no new movement (nothing to switch off for reduced motion). */
+.ui-gdel > .ui-gdel-danger { margin: 0 0 var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: var(--red-bg); color: var(--red); font-weight: 600; overflow-wrap: break-word; min-width: 0; }
+.ui-gdel > .ui-gdel-doomed { display: grid; gap: var(--sp-3); margin: 0 0 var(--sp-3); min-width: 0; }
+.ui-gdel-part { display: grid; gap: var(--sp-2); min-width: 0; }
+.ui-gdel-part > h4 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+.ui-gdel-list { list-style: none; margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--raised-2); display: grid; gap: var(--sp-1); min-width: 0; }
+.ui-gdel-list > li { min-width: 0; }
+/* the whole path, wrapped: what is deleted is never cut off */
+.ui-gdel-list .ui-code { white-space: normal; overflow-wrap: anywhere; }
+.ui-gdel-part > .ui-gdel-more { justify-self: start; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); }
+.ui-gdel-doomed > .note { margin: 0; }
+.ui-gdel > .ui-gdel-ack { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0 0 var(--sp-3); min-width: 0; }
+.ui-gdel-ack > input[type="checkbox"] { flex: none; margin: var(--sp-1) 0 0; }
+.ui-gdel-ack > label { min-width: 0; overflow-wrap: break-word; }
+.ui-gdel > .ui-gdel-changed { flex-wrap: wrap; margin: 0 0 var(--sp-3); }
+.ui-gdel-changed > .note { margin: 0; min-width: 0; }
+@media (max-width: 760px), (pointer: coarse) {
+  .ui-gdel-part > .ui-gdel-more { min-height: 44px; }
+  .ui-gdel-ack > input[type="checkbox"] { width: 24px; height: 24px; }
+}
+/* ---- end phase 8 ---- */

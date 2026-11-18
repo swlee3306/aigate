@@ -502,7 +502,9 @@ test('TestRepoPickerCss', () => {
   const at = css.indexOf('/* ---- phase 7: repo picker ---- */');
   assert.ok(at > css.indexOf('/* ---- end phase 6 ---- */'), 'the phase-7 block comes after phase 6');
   const block = css.slice(at, css.indexOf('/* ---- end phase 7 ---- */'));
-  assert.ok(css.trimEnd().endsWith('/* ---- end phase 7 ---- */'), 'the last block');
+  // phase 7 is closed before any later block starts (docs/55 adds phase 8 after it)
+  const later = css.indexOf('/* ---- phase ', at + 1);
+  assert.ok(later === -1 || later > css.indexOf('/* ---- end phase 7 ---- */'), 'phase 7 ends before the next block');
   const bare = block.replace(/\/\*[^]*?\*\//g, '');
   assert.doesNotMatch(bare, /animation|transition/, 'no new movement');
   assert.doesNotMatch(bare, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, 'colors are tokens');
