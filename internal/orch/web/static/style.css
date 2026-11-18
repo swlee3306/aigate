@@ -817,3 +817,83 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-gdel > .field input[type="text"] { max-width: 100%; }
 }
 /* ---- end phase 5 ---- */
+
+/* ---- phase 6: groups panel ---- */
+/* docs/53: the provider's groups in a drawer (ui.js openDialog variant 'drawer': a right-edge panel 480px
+   wide and full height from 640px; under that the phase-1 bottom sheet applies unchanged), the provider row's
+   그룹 보기, and the inline delete panel's warning. Tokens only; the signed step stays inline (D-8). */
+@media (min-width: 640px) {
+  .ui-dialog.ui-drawer { width: min(480px, 100vw); max-width: 100vw; height: 100%; max-height: 100%; margin: 0 0 0 auto; border-radius: var(--r-lg) 0 0 var(--r-lg); }
+  .ui-dialog.ui-drawer[open], .ui-dialog.ui-drawer.is-fallback { animation-name: ui-drawer-in; }
+  .ui-drawer-backdrop { place-items: stretch end; }
+}
+@keyframes ui-drawer-in { from { transform: translateX(24px); opacity: 0; } }
+.ui-drawer .ui-dialog-box { height: 100%; }
+.ui-drawer .ui-dialog-head { gap: var(--sp-2); border-bottom: 1px solid var(--line); padding-bottom: var(--sp-3); }
+.ui-drawer .ui-dialog-title { flex: 1 1 auto; }
+.ui-drawer .ui-dialog-title, .ui-drawer .ui-dialog-head .ui-gv-refresh { min-width: 0; }
+.ui-drawer .ui-dialog-head .ui-gv-refresh { flex: none; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); }
+.ui-drawer .ui-dialog-body { flex: 1 1 auto; overflow: auto; padding-top: 0; }
+.ui-drawer-foot { justify-content: flex-end; }
+
+/* the panel body: search and chips stay on top while the list scrolls */
+.ui-gv-tools { position: sticky; top: 0; z-index: 1; display: grid; gap: var(--sp-2); padding: var(--sp-3) 0; background: var(--surface); }
+.ui-gv-search { width: 100%; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text); padding: var(--sp-2) var(--sp-3); font: inherit; }
+.ui-gv-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.ui-gv-chip { border: 0; border-radius: 999px; padding: var(--sp-1) var(--sp-3); background: var(--raised); color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+.ui-gv-chip:hover { background: var(--raised-2); color: var(--text); }
+.ui-gv-chip.is-on { background: var(--btn-pressed); color: var(--text); font-weight: 600; }
+.ui-gv-body > .note { margin: 0 0 var(--sp-3); }
+.ui-gv-body > .ui-skel-group { margin-top: var(--sp-3); }
+.ui-gv-fail { flex-wrap: wrap; margin-top: var(--sp-3); }
+.ui-gv-fail > .note { margin: 0; }
+
+/* rows: a tree indented by depth (the whole path is always shown under the name) */
+.ui-gv-list { list-style: none; margin: 0; padding: 0; }
+.ui-gv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--sp-1) var(--sp-3); padding: var(--sp-3) 0; border-top: 1px solid var(--line); }
+.ui-gv-row:first-child { border-top: 0; }
+.ui-gv-d1 { padding-left: var(--sp-4); }
+.ui-gv-d2 { padding-left: calc(var(--sp-4) * 2); }
+.ui-gv-d3 { padding-left: calc(var(--sp-4) * 3); }
+.ui-gv-main { display: grid; gap: var(--sp-1); min-width: 0; }
+.ui-gv-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.ui-gv-title { min-width: 0; font-weight: 600; overflow-wrap: break-word; }
+.ui-gv-badge { font-size: var(--fs-xs); }
+.ui-gv-main > .ui-code { font-size: var(--fs-sm); color: var(--muted); }
+.ui-gv-main > .note { margin: 0; }
+.ui-gv-acts { display: flex; align-items: center; gap: var(--sp-2); }
+.ui-gv-acts > .btn { flex: none; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); }
+.ui-gv-acts > .ui-gv-more { min-width: 32px; padding: var(--sp-1) var(--sp-2); }
+
+/* the ⋯ menu opens in the row, under it */
+.ui-gv-menu { grid-column: 1 / -1; display: grid; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-sm); background: var(--raised); }
+.ui-gv-mi { display: grid; gap: 0; }
+.ui-gv-mbtn { text-align: left; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; padding: var(--sp-2) var(--sp-3); cursor: pointer; transition: background var(--t-fast); }
+.ui-gv-mbtn:hover:not([disabled]) { background: var(--raised-2); }
+.ui-gv-mbtn.ui-danger { color: var(--red); }
+.ui-gv-mbtn[disabled] { color: var(--faint); cursor: not-allowed; }
+.ui-gv-why { margin: 0; padding: 0 var(--sp-3) var(--sp-1); font-size: var(--fs-xs); }
+.ui-gv-body > .ui-pager { margin-top: var(--sp-3); }
+
+/* the provider table: 그룹 보기 joins 수정 and 삭제 on one row */
+.ui-vtable .ui-vc-act { width: 248px; }
+/* the answer of a group delete with the way back to the groups; the inline panel's warning */
+.ui-gv-result { flex-wrap: wrap; margin: 0 0 var(--sp-3); }
+.ui-gv-result > .note { margin: 0; min-width: 0; }
+.ui-gdel > .ui-gdel-warn { margin: 0 0 var(--sp-3); font-weight: 600; }
+.ui-gdel > .field input[type="text"] { max-width: min(100%, 480px); }
+@media (max-width: 760px), (pointer: coarse) {
+  .ui-gv-search { font-size: var(--fs-lg); min-height: 44px; }
+  .ui-gv-acts > .btn, .ui-gv-chip, .ui-gv-mbtn { min-height: 44px; }
+  .ui-gv-acts > .ui-gv-more { min-width: 44px; }
+}
+@media (max-width: 639px) {
+  .ui-gv-row { grid-template-columns: minmax(0, 1fr); }
+  .ui-gv-d1, .ui-gv-d2, .ui-gv-d3 { padding-left: var(--sp-3); }
+  .ui-gv-d2 { border-left: 2px solid var(--line); }
+  .ui-gv-d3 { border-left: 4px solid var(--line); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-dialog.ui-drawer, .ui-dialog.ui-drawer[open], .ui-dialog.ui-drawer.is-fallback, .ui-gv-chip, .ui-gv-mbtn { transition: none; animation: none; }
+}
+/* ---- end phase 6 ---- */

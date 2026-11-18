@@ -22,12 +22,14 @@
 //
 // Every string from the server is a text node (el()); the server's error words
 // are never shown, only fixed sentences chosen by code. Nothing is stored in
-// the browser, and this file never navigates or reads the clock.
+// the browser, and this file never reads the clock. Its only navigation is the
+// groups panel's way to a filled-in form of the projects screen (docs/53 W-D4),
+// to an address built from a checked provider id and group path.
 
 import { el, inline, clear, findHostile, whyBox } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
-import { skeleton } from '../ui.js';
+import { skeleton, openDialog, renderPager, paginate, copyText, goToRoute } from '../ui.js';
 import {
   signRegistryChange, checkRegistryMessage, sha256Hex, sha256HexBytes, hexToBytes, activeSigners, rememberedPasskey, supported, waText,
 } from '../webauthn.js';
@@ -100,10 +102,11 @@ export const DELETE_APPLY_TIMEOUT_MS = 130000;
 export const DELETE_PROPOSE_TIMEOUT_MS = 30000;
 export const REMOVAL_PREVIEW_TIMEOUT_MS = 30000;
 export const ATTACH_APPLY_TIMEOUT_MS = 130000;
-// docs/52: the groups this tool created. Reading the list waits for the broker's live GitLab reads
-// (broker 60 s, orchd 70 s); the propose reads that list again, and the apply reads it and then waits
-// for the delete (orchd up to 70 s + 55 s). The browser outwaits all of them.
-export const CREATED_GROUPS_TIMEOUT_MS = 80000;
+// docs/52/53: the group reads (the overview of every group and the live describe of one) wait for the
+// broker's GitLab reads (orchd up to 70 s); the propose reads the group again, and the apply reads it and
+// then waits for the delete (orchd up to 70 s + 55 s). The browser outwaits all of them.
+export const GROUP_OVERVIEW_TIMEOUT_MS = 80000;
+export const GROUP_DESCRIBE_TIMEOUT_MS = 80000;
 export const GROUP_DELETE_PROPOSE_TIMEOUT_MS = 80000;
 export const GROUP_DELETE_APPLY_TIMEOUT_MS = 130000;
 
@@ -358,7 +361,9 @@ function checkField(action, name, v) {
     // docs/52 G-D4 (registrymsg: ValidGroupPath, ValidRemoteID, ValidName)
     case ACTION_DELETE_GROUP + '.group_path': return ok(validGroupPath(v));
     case ACTION_DELETE_GROUP + '.group_id': return ok(REMOTE_ID_RE.test(v));
-    case ACTION_DELETE_GROUP + '.confirm_name': return ok(validName(v));
+    // docs/53 API 3: the typed confirmation is one name (a group this tool created: its last segment) or a
+    // whole group path (any other group); a single segment is already a valid group path
+    case ACTION_DELETE_GROUP + '.confirm_name': return ok(validGroupPath(v));
     default: return ok(false);
   }
 }
@@ -1112,33 +1117,41 @@ export { TEXT as FLOW_TEXT };
 
 export const EDIT_WARNING = '서명하면 이 제공자를 쓰는 모든 프로젝트의 만들기·복제·게시에 바로 적용됩니다\n토큰을 바꾸면 새 토큰의 권한이 적용됩니다. 사용 중인 제공자는 주소를 바꿀 수 없습니다';
 
-// --- docs/52: the GitLab groups this tool created -------------------------------
-// A list per GitLab provider (GET .../created-groups) and an INLINE signed delete (docs/51 D-8: a step
-// with a passkey signature is never a dialog). One press of the sign button runs
-// propose -> the same checks as every signed change (analyze: the echoed fields, the browser's own
-// change hash, the message) -> passkey -> apply. Only an ok, empty, not capped group offers it.
+// --- docs/53: the groups panel of a provider (and the signed delete of any empty group) ----------
+// `그룹 보기` on a GitLab row opens a drawer (ui.js openDialog variant 'drawer') with every group the
+// provider's token can see (GET .../groups/overview); `소유자 보기` on a GitHub row shows the account and
+// organisations (GET .../groups) read-only. The drawer only looks and picks: the signed delete runs
+// INLINE on the providers screen (docs/51 D-8: a step with a passkey signature is never a dialog), after
+// the drawer has closed. One press of the sign button runs propose -> the same checks as every signed
+// change (analyze: the echoed fields, the browser's own change hash, the message) -> passkey -> apply.
 
 export const GROUP_STATES = ['ok', 'missing', 'changed', 'unknown'];
-export const GROUP_STATE_LABEL = { ok: '있음', missing: '없음', changed: '바뀜', unknown: '확인 불가' };
-const GROUP_STATE_CHIP = { ok: 'c-done', missing: 'c-fail', changed: 'c-fail', unknown: 'c-idle' };
 const GROUP_COUNT_MAX = 1000;
+// The overview is at most 5 pages of 100 on the server; anything past that is not drawn.
+export const GROUP_OVERVIEW_MAX = 500;
+export const GROUP_PAGE_SIZE = 20;
 export const GROUP_DEL_OK = '삭제를 요청했습니다. GitLab이 잠시 뒤 지웁니다';
-export const GROUP_DEL_UNKNOWN = '그룹이 지워졌는지 알 수 없습니다(결과 불명). 자동으로 다시 시도하지 않았습니다\n목록을 다시 읽었습니다. 그룹이 아직 있는지 목록과 GitLab에서 확인하세요';
-export const GROUP_DEL_GENERIC = '그룹을 지우지 못했습니다\n목록을 다시 읽어 확인하세요';
-export const GROUP_LIST_FAILED = '이 제공자의 그룹 목록을 불러오지 못했습니다';
-export const GROUP_LIST_EMPTY = '이 도구로 만든 그룹이 없습니다';
-export const GROUP_LIST_NOTE = '이 기능이 생기기 전에 만든 그룹은 기록이 없어 여기에 나오지 않습니다. 그런 그룹은 GitLab에서 직접 지우세요';
+export const GROUP_DEL_UNKNOWN = '그룹이 지워졌는지 알 수 없습니다(결과 불명). 자동으로 다시 시도하지 않았습니다\n목록을 다시 읽었습니다. 그룹이 아직 있는지 그룹 보기와 GitLab에서 확인하세요';
+export const GROUP_DEL_GENERIC = '그룹을 지우지 못했습니다\n그룹 보기에서 다시 확인하세요';
+export const GROUP_LIST_FAILED = '그룹 목록을 불러오지 못했습니다';
+export const GROUP_LIST_EMPTY = '이 토큰으로 볼 수 있는 그룹이 없습니다';
+export const GROUP_LIST_NONE = '조건에 맞는 그룹이 없습니다';
+export const GROUP_LIST_TRUNCATED = '일부만 보입니다(500개까지, 또는 모양이 맞지 않는 경로는 뺌). 찾는 그룹이 없으면 GitLab에서 확인하세요';
+export const OWNER_LIST_EMPTY = '고를 수 있는 소유자가 없습니다';
+// docs/53 원칙 (c): shown in red on the delete panel of a group this tool did not create.
+export const GROUP_DEL_WARN_EXISTING = '이 도구가 만들지 않은 그룹입니다. 다른 사람이 만든 그룹일 수 있고 삭제하면 되돌릴 수 없습니다';
+export const GROUP_COUNT_FIRST = '먼저 개수 보기를 누르세요';
 
 // GROUP_DEL_TEXT: one fixed sentence per code the group delete endpoints answer (never the server's words).
 // Signing codes not listed here use ERROR_TEXT (the same sentences as every other signed change).
 export const GROUP_DEL_TEXT = {
-  not_created_by_tool: '이 도구가 만든 그룹이라는 기록이 없어 지울 수 없습니다. 아무것도 지우지 않았습니다\n기록이 없는 그룹은 GitLab에서 직접 지우세요',
-  remote_changed: 'GitLab의 그룹이 기록과 다릅니다(이미 지워졌거나 경로가 바뀜). 아무것도 지우지 않았습니다\n목록을 다시 읽어 확인하세요',
+  not_created_by_tool: '이 도구가 만든 그룹이라는 기록이 없어 지울 수 없습니다. 아무것도 지우지 않았습니다\n서버가 아직 기존 그룹 삭제를 지원하지 않습니다',
+  remote_changed: 'GitLab의 그룹이 화면과 다릅니다(이미 지워졌거나 경로·번호가 바뀜). 아무것도 지우지 않았습니다\n그룹 보기에서 다시 확인하세요',
   provider_unreachable: 'GitLab에서 그룹의 지금 상태를 읽지 못했습니다. 아무것도 지우지 않았습니다\n잠시 후 다시 시도하세요',
   group_not_empty: '그룹 안에 프로젝트나 하위 그룹이 있어 지울 수 없습니다. 아무것도 지우지 않았습니다',
-  confirm_mismatch: '입력한 이름이 그룹 이름과 글자 그대로 같지 않습니다. 아무것도 지우지 않았습니다',
+  confirm_mismatch: '입력한 값이 확인할 이름(또는 전체 경로)과 글자 그대로 같지 않습니다. 아무것도 지우지 않았습니다',
   group_in_use: '등록된 프로젝트의 원격 저장소가 이 그룹 안에 있어 지울 수 없습니다. 아무것도 지우지 않았습니다',
-  change_mismatch: '서명한 내용과 서버가 지금 계산한 내용이 다릅니다. 아무것도 지우지 않았습니다\n목록을 다시 읽고 처음부터 하세요',
+  change_mismatch: '서명한 내용과 서버가 지금 계산한 내용이 다릅니다. 아무것도 지우지 않았습니다\n그룹 보기에서 다시 확인하고 처음부터 하세요',
   not_signed: '서명이 없는 요청이라 거부되었습니다. 아무것도 지우지 않았습니다',
   bad_request: '요청 형식이 올바르지 않아 거부되었습니다. 아무것도 지우지 않았습니다',
   delete_group_partial: GROUP_DEL_UNKNOWN,
@@ -1148,7 +1161,8 @@ export const GROUP_DEL_TEXT = {
   delete_rate_limited: '서버 전체의 그룹 삭제 횟수 한도(시간당)에 걸렸습니다. 아무것도 지우지 않았습니다\n나중에 다시 시도하세요',
   busy: '같은 그룹에 다른 변경이 진행 중입니다. 아무것도 지우지 않았습니다\n잠시 후 다시 시도하세요',
   project_rate_limited: '요청이 너무 잦아 시간당 한도에 걸렸습니다. 아무것도 지우지 않았습니다\n잠시 후 다시 시도하세요',
-  not_supported_for_provider: 'GitLab 제공자에서만 이 도구가 만든 그룹을 지울 수 있습니다. 아무것도 지우지 않았습니다',
+  not_supported_for_provider: 'GitLab 제공자에서만 그룹을 지울 수 있습니다. 아무것도 지우지 않았습니다',
+  not_found: 'GitLab에 그 그룹이 없습니다(이미 지워졌을 수 있음). 아무것도 지우지 않았습니다',
 };
 // The two answers that mean "it may have been deleted": never retried, the list is read again.
 const GROUP_DEL_UNKNOWN_CODES = ['delete_group_partial', 'outcome_unknown'];
@@ -1166,37 +1180,108 @@ export function groupDelText(err) {
 }
 
 const countOk = (n) => Number.isSafeInteger(n) && n >= 0 && n <= GROUP_COUNT_MAX;
+const idOk = (n) => Number.isSafeInteger(n) && REMOTE_ID_RE.test(String(n));
 
-// createdGroupRow: a row of GET .../created-groups as this page may use it, or null. The path and the
-// id go into requests and the signed fields, so they must have the exact shape the server enforces.
-export function createdGroupRow(g) {
-  if (!isObj(g) || !validGroupPath(g.path) || !Number.isSafeInteger(g.id) || !REMOTE_ID_RE.test(String(g.id)) || !GROUP_STATES.includes(g.state)) return null;
-  if (typeof g.created_at !== 'string' || typeof g.name !== 'string' || !countOk(g.project_count) || !countOk(g.subgroup_count) || typeof g.capped !== 'boolean') return null;
-  return { path: g.path, id: g.id, name: g.name, created_at: g.created_at, state: g.state, project_count: g.project_count, subgroup_count: g.subgroup_count, capped: g.capped };
+// overviewRow: a row of GET .../groups/overview as this page may use it, or null. The path and the id go
+// into requests, addresses and the signed fields, so they must have the exact shape the server enforces.
+export function overviewRow(g) {
+  if (!isObj(g) || !validGroupPath(g.path) || !idOk(g.id) || typeof g.name !== 'string' || typeof g.tool_created !== 'boolean' || !countOk(g.registered_projects)) return null;
+  return { path: g.path, id: g.id, name: g.name, tool_created: g.tool_created, registered_projects: g.registered_projects };
 }
 
-// groupBlockReason: why the 삭제 button of a row is off (null: it is on).
-export function groupBlockReason(g) {
-  if (g.state === 'missing') return 'GitLab에 그룹이 없습니다';
-  if (g.state === 'changed') return '그룹이 바뀌었습니다';
-  if (g.state !== 'ok') return '지금 확인할 수 없습니다';
-  if (g.capped) return '100개 이상이라 비어 있는지 알 수 없습니다';
-  if (g.project_count > 0) return '프로젝트 ' + g.project_count + '개가 남아 있습니다';
-  if (g.subgroup_count > 0) return '하위 그룹이 남아 있습니다';
+// describeResult: the answer of GET .../groups/describe?path= for `path`, or null when it is not one.
+// The counts and the name only mean something when the state is ok.
+export function describeResult(d, path) {
+  if (!isObj(d) || d.path !== path || !GROUP_STATES.includes(d.state) || typeof d.tool_created !== 'boolean' || !countOk(d.registered_projects)) return null;
+  if (d.state !== 'ok') return { path, state: d.state, tool_created: d.tool_created, registered_projects: d.registered_projects };
+  if (!idOk(d.id) || typeof d.name !== 'string' || !countOk(d.project_count) || !countOk(d.subgroup_count) || typeof d.capped !== 'boolean') return null;
+  return { path, id: d.id, name: d.name, state: 'ok', tool_created: d.tool_created, registered_projects: d.registered_projects, project_count: d.project_count, subgroup_count: d.subgroup_count, capped: d.capped };
+}
+
+// comparePaths orders group paths segment by segment, so a group's subgroups follow it directly
+// ("team", "team/sub", "team-x"; a plain string order would put "team-x" between them).
+export function comparePaths(a, b) {
+  const x = a.split('/');
+  const y = b.split('/');
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  }
+  return x.length - y.length;
+}
+
+// groupBadges: the badges of an overview row (W-D3): 도구가 만듦, 프로젝트 N개 등록, or else 기존.
+export function groupBadges(r) {
+  const out = [];
+  if (r.tool_created) out.push(['tool', '도구가 만듦']);
+  if (r.registered_projects > 0) out.push(['projects', '프로젝트 ' + r.registered_projects + '개 등록']);
+  if (out.length === 0) out.push(['existing', '기존']);
+  return out;
+}
+
+// The filter chips: every chip keeps the rows that carry its badge.
+export const GROUP_FILTERS = [['all', '전체'], ['tool', '도구가 만듦'], ['projects', '프로젝트 있음'], ['existing', '기존']];
+
+// filterGroups: the rows of a filter and a search (part of the path or the name, any case).
+export function filterGroups(rows, filter, query) {
+  const q = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  return rows.filter((r) => (filter === 'all' || groupBadges(r).some(([k]) => k === filter)) &&
+    (q === '' || r.path.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)));
+}
+
+// groupDeleteReason: why `삭제` of a row is off (null: it is on). The overview carries no counts, so a group
+// is known to be empty only from a 개수 보기 answer (`count`) that says ok, 0 projects, 0 subgroups, not capped.
+export function groupDeleteReason(r, count) {
+  if (r.registered_projects > 0) return '이 서버에 등록된 프로젝트가 안에 있습니다';
+  if (!count || count.status !== 'ok') return GROUP_COUNT_FIRST;
+  const d = count.data;
+  if (d.state === 'missing') return 'GitLab에 그룹이 없습니다';
+  if (d.state === 'changed') return '그룹이 기록과 다릅니다';
+  if (d.state !== 'ok') return '지금 확인할 수 없습니다';
+  if (d.id !== r.id) return '그룹 번호가 목록과 다릅니다. 새로고침하세요';
+  if (d.registered_projects > 0) return '이 서버에 등록된 프로젝트가 안에 있습니다';
+  if (d.capped) return '100개 이상이라 비어 있는지 알 수 없습니다';
+  if (d.project_count > 0) return '프로젝트 ' + d.project_count + '개가 남아 있습니다';
+  if (d.subgroup_count > 0) return '하위 그룹이 남아 있습니다';
   return null;
 }
 
-// groupLastName: the name typed as the confirmation, i.e. the last segment of the path.
+// groupLastName: the last segment of a path.
 export const groupLastName = (path) => path.slice(path.lastIndexOf('/') + 1);
+
+// groupConfirmText: what the person types to confirm a delete (docs/53 API 3): the last segment for a
+// group this tool created, the whole path for any other.
+export const groupConfirmText = (row) => (row.tool_created ? groupLastName(row.path) : row.path);
 
 // groupDelRequest: the propose/apply requests of a group delete (makeFlow cfg.requestFor). The
 // provider id was checked (PROVIDER_ID_RE) before the flow started; it is checked again here.
 export function groupDelRequest(phase, sent, signed) {
   if (!PROVIDER_ID_RE.test(sent.subject)) throw new ChangeError('bad subject');
-  const base = '/api/v1/providers/' + sent.subject + '/created-groups/delete/';
+  const base = '/api/v1/providers/' + sent.subject + '/groups/delete/';
   const own = { path: sent.fields.group_path, confirm_name: sent.fields.confirm_name };
   if (phase === 'propose') return { path: base + 'propose', body: own, timeoutMs: GROUP_DELETE_PROPOSE_TIMEOUT_MS };
   return { path: base + 'apply', body: { ...own, change: signed.change, request: signed.request, issued: signed.issued, signature: signed.signature }, timeoutMs: GROUP_DELETE_APPLY_TIMEOUT_MS };
+}
+
+// The addresses of the projects screen that open a form already filled in (docs/53 W-D4; projects.js reads
+// them). Built only from a checked provider id and group path; null otherwise.
+export function newProjectHash(provider, group) {
+  if (!PROVIDER_ID_RE.test(provider) || !validOwnerField(group)) return null;
+  return '#/projects?newproject=1&provider=' + encodeURIComponent(provider) + '&group=' + encodeURIComponent(group);
+}
+export function newGroupHash(provider, parent) {
+  if (!PROVIDER_ID_RE.test(provider)) return null;
+  if (parent === undefined || parent === '') return '#/projects?newgroup=1&provider=' + encodeURIComponent(provider);
+  if (!validGroupPath(parent) || parent.split('/').length >= MAX_GROUP_DEPTH) return null;
+  return '#/projects?newgroup=1&provider=' + encodeURIComponent(provider) + '&parent=' + encodeURIComponent(parent);
+}
+
+// countText: what a 개수 보기 answer says on its row.
+export function countText(d) {
+  if (d.state === 'missing') return 'GitLab에 없습니다';
+  if (d.state === 'changed') return '기록과 다릅니다';
+  if (d.state !== 'ok') return '지금 확인할 수 없습니다';
+  if (d.capped) return '프로젝트·하위 그룹 100개 이상';
+  return '프로젝트 ' + d.project_count + '개 · 하위 그룹 ' + d.subgroup_count + '개';
 }
 
 // --- the providers screen ----------------------------------------------------
@@ -1231,10 +1316,10 @@ export function providersView(ctx) {
     edit: null, // the provider row an edit started from
     view: null,
     result: null,
-    groups: {}, // docs/52: provider id -> {status: loading|ok|failed, rows, dropped, note}
+    groupNote: null, // docs/53: {provider, note} the answer of the last group delete, above the table
   };
   let listSeq = 0;
-  let gd = null; // docs/52: the open group delete panel {provider, row, input}
+  let gd = null; // docs/53: the open inline group delete panel {provider, row: {path, id, name, tool_created}, input, ok, note}
   const gone = () => !!(ctx.signal && ctx.signal.aborted);
   const flow = makeFlow(ctx, {
     onChange: () => {
@@ -1264,49 +1349,205 @@ export function providersView(ctx) {
       st.step = 'list';
       paint();
     }
-    // docs/52: each GitLab provider's created groups, read once per list load (never polled: every read
-    // spends a slot of the person's hourly group-read limit and asks GitLab live)
+    // docs/53: a provider that is gone takes its group panel, its kept list and its delete panel with it
     if (pr.status === 'fulfilled') {
-      const ids = new Set(gitlabProviders().map((p) => p.id));
-      for (const id of Object.keys(st.groups)) if (!ids.has(id)) delete st.groups[id];
-      if (gd && !ids.has(gd.provider)) closeGroupDelete();
-      await Promise.all([...ids].map((id) => loadGroups(id)));
+      const ids = new Set(st.list.filter(actionable).map((p) => p.id));
+      for (const id of Object.keys(panels)) if (!ids.has(id) || providerOf(id).kind !== panels[id].kind) delete panels[id];
+      if (dlg && !panels[dlg.id]) dlg.api.close('gone');
+      if (gd && !ids.has(gd.provider) && !gflow.busy && gflow.phase !== 'sending') {
+        closeGroupDelete();
+        if (st.step === 'list') paint();
+      }
     }
   }
 
-  // ---- docs/52: the groups this tool created ----
-  const gitlabProviders = () => (st.list || []).filter((p) => actionable(p) && p.kind === 'gitlab');
+  // ---- docs/53: the groups panel (a drawer) and the inline signed delete ----
+  // panels[id]: what the drawer of a provider read, kept while this screen is open (새로고침 reads again):
+  // {kind, status: loading|ok|failed, rows, truncated, dropped, seq, filter, query, page, counts, countBusy, menu, note}
+  // counts[path]: {status: loading|ok|failed, data} of a 개수 보기 (only ever asked by a press, one at a time).
+  const panels = {};
+  let dlg = null; // the open drawer {id, api, host, refresh, search}
+  ctx.onLeave(() => { if (dlg) dlg.api.close('leave'); });
 
-  async function loadGroups(id) {
-    if (!PROVIDER_ID_RE.test(id)) return;
-    const prev = st.groups[id];
-    const my = (prev && prev.seq ? prev.seq : 0) + 1;
-    st.groups[id] = { status: 'loading', rows: prev ? prev.rows : [], dropped: 0, note: prev ? prev.note : null, seq: my };
-    if (st.step === 'list') paint();
+  const providerOf = (id) => (st.list || []).find((p) => actionable(p) && p.id === id) || null;
+
+  function panelState(id, kind) {
+    if (!panels[id]) {
+      panels[id] = { kind, status: 'idle', rows: [], truncated: false, dropped: 0, seq: 0, filter: 'all', query: '', page: 1, counts: {}, countBusy: null, menu: null, note: null };
+    }
+    return panels[id];
+  }
+
+  async function loadPanel(id) {
+    const ps = panels[id];
+    if (!ps || !PROVIDER_ID_RE.test(id) || ps.status === 'loading') return;
+    const my = ++ps.seq;
+    ps.status = 'loading';
+    ps.menu = null;
+    ps.note = null;
+    paintPanel();
     let body;
     let failed = false;
     try {
-      body = await ctx.get('/api/v1/providers/' + id + '/created-groups', { timeoutMs: CREATED_GROUPS_TIMEOUT_MS });
+      body = ps.kind === 'github'
+        ? await ctx.get('/api/v1/providers/' + id + '/groups', { noRetry429: true, timeoutMs: PROVIDER_TIMEOUT_MS })
+        : await ctx.get('/api/v1/providers/' + id + '/groups/overview', { noRetry429: true, timeoutMs: GROUP_OVERVIEW_TIMEOUT_MS });
     } catch {
       failed = true;
     }
-    if (gone() || !st.groups[id] || st.groups[id].seq !== my) return;
-    const g = st.groups[id];
-    if (failed || !isObj(body) || body.provider !== id || !Array.isArray(body.groups)) {
-      Object.assign(g, { status: 'failed', rows: [] });
+    if (gone() || panels[id] !== ps || ps.seq !== my) return;
+    if (ps.kind === 'github') {
+      if (failed || !isObj(body) || !Array.isArray(body.groups)) {
+        Object.assign(ps, { status: 'failed', rows: [] });
+      } else {
+        const raw = body.groups.slice(0, MAX_ROWS);
+        const rows = raw.filter((g) => isObj(g) && validGitHubOwner(g.path) && (g.kind === 'user' || g.kind === 'org')).map((g) => ({ path: g.path, kind: g.kind }));
+        Object.assign(ps, { status: 'ok', rows, truncated: body.truncated === true, dropped: raw.length - rows.length });
+      }
+    } else if (failed || !isObj(body) || body.provider !== id || !Array.isArray(body.groups)) {
+      Object.assign(ps, { status: 'failed', rows: [] });
     } else {
-      const raw = body.groups.slice(0, MAX_ROWS);
-      const rows = raw.map(createdGroupRow).filter((x) => x !== null);
-      Object.assign(g, { status: 'ok', rows, dropped: raw.length - rows.length });
+      const raw = body.groups.slice(0, GROUP_OVERVIEW_MAX);
+      const rows = raw.map(overviewRow).filter((x) => x !== null);
+      // one row per path (the first one wins), in tree order
+      const seen = new Set();
+      const uniq = rows.filter((r) => (seen.has(r.path) ? false : (seen.add(r.path), true))).sort((a, b) => comparePaths(a.path, b.path));
+      Object.assign(ps, { status: 'ok', rows: uniq, truncated: body.truncated === true || body.groups.length > GROUP_OVERVIEW_MAX, dropped: raw.length - uniq.length, counts: {}, countBusy: null });
     }
-    // an open panel whose row is gone or no longer deletable closes (unless a signed step is running)
-    if (gd && gd.provider === id && !gflow.busy && gflow.phase !== 'sending') {
-      const now = g.rows.find((r) => r.path === gd.row.path && r.id === gd.row.id);
-      if (!now || groupBlockReason(now) !== null) closeGroupDelete();
-    }
-    if (st.step === 'list') paint();
+    paintPanel();
   }
 
+  // openPanel: the drawer of a provider row (GitLab: every group; GitHub: the owners, read-only).
+  function openPanel(id) {
+    const p = providerOf(id);
+    if (!p) return;
+    if (dlg) dlg.api.close('replace');
+    const ps = panelState(id, p.kind);
+    ps.kind = p.kind;
+    ps.menu = null;
+    const gh = p.kind === 'github';
+    const host = el('div', { class: 'ui-gv', 'data-gv': id });
+    const refresh = el('button', { type: 'button', class: ['btn', 'ui-gv-refresh'], 'data-focus-key': 'gv-refresh', on: { click: () => loadPanel(id) } }, '새로고침');
+    const search = el('input', {
+      type: 'search', id: 'gv-search', class: 'ui-gv-search', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: '100',
+      placeholder: gh ? '소유자 찾기' : '경로나 이름으로 찾기', 'aria-label': gh ? '소유자 찾기' : '그룹 찾기', 'data-focus-key': 'gv-search',
+      on: { input: () => { ps.query = search.value; ps.page = 1; ps.menu = null; paintPanelKeep(); } },
+    });
+    search.value = ps.query;
+    const foot = gh ? null : el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'gv-newgroup', on: { click: () => go(newGroupHash(id)) } }, '새 그룹 만들기');
+    const back = { focus: () => { const b = findKey(ctx.root, 'gv-' + id); if (b && typeof b.focus === 'function') b.focus(); } };
+    const mine = { id, host, refresh, search, api: null };
+    dlg = mine;
+    mine.api = openDialog({
+      variant: 'drawer',
+      title: (gh ? '소유자 · ' : '그룹 · ') + id + ' (' + hostName(p.kind) + ')',
+      head: refresh,
+      body: host,
+      foot,
+      returnFocusTo: back,
+      onClose: () => { if (dlg === mine) dlg = null; if (panels[id]) panels[id].menu = null; },
+    });
+    if (ps.status === 'idle' || ps.status === 'failed') loadPanel(id);
+    else paintPanel();
+  }
+
+  // go: leave for a filled-in form of the projects screen (the drawer closes first; nothing is sent).
+  function go(hash) {
+    if (typeof hash !== 'string') return;
+    if (dlg) dlg.api.close('navigate');
+    goToRoute(hash);
+  }
+
+  function paintPanel() {
+    if (!dlg) return;
+    const ps = panels[dlg.id];
+    if (!ps) return;
+    dlg.refresh.disabled = ps.status === 'loading'; // the head is not repainted: the property, not el()
+    replaceContent(dlg.host, renderPanel(dlg.id, ps));
+  }
+
+  // paintPanelKeep: a repaint that keeps the caret of the search input (the input element itself is kept).
+  function paintPanelKeep() {
+    const doc = globalThis.document;
+    const a = doc ? doc.activeElement : null;
+    const s = dlg ? dlg.search : null;
+    const range = s && a === s && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
+    paintPanel();
+    if (range && typeof s.setSelectionRange === 'function') s.setSelectionRange(range[0], range[1]);
+    if (s && a === s && doc.activeElement !== s && typeof s.focus === 'function') s.focus();
+  }
+
+  // 개수 보기: one live read of one group, only when pressed, one at a time.
+  async function loadCount(id, path) {
+    const ps = panels[id];
+    if (!ps || ps.countBusy !== null || !validGroupPath(path) || !PROVIDER_ID_RE.test(id)) return;
+    const seq = ps.seq;
+    ps.countBusy = path;
+    ps.counts[path] = { status: 'loading' };
+    ps.menu = null;
+    ps.note = null;
+    paintPanel();
+    let d = null;
+    try {
+      d = describeResult(await ctx.get('/api/v1/providers/' + id + '/groups/describe?path=' + encodeURIComponent(path), { noRetry429: true, timeoutMs: GROUP_DESCRIBE_TIMEOUT_MS }), path);
+    } catch {
+      d = null;
+    }
+    if (gone() || panels[id] !== ps) return;
+    ps.countBusy = null;
+    if (ps.seq !== seq) return; // the list was read again meanwhile: this answer is for the old one
+    ps.counts[path] = d ? { status: 'ok', data: d } : { status: 'failed' };
+    paintPanel();
+  }
+
+  function toggleMenu(id, path) {
+    const ps = panels[id];
+    if (!ps) return;
+    ps.menu = ps.menu === path ? null : path;
+    ps.note = null;
+    paintPanel();
+    if (ps.menu !== null && dlg) {
+      const first = findAll1(dlg.host, (e) => e.getAttribute('role') === 'menuitem' && !e.hasAttribute('disabled'));
+      if (first && typeof first.focus === 'function') first.focus();
+      // the whole menu in view (it opens under its row, which may sit at the bottom of the scrolled body)
+      const menu = findAll1(dlg.host, (e) => e.getAttribute('role') === 'menu');
+      if (menu && typeof menu.scrollIntoView === 'function') menu.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function closeMenu(id, focusPath) {
+    const ps = panels[id];
+    if (!ps || ps.menu === null) return;
+    ps.menu = null;
+    paintPanel();
+    if (focusPath !== undefined && dlg) {
+      const t = findKey(dlg.host, 'gv-more-' + focusPath);
+      if (t && typeof t.focus === 'function') t.focus();
+    }
+  }
+
+  async function copyPath(id, path, target) {
+    const ps = panels[id];
+    if (!ps) return;
+    ps.menu = null;
+    paintPanel();
+    const okc = await copyText(path, target && target.parentNode ? target : null);
+    if (gone() || panels[id] !== ps) return;
+    ps.note = { path, text: okc ? '경로를 복사했습니다' : '복사하지 못했습니다. 경로를 선택해 두었으니 직접 복사하세요' };
+    paintPanel();
+  }
+
+  // startDeleteFromPanel: the drawer closes, then the inline delete panel opens on the providers screen.
+  function startDeleteFromPanel(id, r) {
+    const ps = panels[id];
+    const c = ps && ps.counts[r.path];
+    if (!ps || groupDeleteReason(r, c) !== null) return;
+    const d = c.data;
+    if (dlg) dlg.api.close('delete');
+    openGroupDelete(id, { path: r.path, id: d.id, name: d.name, tool_created: d.tool_created });
+  }
+
+  // ---- the inline delete (a signed step) ----
   const gflow = makeFlow(ctx, {
     onChange: () => { if (st.step === 'list') paintKeep(); },
     onResult: onGroupResult,
@@ -1316,7 +1557,7 @@ export function providersView(ctx) {
     requestFor: groupDelRequest,
   });
 
-  // paintKeep: a repaint that keeps the caret of the confirm-name input (the input element itself is kept).
+  // paintKeep: a repaint that keeps the caret of the confirm input (the input element itself is kept).
   function paintKeep() {
     const doc = globalThis.document;
     const a = doc ? doc.activeElement : null;
@@ -1325,18 +1566,18 @@ export function providersView(ctx) {
     if (range && typeof gd.input.setSelectionRange === 'function') gd.input.setSelectionRange(range[0], range[1]);
   }
 
-  const typedOk = () => !!gd && gd.input.value === groupLastName(gd.row.path) && validName(gd.input.value);
+  const typedOk = () => !!gd && gd.input.value === groupConfirmText(gd.row) && validGroupPath(gd.input.value);
 
   function openGroupDelete(id, row) {
-    if (gflow.busy || gflow.phase === 'sending' || !PROVIDER_ID_RE.test(id) || groupBlockReason(row) !== null) return;
+    if (gflow.busy || gflow.phase === 'sending' || !PROVIDER_ID_RE.test(id) || !validGroupPath(row.path) || !idOk(row.id) || st.step !== 'list') return;
     gflow.reset();
     const input = el('input', {
-      type: 'text', id: 'cg-typed', class: 'mono', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: String(NAME_MAX), 'data-focus-key': 'cg-typed',
+      type: 'text', id: 'cg-typed', class: 'mono', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: String(row.tool_created ? NAME_MAX : 200), 'data-focus-key': 'cg-typed',
       on: { input: () => { const now = typedOk(); if (now !== gd.ok) { gd.ok = now; paintKeep(); } } },
     });
     input.value = '';
     gd = { provider: id, row, input, ok: false, note: null };
-    if (st.groups[id]) st.groups[id].note = null;
+    st.groupNote = null;
     paint();
     if (typeof input.focus === 'function') input.focus();
   }
@@ -1348,7 +1589,7 @@ export function providersView(ctx) {
 
   function cancelGroupDelete() {
     if (gflow.phase === 'sending') return; // the signed change is out: its answer is awaited
-    const key = gd ? 'cg-del-' + gd.provider + '-' + gd.row.id : null;
+    const key = gd ? 'gv-' + gd.provider : null;
     closeGroupDelete();
     paint();
     if (key) {
@@ -1378,9 +1619,16 @@ export function providersView(ctx) {
       paintKeep();
       return;
     }
-    // the server's group is the row on screen (its path and number), or nothing is signed
-    const g = gflow.resp && gflow.resp.group;
-    if (gflow.problems.length === 0 && g !== undefined && (!isObj(g) || g.path !== row.path || g.id !== row.id)) gflow.problems.push('group');
+    // the server's group is the row on screen (its path and number) and it agrees whether this tool made it
+    // (that decides what had to be typed), or nothing is signed
+    const resp = gflow.resp || {};
+    const g = resp.group;
+    if (gflow.problems.length === 0) {
+      if (g !== undefined && (!isObj(g) || g.path !== row.path || g.id !== row.id)) gflow.problems.push('group');
+      // whether this tool made it is said at least once (on the answer or on its group row), and wherever it is said it agrees
+      const said = [resp.tool_created, isObj(g) ? g.tool_created : undefined].filter((x) => x !== undefined);
+      if (said.length === 0 || said.some((x) => x !== row.tool_created)) gflow.problems.push('tool_created');
+    }
     if (!gflow.canSign()) {
       paintKeep();
       return;
@@ -1390,17 +1638,31 @@ export function providersView(ctx) {
 
   async function onGroupResult(result) {
     const id = gd ? gd.provider : null;
+    const path = gd ? gd.row.path : null;
     if (!id) return;
     let note;
     if (result.ok) note = { error: false, text: GROUP_DEL_OK };
     else note = { error: true, text: groupDelUnknown(result.err) ? GROUP_DEL_UNKNOWN : groupDelText(result.err) };
     closeGroupDelete();
-    if (!st.groups[id]) st.groups[id] = { status: 'loading', rows: [], dropped: 0, note: null, seq: 0 };
-    st.groups[id].note = note;
-    // whatever the answer, the list is read again (a refusal may mean it changed, an unknown outcome surely may have)
-    await loadGroups(id);
-    if (st.groups[id]) st.groups[id].note = note;
+    st.groupNote = { provider: id, note };
     if (st.step === 'list') paint();
+    // whatever the answer, the group list is read again (a refusal may mean it changed, an unknown outcome surely may have)
+    const ps = panels[id];
+    if (ps) {
+      delete ps.counts[path];
+      await loadPanel(id);
+    }
+    if (st.step === 'list') paint();
+  }
+
+  function findAll1(n, pred) {
+    if (!n || n.nodeType !== 1) return null;
+    if (pred(n)) return n;
+    for (const c of n.childNodes) {
+      const f = findAll1(c, pred);
+      if (f) return f;
+    }
+    return null;
   }
 
   function findKey(n, key) {
@@ -1433,6 +1695,12 @@ export function providersView(ctx) {
     st.step = 'loading';
     paint();
     await loadAll();
+  }
+
+  // groupsAfterSave: the list again, then the drawer of the provider just saved (when it is there).
+  async function groupsAfterSave(id) {
+    await backToList();
+    if (!gone() && st.step === 'list' && providerOf(id)) openPanel(id);
   }
 
   // ---- form ----
@@ -1590,6 +1858,9 @@ export function providersView(ctx) {
     if (can) {
       actions = [
         el('div', { class: 'ui-actions' }, [
+          // docs/53 W-D1: the provider's groups (GitLab) or owners (GitHub, read-only) in a drawer
+          el('button', { type: 'button', class: ['btn', 'ui-gv-open'], 'data-focus-key': 'gv-' + p.id, on: { click: () => openPanel(p.id) } },
+            [p.kind === 'github' ? '소유자 보기' : '그룹 보기', el('span', { class: 'sr' }, ' (' + p.id + ')')]),
           el('button', { type: 'button', class: 'btn', 'data-focus-key': 'edit-' + p.id, on: { click: () => openForm(p) } }, ['수정', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
           el('button', {
             type: 'button', class: 'btn', 'data-focus-key': 'del-' + p.id, disabled: inUse, on: { click: () => startDelete(p) },
@@ -1643,70 +1914,158 @@ export function providersView(ctx) {
           el('tbody', {}, rows),
         ])])
         : null,
+      groupNoteNode(),
+      gd ? renderGroupDelete() : null,
       el('p', { class: 'note' }, '연결이 되는지는 여기서 확인하지 않습니다. 토큰은 토큰 화면에서 등록합니다'),
-      ...gitlabProviders().map(renderGroupSection),
     ]);
   }
 
-  // ---- docs/52: rendering of the created groups ----
-  const createdDay = (s) => (/^\d{4}-\d{2}-\d{2}T/.test(s) ? s.slice(0, 10) : '-');
-
-  function groupRow(id, g) {
-    const why = groupBlockReason(g);
-    const open = !!gd && gd.provider === id && gd.row.path === g.path && gd.row.id === g.id;
-    const ok = g.state === 'ok';
-    const count = (n) => (!ok ? '-' : g.capped ? '100+' : String(n));
-    return el('tr', { 'data-group': g.path }, [
-      el('td', { 'data-label': '경로', class: 'ui-gc-path' }, el('span', { class: 'ui-code', title: g.path }, inline(g.path, 200))),
-      el('td', { 'data-label': '프로젝트 수', class: 'ui-num' }, count(g.project_count)),
-      el('td', { 'data-label': '하위 그룹 수', class: 'ui-num' }, count(g.subgroup_count)),
-      el('td', { 'data-label': '만든 시각' }, el('span', { class: 'ui-time', title: inline(g.created_at, 40) }, createdDay(g.created_at))),
-      el('td', { 'data-label': '상태' }, el('span', { class: ['chip', GROUP_STATE_CHIP[g.state]], 'data-state': g.state }, GROUP_STATE_LABEL[g.state])),
-      el('td', {}, el('div', { class: ['ui-actions', 'ui-gc-actrow'] }, [
-        el('button', {
-          type: 'button', class: 'btn', 'data-focus-key': 'cg-del-' + id + '-' + g.id, disabled: why !== null || open || gflow.busy || gflow.phase === 'sending',
-          'aria-describedby': why !== null ? 'cg-why-' + id + '-' + g.id : null, on: { click: () => openGroupDelete(id, g) },
-        }, ['삭제', el('span', { class: 'sr' }, ' (' + inline(g.path, 200) + ')')]),
-        why !== null ? el('span', { class: ['note', 'ui-gc-why'], id: 'cg-why-' + id + '-' + g.id, 'data-why': 'blocked' }, why) : null,
-      ])),
-    ]);
-  }
-
-  function renderGroupSection(p) {
-    const id = p.id;
-    const g = st.groups[id] || { status: 'loading', rows: [], dropped: 0, note: null };
-    let body;
-    if (g.status === 'loading' && g.rows.length === 0) {
-      body = skeleton(2, '그룹 목록을 불러오는 중');
-    } else if (g.status === 'failed') {
-      body = el('div', { class: ['ui-actions', 'ui-gfail'] }, [
-        el('p', { class: ['note', 'err'], role: 'alert', 'data-groups-error': id }, GROUP_LIST_FAILED),
-        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'cg-retry-' + id, on: { click: () => loadGroups(id) } }, '다시 시도'),
+  // ---- docs/53: rendering of the groups panel ----
+  function renderPanel(id, ps) {
+    const gh = ps.kind === 'github';
+    if (ps.status === 'loading' && ps.rows.length === 0) return el('div', { class: 'ui-gv-body' }, [skeleton(6, gh ? '소유자 목록을 불러오는 중' : '그룹 목록을 불러오는 중')]);
+    if (ps.status === 'failed') {
+      return el('div', { class: 'ui-gv-body' }, [
+        el('div', { class: ['ui-actions', 'ui-gv-fail'] }, [
+          el('p', { class: ['note', 'err'], role: 'alert', 'data-gv-error': id }, gh ? '소유자 목록을 불러오지 못했습니다' : GROUP_LIST_FAILED),
+          el('button', { type: 'button', class: 'btn', 'data-focus-key': 'gv-retry', on: { click: () => loadPanel(id) } }, '다시 시도'),
+        ]),
       ]);
-    } else if (g.rows.length === 0) {
-      body = el('p', { class: 'note', 'data-groups-empty': id }, GROUP_LIST_EMPTY);
-    } else {
-      const cols = [['ui-gc-path', '경로'], ['ui-gc-num', '프로젝트 수'], ['ui-gc-num', '하위 그룹 수'], ['ui-gc-time', '만든 시각'], ['ui-gc-state', '상태'], ['ui-gc-act', '삭제']];
-      body = el('div', { class: 'tscroll' }, [el('table', { class: ['ptable', 'ui-table', 'ui-gtable'] }, [
-        el('caption', { class: 'sr' }, '제공자 ' + id + '에서 이 도구가 만든 그룹'),
-        el('thead', {}, [el('tr', {}, cols.map(([c, h]) => el('th', { scope: 'col', class: c }, h)))]),
-        el('tbody', {}, g.rows.map((r) => groupRow(id, r))),
-      ])]);
     }
-    return el('section', { class: ['ui-section', 'ui-gsec'], 'aria-labelledby': 'h-cg-' + id, 'data-groups': id }, [
-      el('h2', { id: 'h-cg-' + id }, ['이 도구가 만든 그룹 · ', el('span', { class: 'mono' }, inline(id, 64))]),
-      g.note ? el('p', { class: ['note', g.note.error ? 'err' : 'ok'], role: g.note.error ? 'alert' : 'status', 'data-groups-result': id }, g.note.text) : null,
-      body,
-      g.dropped > 0 ? el('p', { class: 'note' }, '서버가 보낸 항목 ' + g.dropped + '개는 모양이 맞지 않아 보이지 않습니다') : null,
-      gd && gd.provider === id ? renderGroupDelete() : null,
-      el('p', { class: ['note', 'ui-gnote'] }, GROUP_LIST_NOTE),
+    return gh ? renderOwners(id, ps) : renderGroups(id, ps);
+  }
+
+  function panelTools(id, ps, chips) {
+    return el('div', { class: 'ui-gv-tools' }, [
+      dlg ? dlg.search : null,
+      chips ? el('div', { class: 'ui-gv-chips', role: 'group', 'aria-label': '그룹 거르기' }, GROUP_FILTERS.map(([k, label]) => el('button', {
+        type: 'button', class: ['ui-gv-chip', ps.filter === k ? 'is-on' : null], 'aria-pressed': ps.filter === k ? 'true' : 'false', 'data-focus-key': 'gv-f-' + k,
+        on: { click: () => { if (ps.filter !== k) { ps.filter = k; ps.page = 1; ps.menu = null; paintPanel(); } } },
+      }, label))) : null,
     ]);
+  }
+
+  function renderOwners(id, ps) {
+    const q = ps.query.trim().toLowerCase();
+    const rows = ps.rows.filter((r) => q === '' || r.path.toLowerCase().includes(q));
+    const pg = paginate(rows, ps.page, GROUP_PAGE_SIZE);
+    return el('div', { class: 'ui-gv-body' }, [
+      panelTools(id, ps, false),
+      el('p', { class: ['note', 'ui-gv-lead'] }, '보기만 합니다. GitHub에서는 소유자(계정·조직)를 만들거나 지우지 않습니다'),
+      ps.rows.length === 0 ? el('p', { class: 'note', 'data-gv-empty': id }, OWNER_LIST_EMPTY)
+        : rows.length === 0 ? el('p', { class: 'note', 'data-gv-empty': id }, '찾는 소유자가 없습니다')
+          : el('ul', { class: 'ui-gv-list', 'aria-label': '소유자' }, pg.items.map((r) => el('li', { class: 'ui-gv-row', 'data-gv-row': r.path }, [
+            el('div', { class: 'ui-gv-main' }, [
+              el('div', { class: 'ui-gv-name' }, [
+                el('span', { class: 'ui-code', title: r.path }, r.path),
+                el('span', { class: ['chip', 'c-idle', 'ui-gv-badge'] }, r.kind === 'user' ? '내 계정' : '조직'),
+              ]),
+            ]),
+          ]))),
+      rows.length > GROUP_PAGE_SIZE ? renderPager({ ...pg, onPage: (n) => { ps.page = n; paintPanel(); } }) : null,
+      ps.truncated ? el('p', { class: 'note' }, '일부만 보입니다. 찾는 소유자가 없으면 GitHub에서 확인하세요') : null,
+      ps.dropped > 0 ? el('p', { class: 'note' }, '서버가 보낸 항목 ' + ps.dropped + '개는 모양이 맞지 않아 보이지 않습니다') : null,
+    ]);
+  }
+
+  function renderGroups(id, ps) {
+    const rows = filterGroups(ps.rows, ps.filter, ps.query);
+    const pg = paginate(rows, ps.page, GROUP_PAGE_SIZE);
+    ps.page = pg.page;
+    return el('div', { class: 'ui-gv-body' }, [
+      panelTools(id, ps, true),
+      ps.note ? el('p', { class: ['note', 'ok', 'ui-gv-status'], role: 'status' }, ps.note.text) : null,
+      ps.status === 'loading' ? el('p', { class: ['note', 'ui-gv-status'], role: 'status' }, '다시 읽는 중…') : null,
+      ps.rows.length === 0 ? el('p', { class: 'note', 'data-gv-empty': id }, GROUP_LIST_EMPTY)
+        : rows.length === 0 ? el('p', { class: 'note', 'data-gv-empty': id }, GROUP_LIST_NONE)
+          : el('ul', { class: 'ui-gv-list', 'aria-label': '그룹' }, pg.items.map((r) => groupItem(id, ps, r))),
+      rows.length > 0 ? renderPager({ ...pg, onPage: (n) => { ps.page = n; ps.menu = null; paintPanel(); } }) : null,
+      ps.truncated ? el('p', { class: 'note', 'data-gv-truncated': id }, GROUP_LIST_TRUNCATED) : null,
+      ps.dropped > 0 ? el('p', { class: 'note' }, '서버가 보낸 항목 ' + ps.dropped + '개는 모양이 맞지 않아 보이지 않습니다') : null,
+    ]);
+  }
+
+  function groupItem(id, ps, r) {
+    const depth = r.path.split('/').length;
+    const i = ps.rows.indexOf(r); // a stable, safe token for ids (a path has slashes)
+    const c = ps.counts[r.path];
+    const busy = ps.countBusy !== null;
+    let count = null;
+    if (c && c.status === 'loading') count = el('span', { class: 'note', role: 'status' }, '개수를 읽는 중…');
+    else if (c && c.status === 'failed') count = el('span', { class: ['note', 'err'] }, '개수를 읽지 못했습니다');
+    else if (c && c.status === 'ok') count = el('span', { class: ['note', 'ui-num'], 'data-gv-count': r.path }, countText(c.data));
+    const name = r.name !== '' ? inline(r.name, 200) : groupLastName(r.path);
+    return el('li', { class: ['ui-gv-row', 'ui-gv-d' + Math.min(depth - 1, 3)], 'data-gv-row': r.path, 'data-depth': String(depth) }, [
+      el('div', { class: 'ui-gv-main' }, [
+        el('div', { class: 'ui-gv-name' }, [
+          el('b', { class: 'ui-gv-title' }, name),
+          ...groupBadges(r).map(([k, label]) => el('span', { class: ['chip', k === 'tool' ? 'c-done' : k === 'projects' ? 'c-run' : 'c-idle', 'ui-gv-badge'], 'data-badge': k }, label)),
+        ]),
+        // the whole path always: it shows where a subgroup sits even when its parent is not in the list
+        el('span', { class: 'ui-code', title: r.path, 'data-gv-path': r.path }, r.path),
+        count,
+      ]),
+      el('div', { class: 'ui-gv-acts' }, [
+        el('button', {
+          type: 'button', class: ['btn', 'ui-gv-count'], 'data-focus-key': 'gv-count-' + r.path, disabled: busy,
+          on: { click: () => loadCount(id, r.path) },
+        }, [c && c.status === 'ok' ? '다시 보기' : '개수 보기', el('span', { class: 'sr' }, ' (' + r.path + ')')]),
+        el('button', {
+          type: 'button', class: ['btn', 'ui-gv-more'], 'aria-haspopup': 'menu', 'aria-expanded': ps.menu === r.path ? 'true' : 'false', 'aria-controls': ps.menu === r.path ? 'gv-menu-' + i : null,
+          'aria-label': '그룹 동작: ' + r.path, 'data-focus-key': 'gv-more-' + r.path, on: { click: () => toggleMenu(id, r.path) },
+        }, '⋯'),
+      ]),
+      ps.menu === r.path ? groupMenu(id, ps, r, i) : null,
+    ]);
+  }
+
+  function groupMenu(id, ps, r, i) {
+    const depth = r.path.split('/').length;
+    const delWhy = groupDeleteReason(r, ps.counts[r.path]);
+    const subWhy = depth >= MAX_GROUP_DEPTH ? '그룹은 4단계까지만 만들 수 있습니다' : null;
+    const item = (key, label, why, act) => el('div', { class: 'ui-gv-mi' }, [
+      el('button', {
+        type: 'button', role: 'menuitem', class: ['ui-gv-mbtn', key === 'delete' ? 'ui-danger' : null], 'data-menu': key, disabled: why !== null,
+        'aria-describedby': why !== null ? 'gv-why-' + key + '-' + i : null, on: { click: act },
+      }, label),
+      why !== null ? el('span', { class: ['note', 'ui-gv-why'], id: 'gv-why-' + key + '-' + i, 'data-why': key }, why) : null,
+    ]);
+    const pathNode = () => (dlg ? findAll1(dlg.host, (e) => e.getAttribute('data-gv-path') === r.path) : null);
+    return el('div', {
+      class: 'ui-gv-menu', role: 'menu', id: 'gv-menu-' + i, 'aria-label': '그룹 동작',
+      on: { keydown: (e) => onMenuKey(e, id, r.path) },
+    }, [
+      item('project', '이 그룹에 프로젝트 만들기', null, () => go(newProjectHash(id, r.path))),
+      item('subgroup', '하위 그룹 만들기', subWhy, () => go(newGroupHash(id, r.path))),
+      item('copy', '경로 복사', null, () => copyPath(id, r.path, pathNode())),
+      item('delete', '삭제', delWhy, () => startDeleteFromPanel(id, r)),
+    ]);
+  }
+
+  // the menu's keys: arrows move between its enabled items, Escape closes the menu only (not the drawer)
+  function onMenuKey(e, id, path) {
+    if (e.key === 'Escape') {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      if (typeof e.stopPropagation === 'function') e.stopPropagation();
+      closeMenu(id, path);
+      return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const menu = e.currentTarget;
+    if (!menu || !menu.childNodes) return;
+    const items = [];
+    for (const mi of menu.childNodes) for (const b of mi.childNodes) if (b.getAttribute && b.getAttribute('role') === 'menuitem' && !b.hasAttribute('disabled')) items.push(b);
+    if (items.length === 0) return;
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    const at = items.indexOf(globalThis.document.activeElement);
+    const next = e.key === 'ArrowDown' ? (at + 1) % items.length : (at - 1 + items.length) % items.length;
+    items[next].focus();
   }
 
   // the inline delete panel (a signed step: never a dialog, docs/51 D-8)
   function renderGroupDelete() {
     const row = gd.row;
-    const last = groupLastName(row.path);
+    const want = groupConfirmText(row);
     const sending = gflow.phase === 'sending';
     let status = null;
     if (gflow.phase === 'proposing') status = el('p', { class: 'note', role: 'status' }, '서버에 삭제 내용을 확인하는 중…');
@@ -1715,17 +2074,21 @@ export function providersView(ctx) {
     else if (gflow.phase === 'confirm' && !gflow.signer && gflow.signerNote) status = el('p', { class: ['note', 'err'], role: 'alert' }, gflow.signerNote);
     else if (gflow.phase === 'confirm' && !supported()) status = el('p', { class: ['note', 'err'], role: 'alert' }, waText('unsupported'));
     const note = gd.note || gflow.note;
-    return el('div', { class: ['ui-panel', 'ui-gdel', 'form'], role: 'region', 'aria-labelledby': 'h-cg-del', 'data-panel': 'group-delete' }, [
-      el('h3', { id: 'h-cg-del' }, '그룹 삭제 확인'),
+    return el('div', { class: ['ui-panel', 'ui-gdel', 'form'], role: 'region', 'aria-labelledby': 'h-cg-del', 'data-panel': 'group-delete', 'data-provider': gd.provider }, [
+      el('h3', { id: 'h-cg-del' }, ['그룹 삭제 확인 · ', el('span', { class: 'mono' }, gd.provider)]),
       el('ul', { class: ['pfacts', 'cfacts'], 'aria-label': '지울 그룹' }, [
         li('그룹 이름', inline(row.name, 200), { 'data-field': 'name' }),
-        li('경로', inline(row.path, 200), { 'data-field': 'group_path' }),
+        li('경로', row.path, { 'data-field': 'group_path' }),
         li('그룹 번호', String(row.id), { 'data-field': 'group_id' }),
         li('내용', '프로젝트 0개 · 하위 그룹 0개', { 'data-field': 'empty' }),
+        li('만든 곳', row.tool_created ? '이 도구가 만든 그룹' : '이 도구가 만들지 않은 그룹', { 'data-field': 'origin' }),
       ]),
+      row.tool_created ? null : el('p', { class: ['note', 'err', 'ui-gdel-warn'], role: 'note', 'data-warn': 'existing' }, GROUP_DEL_WARN_EXISTING),
       el('p', { class: 'hint' }, 'GitLab은 삭제 요청을 받은 뒤 잠시 뒤에 그룹을 지웁니다. 되돌릴 수 없습니다'),
       el('div', { class: 'field' }, [
-        el('label', { for: 'cg-typed' }, ['확인을 위해 그룹 이름 ', el('b', { class: 'mono' }, last), ' 을(를) 글자 그대로 입력하세요']),
+        el('label', { for: 'cg-typed' }, row.tool_created
+          ? ['확인을 위해 그룹 이름 ', el('b', { class: 'mono' }, want), ' 을(를) 글자 그대로 입력하세요']
+          : ['확인을 위해 전체 경로 ', el('b', { class: 'mono' }, want), ' 을(를) 글자 그대로 입력하세요']),
         gd.input,
       ]),
       status,
@@ -1736,6 +2099,17 @@ export function providersView(ctx) {
         }, '패스키로 승인'),
         el('button', { type: 'button', class: 'btn', 'data-focus-key': 'cg-cancel', disabled: sending, on: { click: cancelGroupDelete } }, '취소'),
       ]),
+    ]);
+  }
+
+  // the answer of the last group delete, with the way back to that provider's groups
+  function groupNoteNode() {
+    const g = st.groupNote;
+    if (!g) return null;
+    const p = providerOf(g.provider);
+    return el('div', { class: ['ui-actions', 'ui-gv-result'] }, [
+      el('p', { class: ['note', g.note.error ? 'err' : 'ok'], role: g.note.error ? 'alert' : 'status', 'data-groups-result': g.provider }, g.note.text),
+      p ? el('button', { type: 'button', class: 'btn', 'data-focus-key': 'gv-again', on: { click: () => openPanel(g.provider) } }, '그룹 보기') : null,
     ]);
   }
 
@@ -1820,7 +2194,14 @@ export function providersView(ctx) {
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-providers' }, title),
       el('p', { class: kind === 'error' ? ['note', 'err'] : ['note', 'ok'], role: kind === 'error' ? 'alert' : 'status', 'data-result': kind }, body),
-      kind === 'pending' ? null : el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로')]),
+      kind === 'pending' ? null : el('p', { class: 'ui-actions' }, [
+        el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로'),
+        // docs/53 W-D5: straight to the groups (or owners) of the provider just added or changed
+        kind === 'ok' && s.action === ACTION_SET_PROVIDER && PROVIDER_ID_RE.test(s.subject) && PROVIDER_KINDS.includes(s.fields.kind)
+          ? el('button', { type: 'button', class: 'btn', 'data-focus-key': 'gv-after', on: { click: () => groupsAfterSave(s.subject) } },
+            s.fields.kind === 'github' ? '이 제공자의 소유자 보기' : '이 제공자의 그룹 보기')
+          : null,
+      ]),
     ]);
   }
 
