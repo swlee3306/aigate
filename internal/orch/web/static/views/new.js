@@ -10,6 +10,7 @@ import {
 } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
+import { skeleton } from '../ui.js';
 
 // MaxPromptBytes of the server (api.MaxPromptBytes): UTF-8 bytes, headers included.
 export const PROMPT_MAX_BYTES = 64 * 1024;
@@ -444,14 +445,17 @@ function renderNewForm(env) {
     hint ? el('small', { class: 'hint', id: id + '-hint' }, hint) : null,
   ]);
   const root = el('div', { class: 'ws' }, [
-    el('div', { class: ['panel', 'canvas', 'form'] }, [
-      el('h1', { id: 'h-new' }, '새 작업'),
-      el('p', { class: 'lead' }, '네 칸을 채우면 고정 템플릿으로 프롬프트를 만듭니다. 아래 미리보기가 그대로 전송됩니다'),
-      el('p', { class: 'row' }, [
-        el('a', { class: 'btn', href: '#/new/plan', 'data-focus-key': 'to-plan' }, 'AI로 계획서 만들기'),
-        el('span', { class: 'note' }, '한 줄만 적으면 AI가 체크리스트 계획서를 만듭니다.'),
+    el('div', { class: ['panel', 'canvas', 'form', 'ui-form-page'] }, [
+      // docs/51 D-4: title and its lines on the left, the other way to start on the right
+      el('div', { class: 'ui-page-head' }, [
+        el('div', {}, [
+          el('h1', { id: 'h-new' }, '새 작업'),
+          el('p', { class: 'ui-sub' }, '네 칸을 채우면 고정 템플릿으로 프롬프트를 만듭니다. 아래 미리보기가 그대로 전송됩니다'),
+          el('p', { class: ['ui-sub', 'hint'] }, '한 줄만 적으면 AI가 체크리스트 계획서를 만듭니다.'),
+        ]),
+        el('div', { class: 'ui-actions' }, [el('a', { class: 'btn', href: '#/new/plan', 'data-focus-key': 'to-plan' }, 'AI로 계획서 만들기')]),
       ]),
-      el('div', { class: 'sec' }, [
+      el('div', { class: 'ui-section' }, [
         el('h2', {}, '어디에'),
         labeled('f-repo', '저장소', h.repo),
         el('div', { class: 'field' }, [
@@ -466,16 +470,16 @@ function renderNewForm(env) {
           labeled('f-agent', '에이전트', h.agent),
         ]),
       ]),
-      el('div', { class: 'sec' }, [
+      el('div', { class: 'ui-section' }, [
         el('h2', {}, '무엇을'),
         ...FIELDS.map((f) => labeled(f.id, f.label, h.fields[f.key], f.hint)),
       ]),
-      el('div', { class: 'sec' }, [
+      el('div', { class: 'ui-section' }, [
         el('h2', {}, '전송될 프롬프트'),
         h.preview,
         h.count,
         h.problem,
-        el('div', { class: 'row' }, [h.submit, el('a', { class: 'btn', href: '#/tasks' }, '취소')]),
+        el('div', { class: 'ui-actions' }, [h.submit, el('a', { class: 'btn', href: '#/tasks' }, '취소')]),
         h.result,
       ]),
     ]),
@@ -497,7 +501,10 @@ function renderNewForm(env) {
 export async function newView(ctx) {
   ctx.setCrumb('새 작업');
   const navigate = ctx.navigate || defaultNavigate;
-  ctx.root.append(el('p', { class: 'lead' }, '불러오는 중…'));
+  ctx.root.append(el('div', { class: ['panel', 'canvas'] }, [
+    el('div', { class: 'ui-page-head' }, el('div', {}, [el('h1', { id: 'h-new' }, '새 작업'), el('p', { class: 'ui-sub' }, '불러오는 중…')])),
+    skeleton(6, '저장소 목록을 불러오는 중'),
+  ]));
   let busy = false;
   async function load() {
     if (busy) return;

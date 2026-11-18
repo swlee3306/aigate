@@ -39,6 +39,7 @@ export function foldBanner(opts) {
   // the detail nodes are built once and moved between paints of the fold (their buttons keep their handlers)
   const detail = el('div', { class: 'ui-fold-detail' }, opts.detail);
   // a toggle redraws the fold's own two children through el() (no attribute is ever set by hand)
+  let last = null; // the toggle as last drawn: it keeps the focus after a redraw
   const parts = () => {
     const toggle = el('button', {
       type: 'button', class: ['btn', 'ui-fold-toggle'], 'aria-expanded': open ? 'true' : 'false', 'aria-controls': bodyId,
@@ -49,11 +50,11 @@ export function foldBanner(opts) {
           st.open = open;
           clear(box);
           box.append(...parts());
-          const t = box.firstChild && box.firstChild.lastChild;
-          if (t && typeof t.focus === 'function') t.focus();
+          if (typeof last.focus === 'function') last.focus();
         },
       },
     }, [open ? '접기' : '자세히', el('span', { class: 'sr' }, ' (' + count + '개)')]);
+    last = toggle;
     return [
       el('div', { class: 'ui-fold-head' }, [el('p', { class: 'ui-fold-sum' }, opts.summary), toggle]),
       el('div', { class: 'ui-fold-body', id: bodyId, hidden: !open }, detail),

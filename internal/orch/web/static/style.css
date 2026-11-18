@@ -675,4 +675,9 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-ptable .ui-pc-line:first-child { display: inline; }
   .ui-fold-list > li { flex-direction: column; align-items: stretch; }
 }
+/* new task and AI plan forms: sections 24 apart (D-2), the last field of a section adds no extra gap */
+.form .ui-section > .field:last-child, .form .ui-section > .row:last-child > .field { margin-bottom: 0; }
+.form .ui-section > .ui-actions { margin-top: var(--sp-3); }
+.form .ui-section > h2 + .ui-actions { margin-top: 0; }
+.ui-page-head .ui-sub.hint { margin-top: var(--sp-1); font-size: var(--fs-xs); color: var(--faint); }
 /* ---- end phase 3 ---- */

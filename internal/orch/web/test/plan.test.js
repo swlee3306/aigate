@@ -2,7 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { findAll, allElements } from './dom-stub.js';
-import { fakeCtx, apiError } from './fake-ctx.js';
+import { fakeCtx, apiError, doc } from './fake-ctx.js';
+
+// docs/51 phase 3: the discard question is a dialog attached to the document body
+const dlgs = () => doc.body.children.filter((c) => (c.getAttribute('class') || '').split(/\s+/).includes('ui-dialog-backdrop'));
+const inDlg = (label) => dlgs().map((d) => btn(d, label)).find(Boolean);
 
 const fx = (n) => JSON.parse(readFileSync(new URL('./fixtures/' + n, import.meta.url), 'utf8'));
 
@@ -509,12 +513,15 @@ test('TestLeavePromptWarnsBeforeDiscarding', async () => {
   assert.ok(discard);
   click(discard);
   assert.deepEqual(ctx.nav, [], 'nothing happens on the first click');
-  assert.match(text(ctx.root), /계획서를 버릴까요/);
-  click(btn(ctx.root, '계속 편집'));
+  assert.equal(dlgs().length, 1);
+  assert.match(text(dlgs()[0]), /계획서를 버릴까요/);
+  click(inDlg('계속 편집'));
+  assert.equal(dlgs().length, 0);
   assert.deepEqual(ctx.nav, []);
   assert.equal(ctx.guard(), true);
   click(byId(ctx.root, 'p-discard'));
-  click(btn(ctx.root, '버리기'));
+  click(inDlg('버리기'));
+  assert.equal(dlgs().length, 0);
   assert.deepEqual(ctx.nav, ['#/new']);
   assert.equal(ctx.guard(), false, 'after the person agrees, the guard is off');
   assert.equal(listeners('beforeunload').length, before);
@@ -716,7 +723,7 @@ test('TestPlanNavigatesThroughLocationWithoutCtxNavigate', async () => {
   assert.equal(ctx.navigate, undefined);
   await toChecklist(ctx);
   click(byId(ctx.root, 'p-discard'));
-  click(btn(ctx.root, '버리기'));
+  click(inDlg('버리기'));
   assert.equal(globalThis.location.hash, '#/new', 'discard lands on #/new');
   assert.equal(ctx.guard(), false);
 
@@ -808,4 +815,32 @@ test('the preview shows a fixed label per why code and never raw server text', a
   const ok = await mount();
   await toPreview(ok);
   assert.match(text(ok.root), /작은 저장소: 전체 파일 · 120 바이트/);
+});
+
+// docs/51 phase 3 (D-8): the discard question is an openDialog confirmation. ESC and the dialog's
+// "계속 편집" keep the plan (nothing navigates, the guard stays on); a second click never opens a
+// second dialog; leaving the screen closes it; the plan's own text never reaches the dialog as markup.
+test('TestPlanDiscardIsADialog', async () => {
+  const ctx = await mount();
+  await toChecklist(ctx);
+  const opener = byId(ctx.root, 'p-discard');
+  click(opener);
+  click(opener);
+  assert.equal(dlgs().length, 1, 'one dialog');
+  const box = dlgs()[0];
+  const dialog = findAll(box, (e) => e.getAttribute('role') === 'dialog')[0];
+  assert.ok(dialog.getAttribute('aria-labelledby'));
+  assert.equal(findAll(box, (e) => e.getAttribute('data-focus-key') === 'p-discard-yes').length, 0, 'no inline confirm controls');
+  // the main (danger) action is the last button of the foot
+  const foot = findAll(box, (e) => (e.getAttribute('class') || '').includes('ui-dialog-foot'))[0];
+  assert.deepEqual(foot.children.map(text), ['계속 편집', '버리기']);
+  for (const f of dialog.listeners.keydown || []) f({ key: 'Escape', preventDefault() {} });
+  assert.equal(dlgs().length, 0, 'ESC closes');
+  assert.deepEqual(ctx.nav, []);
+  assert.equal(ctx.guard(), true, 'the plan is still held');
+  assert.equal(doc.activeElement, opener, 'focus back on the button that opened it');
+  for (const e of allElements(ctx.root)) assert.ok(!['IMG', 'SCRIPT'].includes(e.tagName));
+  click(byId(ctx.root, 'p-discard'));
+  ctx.leave();
+  assert.equal(dlgs().length, 0, 'leaving closes it');
 });
