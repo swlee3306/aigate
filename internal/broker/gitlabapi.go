@@ -47,7 +47,9 @@ import (
 // gitlab_shared_key.go: list the instance deploy keys, enable one on a project
 // and set its can_push there; that PUT row is the GitLab client's only PUT.
 // docs/50 adds gitlabMemberRows in gitlab_member.go: read ONE member of a
-// project by numeric ids.)
+// project by numeric ids. docs/52 adds gitlabGroupRows in gitlab_group.go:
+// count a group's projects and subgroups, and DELETE one group by numeric id,
+// the only group delete; still no group update.)
 //
 // Why the repository files API and not POST .../repository/commits: the
 // official Commits API page says nothing about an EMPTY repository, and a
@@ -371,8 +373,9 @@ var allowlist = []allowEntry{
 //	GET    /projects/{id}/deploy_keys           list the project's deploy keys (to find ours; read only)
 //	DELETE /projects/{id}/deploy_keys/{key_id}  take ONE key off THIS project
 //
-// There is no global deploy key delete (/deploy_keys/...), no group, user, token
-// or member delete. (GitLab itself removes a key record that no project uses any
+// There is no global deploy key delete (/deploy_keys/...), no user, token or
+// member delete, and no group delete here (docs/52's one group DELETE row is
+// in gitlabGroupRows). (GitLab itself removes a key record that no project uses any
 // more when it is taken off its last project; the client never asks for that.)
 var gitlabDeleteRows = []allowEntry{
 	al("DELETE", `projects/`+reID),
@@ -433,6 +436,7 @@ func allowed(method, path string, q url.Values) bool {
 	rows := append(append([]allowEntry(nil), allowlist...), gitlabDeleteRows...)
 	rows = append(rows, gitlabSharedKeyRows...)
 	rows = append(rows, gitlabMemberRows...)
+	rows = append(rows, gitlabGroupRows...)
 	for _, e := range append(rows, gitlabMRRows...) {
 		if e.method != method || !e.path.MatchString(path) {
 			continue
