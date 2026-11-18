@@ -1069,3 +1069,8 @@ API(실제 응답 바이트):
 - 프로젝트 이름 제안은 응답의 `name`(GitLab은 표시 이름이라 공백 등이 섞임)이 아니라 경로의 마지막 구간에서 기존 폼과 같은 `suggestProjectName`으로 만든다. 지시의 "`_`·`.` 유지"는 프로젝트 이름 규칙(소문자·숫자·하이픈)과 맞지 않아 기존 규칙을 따랐다(항상 유효한 이름이 나온다).
 - 화면을 떠나면(취소·결과 뒤) 읽은 행은 버린다(연결 뒤 `이미 추가됨`이 낡지 않게). 고른 제공자·검색어는 남긴다.
 - 실제 API는 Go 쪽이 아직 없으므로 404면 "서버가 아직 이 목록을 지원하지 않습니다. 경로를 직접 입력하세요"를 보인다.
+
+### 서버 반영: 그룹 패널 + 저장소 선택기 (2026-11-18 15:47 KST)
+main(`3ebcefb`: docs/53 그룹 패널 Go·웹, docs/54 저장소 선택기 Go·웹)를 broker와 orchd에 반영(실행 중 작업 0개 확인 후). broker `f2eb9357…` → `38bdee92…`(새 바이너리 `-check` 서비스 사용자로 통과 후 교체·재시작), orchd `2d08dab1…` → `ae4e5e51…`. 등록부는 v7 그대로(마이그레이션 없음, providers 2·projects 5), 정책 해시 `2a98350f…`·`broker.json`·정책 불변, 백업 `/root/backup-gp31/`(`orch-broker.before`, `orchd.before`, `registry.json.before`, `broker.json.before`). broker·orchd active. 되돌리기: 백업 두 바이너리를 복원하고 broker, orchd 순으로 재시작(등록부는 v7 그대로라 복원할 것 없음).
+**읽기 전용 실서버 확인(orchd 소켓)**: GitLab `groups/overview` → 그룹 2개(`example-group` id 10, `orch-test` id 28; 관리자 토큰이라 권한 필터 없이 전체가 보임, `orch-test`의 `registered_projects` 1), `groups/describe?path=orch-test` → `state ok`, `project_count 1`(비어 있지 않아 삭제 불가), `repos` → GitLab 12개(소문자 경로, `private/archived` null, `added` false; 검색 `sample-app` 8개), GitHub 27개(`private`/`archived` 값이 실제로 들어옴), GitHub 제공자의 그룹 overview는 `not_supported_for_provider`, 허용 밖 쿼리(`membership=true`)는 400 `bad_request`.
+못 본 것: 화면 쪽(그룹 보기 패널, 그룹 만들기→삭제, 저장소 선택→연결 폼)은 사용자가 콘솔에서 확인, GitLab 검색에 공백이 든 경우, 일반 사용자 토큰 가시 범위.
