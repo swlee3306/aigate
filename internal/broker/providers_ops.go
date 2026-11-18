@@ -274,9 +274,15 @@ func (s *Server) setProviderHandler(ctx context.Context, raw json.RawMessage) (a
 	return map[string]any{"id": p.ID, "kind": p.Kind, "base_url": p.BaseURL, "ssh_url": p.SSHURL, "token_ref": p.TokenRef}, nil
 }
 
+// providerReferenced: a project or a group record (docs/52) names provider id.
 func providerReferenced(r *Registry, id string) bool {
 	for _, p := range r.Projects {
 		if p.Provider != nil && *p.Provider == id {
+			return true
+		}
+	}
+	for _, g := range r.Groups {
+		if g.Provider == id {
 			return true
 		}
 	}
