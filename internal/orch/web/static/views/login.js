@@ -136,10 +136,10 @@ export function loginView(ctx) {
     return el('div', { class: 'ask', role: 'status' }, [
       el('p', {}, [el('b', { class: 'k' }, '대기 중'), ': 패스키를 서버의 대기 목록에 올렸습니다. 아직 로그인이나 서명에 쓸 수 없습니다.']),
       el('p', { class: 'note' }, '관리자가 서버에서 지문을 확인하고 아래 명령으로 활성화해야 합니다.'),
-      el('dl', {}, [
-        el('dt', {}, 'ID'), el('dd', { class: 'mono' }, r.id),
+      el('dl', { class: 'ui-kv' }, [
+        el('dt', {}, 'ID'), el('dd', {}, el('span', { class: ['mono', 'ui-code-wrap'] }, r.id)),
         el('dt', {}, '라벨'), el('dd', {}, inline(r.label, 64) || '-'),
-        el('dt', {}, '지문'), el('dd', { class: 'mono' }, r.fingerprint),
+        el('dt', {}, '지문'), el('dd', {}, el('span', { class: ['mono', 'ui-code-wrap'] }, r.fingerprint)),
       ]),
       el('div', { class: 'cmd' }, [el('code', {}, cmd), copyButton(cmd)]),
     ]);
@@ -154,17 +154,23 @@ export function loginView(ctx) {
     });
     codeInput.value = codeDraft;
     const canLogin = ok && !st.busy && !!st.signers && st.picked >= 0 && st.picked < st.signers.length;
-    replaceContent(ctx.root, el('div', { class: ['panel', 'canvas', 'login'] }, [
-      el('h1', { id: 'h-login' }, '로그인'),
-      el('p', { class: 'lead' }, '등록된 패스키로 로그인합니다. 승인 서명은 매번 따로 합니다'),
-      el('section', { class: 'sec', 'aria-labelledby': 'h-pk' }, [
+    replaceContent(ctx.root, el('div', { class: ['panel', 'canvas', 'login', 'ui-login'] }, [
+      el('div', { class: 'ui-page-head' }, [
+        el('div', {}, [
+          el('h1', { id: 'h-login' }, '로그인'),
+          el('p', { class: ['lead', 'ui-sub'] }, '등록된 패스키로 로그인합니다. 승인 서명은 매번 따로 합니다'),
+        ]),
+      ]),
+      el('section', { class: ['sec', 'ui-section'], 'aria-labelledby': 'h-pk' }, [
         el('h2', { id: 'h-pk' }, '패스키 고르기'),
         passkeyList(),
-        el('button', { type: 'button', class: 'btn primary', 'data-focus-key': 'login', disabled: !canLogin, on: { click: doLogin } },
-          '패스키로 로그인'),
+        el('div', { class: 'ui-actions' }, [
+          el('button', { type: 'button', class: 'btn primary', 'data-focus-key': 'login', disabled: !canLogin, on: { click: doLogin } },
+            '패스키로 로그인'),
+        ]),
         statusLine(st.loginMsg),
       ]),
-      el('section', { class: 'sec', 'aria-labelledby': 'h-enroll' }, [
+      el('section', { class: ['sec', 'ui-section'], 'aria-labelledby': 'h-enroll' }, [
         el('h2', { id: 'h-enroll' }, '새 패스키 등록'),
         el('p', { class: 'note', id: 'enroll-help' },
           '관리자가 orch admin enroll 로 받은 8자리 코드를 입력하세요. 활성화 전까지는 쓸 수 없습니다'),
