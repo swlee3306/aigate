@@ -268,3 +268,73 @@ func (c *Client) CreatedGroups(ctx context.Context, provider string) (*CreatedGr
 	}
 	return &v, nil
 }
+
+// docs/53: the groups panel. Both are unsigned reads at GitLab.
+const (
+	OpListProviderGroups = "list_provider_groups"
+	OpDescribeGroup      = "describe_group"
+)
+
+func init() {
+	// A little above the broker's own 60 s and 30 s.
+	defaultTimeouts[OpListProviderGroups] = 70 * time.Second
+	defaultTimeouts[OpDescribeGroup] = 40 * time.Second
+}
+
+// ProviderGroupList is the `list_provider_groups` reply: every group the
+// provider's token can see.
+type ProviderGroupList struct {
+	Provider  string             `json:"provider"`
+	Groups    []ProviderGroupRow `json:"groups"`
+	Truncated bool               `json:"truncated"`
+}
+
+// ProviderGroupRow is one group of the list.
+type ProviderGroupRow struct {
+	Path               string `json:"path"`
+	Name               string `json:"name"`
+	ID                 int64  `json:"id"`
+	ToolCreated        bool   `json:"tool_created"`
+	RegisteredProjects int    `json:"registered_projects"`
+}
+
+// GroupDescription is the `describe_group` reply: one group read live (state
+// ok, missing, changed or unknown; name and counts only meaningful for ok).
+type GroupDescription struct {
+	Path               string `json:"path"`
+	Name               string `json:"name"`
+	ID                 int64  `json:"id"`
+	State              string `json:"state"`
+	ToolCreated        bool   `json:"tool_created"`
+	RegisteredProjects int    `json:"registered_projects"`
+	ProjectCount       int    `json:"project_count"`
+	SubgroupCount      int    `json:"subgroup_count"`
+	Capped             bool   `json:"capped"`
+}
+
+// ProviderGroups reads every group the provider's token can see (no
+// signature, no side effect).
+func (c *Client) ProviderGroups(ctx context.Context, provider string) (*ProviderGroupList, *OpError) {
+	res, oerr := c.Do(ctx, OpListProviderGroups, map[string]any{"provider": provider})
+	if oerr != nil {
+		return nil, oerr
+	}
+	var v ProviderGroupList
+	if err := json.Unmarshal(res, &v); err != nil {
+		return nil, unavailable()
+	}
+	return &v, nil
+}
+
+// DescribeGroup reads one group live (no signature, no side effect).
+func (c *Client) DescribeGroup(ctx context.Context, provider, path string) (*GroupDescription, *OpError) {
+	res, oerr := c.Do(ctx, OpDescribeGroup, map[string]any{"provider": provider, "path": path})
+	if oerr != nil {
+		return nil, oerr
+	}
+	var v GroupDescription
+	if err := json.Unmarshal(res, &v); err != nil {
+		return nil, unavailable()
+	}
+	return &v, nil
+}
