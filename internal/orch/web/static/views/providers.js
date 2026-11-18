@@ -349,6 +349,10 @@ function checkField(action, name, v) {
     case ACTION_DELETE_REMOTE_REPO + '.remote_id': return ok(REMOTE_ID_RE.test(v));
     case ACTION_DELETE_REMOTE_REPO + '.confirm_name': return ok(validConfirmName(v));
     case ACTION_CLEAR_ORPHAN + '.project': return ok(validOrphanProject(v));
+    // docs/52 G-D4 (registrymsg: ValidGroupPath, ValidRemoteID, ValidName)
+    case ACTION_DELETE_GROUP + '.group_path': return ok(validGroupPath(v));
+    case ACTION_DELETE_GROUP + '.group_id': return ok(REMOTE_ID_RE.test(v));
+    case ACTION_DELETE_GROUP + '.confirm_name': return ok(validName(v));
     default: return ok(false);
   }
 }
@@ -754,6 +758,7 @@ function mentions(sent, full, key) {
     case ACTION_DELETE_REMOTE_REPO: return [f.remote_path, f.confirm_name];
     case ACTION_REMOVE_DEPLOY_KEY: return [sent.subject, f.remote_path];
     case ACTION_CLEAR_ORPHAN: return [sent.subject, f.project];
+    case ACTION_DELETE_GROUP: return [sent.subject, f.group_path, f.group_id, f.confirm_name];
     default: return [f.provider, f.group_path, sent.subject, f.template, f.description === '' ? '(없음)' : f.description, key ? key.fingerprint : ''];
   }
 }
