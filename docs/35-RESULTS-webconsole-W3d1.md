@@ -927,3 +927,8 @@ CSP 확인: `style-src 'self'`(`internal/orch/api/secure.go`)는 `style` 속성�
 - 잘린 칸 판정은 tasks와 같이 글자 수 기준(실제 넘침 측정 없음). 1280에서는 다 보이는 경로도 단추일 수 있다.
 - 모의 서버 정책이 모든 스위치를 막아서, 스위치 끄기 대화상자 캡처는 브라우저 안에서 `/policy` 응답만 바꿔 끼워 찍었다(파일은 안 바꿈).
 - 서명 화면(확인·결과)과 등록·만들기 폼의 제목/리드 배치는 이번에 바꾸지 않았다(보안 시험이 가정하는 DOM, 화면 구조 유지).
+
+### 서버 반영: 콘솔 UI 개선 1~4단계 (2026-11-18 09:47 KST)
+main(`757fca7`: ui-foundation `5e95dc1`, ui-tasks `e006d71`, ui-approvals `3c2689d`, ui-projects, docs/51)의 웹 자산을 orchd에 포함해 교체. orchd만 교체(실행 중 작업 0개 확인 후): `ba6d2ccb…` → `d6b164b8…`, 백업 `/root/backup-ui29/orchd.before`. broker `81703fce…`·등록부 `a306f89f`·정책 해시 `2a98350f…`·설정 불변, orchd·broker active, API 200, 콘솔 200, 서버가 새 `style.css`(토큰·phase 3/4 블록)와 `ui.js`를 내보냄. 되돌리기: 백업 orchd를 `/usr/local/lib/aigate/orchd`로 복원하고 orchd 재시작.
+반영 전 병합본 점검: 웹 시험 412/412, `go test ./internal/orch/web ./internal/orch/api ./internal/broker ./cmd/... -race` 통과, gofmt·vet(+linux) 통과, 10개 화면 × 3개 폭(1280·1024·390) 가로 넘침 0(`getBoundingClientRect`/`scrollWidth`로 확인). 병합 중 충돌: docs/35·style.css 끝 블록(둘 다 남김), phase 4 시험이 자기 CSS 블록을 파일 끝까지 읽어 phase 3 블록의 `48px`를 잡던 것을 "다음 phase 마커까지"만 읽도록 수정(두 시험 모두).
+알려 둔 사소한 점: 서버 상태 화면의 `볼륨 개수` 행 글이 가운데 정렬로 보임, 제공자 표의 긴 API 주소가 도메인 중간에서 줄바꿈됨(`ui-code-wrap`).
