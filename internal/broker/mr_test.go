@@ -141,7 +141,7 @@ func TestCreateMRHappyPath(t *testing.T) {
 		t.Fatalf("title %q", title)
 	}
 	desc, _ := body["description"].(string)
-	for _, w := range []string{"12", "orch/12", strings.Repeat("a", 40), "pass", "orch는 이 PR을 병합하지 않습니다"} {
+	for _, w := range []string{"12", "orch/12", strings.Repeat("a", 40), "pass", "orch는 이 MR을 병합하지 않습니다"} {
 		if !strings.Contains(desc, w) {
 			t.Fatalf("description lacks %q: %s", w, desc)
 		}

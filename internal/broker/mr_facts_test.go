@@ -12,12 +12,12 @@ import (
 const factHead = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func wantNoFactsBody(verdict string) string {
-	return "orch가 작업 12번에 대해 만든 Draft PR입니다.\n\n" +
+	return "orch가 작업 12번에 대해 만든 Draft MR입니다.\n\n" +
 		"- 브랜치: `orch/12`\n" +
 		"- 커밋: `" + factHead + "`\n" +
 		"- 게이트 판정: " + verdict + "\n" +
 		"\n확인할 점\n" +
-		"- 병합은 사람이 합니다. orch는 이 PR을 병합하지 않습니다.\n"
+		"- 병합은 사람이 합니다. orch는 이 MR을 병합하지 않습니다.\n"
 }
 
 func goodFacts() map[string]any {
@@ -79,7 +79,7 @@ func TestMRKoreanBodyWithFacts(t *testing.T) {
 	a := m.args()
 	a["verdict"] = "ok"
 	a["facts"] = goodFacts()
-	want := "orch가 작업 12번에 대해 만든 Draft PR입니다.\n\n" +
+	want := "orch가 작업 12번에 대해 만든 Draft MR입니다.\n\n" +
 		"- 브랜치: `orch/12`\n" +
 		"- 커밋: `" + factHead + "`\n" +
 		"- 게이트 판정: 통과(ok)\n" +
@@ -91,7 +91,7 @@ func TestMRKoreanBodyWithFacts(t *testing.T) {
 		"- 보호 파일 변경: 사람이 승인했습니다\n" +
 		"\n확인할 점\n" +
 		"- 시험과 설정 파일이 약해지지 않았는지 변경 내용에서 확인하세요.\n" +
-		"- 병합은 사람이 합니다. orch는 이 PR을 병합하지 않습니다.\n"
+		"- 병합은 사람이 합니다. orch는 이 MR을 병합하지 않습니다.\n"
 	if d := m.mrDescription(t, a); d != want {
 		t.Fatalf("body:\n%s\nwant:\n%s", d, want)
 	}
@@ -245,8 +245,13 @@ func TestMRFactsProviderPathsSameBody(t *testing.T) {
 			t.Fatalf("%s body:\n%s", what, b)
 		}
 	}
-	if ghBody != glBody {
-		t.Fatalf("bodies differ:\n%s\n---\n%s", ghBody, glBody)
+	// the two bodies differ only in what the provider calls a change request
+	if !strings.Contains(ghBody, "Draft PR입니다") || !strings.Contains(ghBody, "이 PR을 병합하지 않습니다") ||
+		!strings.Contains(glBody, "Draft MR입니다") || !strings.Contains(glBody, "이 MR을 병합하지 않습니다") {
+		t.Fatalf("provider wording:\n%s\n---\n%s", ghBody, glBody)
+	}
+	if ghBody != strings.NewReplacer("MR", "PR").Replace(glBody) {
+		t.Fatalf("bodies differ beyond the wording:\n%s\n---\n%s", ghBody, glBody)
 	}
 }
 
@@ -267,5 +272,36 @@ func TestDecodeFactsUnit(t *testing.T) {
 	// trailing data after the facts object is refused
 	if _, ok := decodeFacts(json.RawMessage(`{"approved":true} {}`)); ok {
 		t.Fatal("trailing data accepted")
+	}
+}
+
+// The words and the mark of the fixed sentences follow the provider: GitLab
+// says MR and links "!N" ("#N" would name an issue there), GitHub and anything
+// unknown keep PR and "#N". The marker (the duplicate check) never changes.
+func TestWordingFollowsTheProviderKind(t *testing.T) {
+	a := mrArgs{Task: 12, Branch: "orch/12", Head: factHead}
+	for kind, want := range map[string][2]string{"gitlab": {"Draft MR입니다", "이 MR을 병합하지 않습니다"}, "github": {"Draft PR입니다", "이 PR을 병합하지 않습니다"}, "": {"Draft PR입니다", "이 PR을 병합하지 않습니다"}} {
+		d := buildMRDescription(a, "pass", nil, kind)
+		for _, w := range want {
+			if !strings.Contains(d, w) {
+				t.Fatalf("%q body lacks %q: %s", kind, w, d)
+			}
+		}
+	}
+	for kind, want := range map[string]string{
+		"gitlab": "후속 MR !45이 만들어졌습니다. 이 MR은 필요하면 직접 닫아 주세요.",
+		"github": "후속 PR #45이 만들어졌습니다. 이 PR은 필요하면 직접 닫아 주세요.",
+		"":       "후속 PR #45이 만들어졌습니다. 이 PR은 필요하면 직접 닫아 주세요.",
+	} {
+		b, ok := noticeBody(12, noticeKindPR, 45, kind)
+		if !ok || !strings.HasSuffix(b, "\n"+want) || !strings.HasPrefix(b, noticeMarker(12, noticeKindPR, 45)+"\n") {
+			t.Fatalf("%q notice %q", kind, b)
+		}
+	}
+	if b, _ := noticeBody(12, noticeKindStarted, 130, "gitlab"); !strings.HasSuffix(b, "완료되면 새 MR이 만들어집니다.") {
+		t.Fatalf("gitlab started notice %q", b)
+	}
+	if b, _ := noticeBody(12, noticeKindStarted, 130, "github"); !strings.HasSuffix(b, "완료되면 새 PR이 만들어집니다.") {
+		t.Fatalf("github started notice %q", b)
 	}
 }

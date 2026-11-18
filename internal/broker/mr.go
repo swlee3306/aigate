@@ -120,6 +120,16 @@ func cleanLine(s string, max int) string {
 // title hint and summary and the requester are NOT sent (orchd still sends
 // them to the broker, which scans them for secrets and drops them). Both
 // paths (legacy GitLab and the registry provider) use these two functions.
+// mrNoun is what the provider calls a change request: GitLab says merge
+// request (MR), everything else pull request (PR). Both end in the sound "ㄹ",
+// so the particles in the fixed sentences stay the same.
+func mrNoun(kind string) string {
+	if kind == "gitlab" {
+		return "MR"
+	}
+	return "PR"
+}
+
 func buildMRTitle(task int64) string {
 	return "Draft: orch task " + strconv.FormatInt(task, 10)
 }
@@ -127,12 +137,13 @@ func buildMRTitle(task int64) string {
 // buildMRDescription is the fixed Korean body (docs/37 K-D3). The task number
 // is written as "작업 N번", not "#N": a "#N" would link (and notify) issue N of
 // the target repository. facts may be nil (absent or dropped).
-func buildMRDescription(a mrArgs, verdict string, facts *mrFacts) string {
+func buildMRDescription(a mrArgs, verdict string, facts *mrFacts, kind string) string {
+	noun := mrNoun(kind)
 	if verdict == "ok" {
 		verdict = "통과(ok)"
 	}
 	var b strings.Builder
-	b.WriteString("orch가 작업 " + strconv.FormatInt(a.Task, 10) + "번에 대해 만든 Draft PR입니다.\n\n")
+	b.WriteString("orch가 작업 " + strconv.FormatInt(a.Task, 10) + "번에 대해 만든 Draft " + noun + "입니다.\n\n")
 	b.WriteString("- 브랜치: `" + a.Branch + "`\n")
 	b.WriteString("- 커밋: `" + a.Head + "`\n")
 	b.WriteString("- 게이트 판정: " + verdict + "\n")
@@ -143,7 +154,7 @@ func buildMRDescription(a mrArgs, verdict string, facts *mrFacts) string {
 	if facts != nil && facts.Approved {
 		b.WriteString("- 시험과 설정 파일이 약해지지 않았는지 변경 내용에서 확인하세요.\n")
 	}
-	b.WriteString("- 병합은 사람이 합니다. orch는 이 PR을 병합하지 않습니다.\n")
+	b.WriteString("- 병합은 사람이 합니다. orch는 이 " + noun + "을 병합하지 않습니다.\n")
 	return b.String()
 }
 
@@ -215,7 +226,7 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 		return s.createProviderMR(ctx, linked, MRCreate{
 			SourceBranch: a.Branch,
 			Title:        buildMRTitle(a.Task),
-			Description:  buildMRDescription(a, verdict, facts),
+			Description:  buildMRDescription(a, verdict, facts, s.providerKindOfRow(linked)),
 			Draft:        true,
 		})
 	}
@@ -231,7 +242,7 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 		SourceBranch: a.Branch,
 		TargetBranch: s.Config.GitLab.TargetBranch,
 		Title:        buildMRTitle(a.Task),
-		Description:  buildMRDescription(a, verdict, facts),
+		Description:  buildMRDescription(a, verdict, facts, "gitlab"), // the legacy single-GitLab client
 		Draft:        true,
 	})
 	if errors.Is(err, errConflict) {
@@ -274,6 +285,18 @@ func (s *Server) providerLinkedRow(path string) (Project, bool) {
 		}
 	}
 	return Project{}, false
+}
+
+// providerKindOfRow is the kind ("gitlab", "github") of the provider a linked
+// project row names, "" when the entry is gone.
+func (s *Server) providerKindOfRow(row Project) string {
+	if row.Provider == nil {
+		return ""
+	}
+	if p, ok := s.Registry.ProviderByID(*row.Provider); ok {
+		return p.Kind
+	}
+	return ""
 }
 
 // validBaseBranch: the default branch a provider names is used as the target

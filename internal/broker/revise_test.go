@@ -219,6 +219,9 @@ func (e *revEnv) wantNotice(args map[string]any, code string) {
 const (
 	wantStartedNotice = "<!-- orch-notice task:12 kind:started ref:130 -->\n후속 작업 130번이 시작되었습니다. 완료되면 새 PR이 만들어집니다."
 	wantPRNotice      = "<!-- orch-notice task:12 kind:pr ref:45 -->\n후속 PR #45이 만들어졌습니다. 이 PR은 필요하면 직접 닫아 주세요."
+	// GitLab names a merge request MR and links "!N" ("#N" would be an issue)
+	wantStartedNoticeGL = "<!-- orch-notice task:12 kind:started ref:130 -->\n후속 작업 130번이 시작되었습니다. 완료되면 새 MR이 만들어집니다."
+	wantPRNoticeGL      = "<!-- orch-notice task:12 kind:pr ref:45 -->\n후속 MR !45이 만들어졌습니다. 이 MR은 필요하면 직접 닫아 주세요."
 )
 
 func TestPostNoticeExactBodiesOnce(t *testing.T) {
@@ -257,7 +260,7 @@ func TestPostNoticeExactBodiesOnce(t *testing.T) {
 	// GitLab: the same fixed body as a note
 	e.wantNotice(noticeArgs(e, "glproj", 7, "pr", 45), "")
 	e.wantNotice(noticeArgs(e, "glproj", 7, "pr", 45), "already_posted")
-	if got := e.sGL.posted; len(got) != 1 || got[0] != wantPRNotice {
+	if got := e.sGL.posted; len(got) != 1 || got[0] != wantPRNoticeGL {
 		t.Fatalf("GitLab posted %q", got)
 	}
 }

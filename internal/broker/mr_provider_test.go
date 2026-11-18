@@ -415,7 +415,7 @@ func TestGitLabProviderMRCreatedAsDraftAgainstDefaultBranch(t *testing.T) {
 		b["title"] != "Draft: orch task 12" || b["remove_source_branch"] != false || b["squash"] != false {
 		t.Fatalf("create body %v", b)
 	}
-	if d, _ := b["description"].(string); !strings.Contains(d, "orch는 이 PR을 병합하지 않습니다") {
+	if d, _ := b["description"].(string); !strings.Contains(d, "orch는 이 MR을 병합하지 않습니다") {
 		t.Fatalf("description %q", d)
 	}
 	for k := range b {

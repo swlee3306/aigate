@@ -64,16 +64,22 @@ func noticeMarker(task int64, kind string, ref int64) string {
 	return noticeMarkerPrefix + "task:" + strconv.FormatInt(task, 10) + " kind:" + kind + " ref:" + strconv.FormatInt(ref, 10) + " -->"
 }
 
-// noticeBody is the whole comment: the marker and one fixed sentence. "#N" in
-// the pr sentence is intended (GitHub links it to the new PR).
-func noticeBody(task int64, kind string, ref int64) (string, bool) {
+// noticeBody is the whole comment: the marker and one fixed sentence. The
+// reference in the pr sentence is intended: GitHub links "#N" to the new PR and
+// GitLab links "!N" to the new MR (a GitLab "#N" would name an issue), so the
+// words and the mark follow the provider kind (mrNoun).
+func noticeBody(task int64, kind string, ref int64, provKind string) (string, bool) {
 	n := strconv.FormatInt(ref, 10)
+	noun, mark := mrNoun(provKind), "#"
+	if provKind == "gitlab" {
+		mark = "!"
+	}
 	var line string
 	switch kind {
 	case noticeKindStarted:
-		line = "후속 작업 " + n + "번이 시작되었습니다. 완료되면 새 PR이 만들어집니다."
+		line = "후속 작업 " + n + "번이 시작되었습니다. 완료되면 새 " + noun + "이 만들어집니다."
 	case noticeKindPR:
-		line = "후속 PR #" + n + "이 만들어졌습니다. 이 PR은 필요하면 직접 닫아 주세요."
+		line = "후속 " + noun + " " + mark + n + "이 만들어졌습니다. 이 " + noun + "은 필요하면 직접 닫아 주세요."
 	default:
 		return "", false
 	}
@@ -96,7 +102,7 @@ func (s *Server) postNoticeHandler(ctx context.Context, raw json.RawMessage) (an
 		!validIID(a.Ref) {
 		return fail("bad_request")
 	}
-	body, ok := noticeBody(a.Task, a.Kind, a.Ref)
+	body, ok := noticeBody(a.Task, a.Kind, a.Ref, s.providerKindOfRow(row))
 	if !ok {
 		return fail("bad_request")
 	}
