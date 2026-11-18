@@ -32,7 +32,7 @@ const (
 )
 
 var (
-	setProviderKeys    = []string{"id", "kind", "base_url", "ssh_url", "token_ref", "change", "request", "issued", "signature"}
+	setProviderKeys    = []string{"id", "kind", "base_url", "ssh_url", "token_ref", "web_url", "change", "request", "issued", "signature"}
 	deleteProviderKeys = []string{"id", "change", "request", "issued", "signature"}
 	createGroupKeys    = []string{"id", "name", "path", "parent_path", "change", "request", "issued", "signature"}
 	listGroupsKeys     = []string{"provider"}
@@ -138,7 +138,10 @@ func (s *Server) apiFor(id string) (*GitLabAPI, *OpError) {
 
 // providersHandler is the read-only provider list (D3). It shows addresses and
 // the token's NAME (never a value); in_use says whether a project references
-// the provider.
+// the provider. docs/59 (U-D5): web_url is the registry's value ("" when
+// none), web_url_effective the root web_url values are really compared
+// against ("" for GitHub) and web_url_source where it comes from (provider,
+// config or default).
 func (s *Server) providersHandler(context.Context, json.RawMessage) (any, *OpError) {
 	if s.Registry.Err() != nil {
 		return fail("registry_unavailable")
@@ -152,8 +155,9 @@ func (s *Server) providersHandler(context.Context, json.RawMessage) (any, *OpErr
 	}
 	rows := make([]map[string]any, 0, len(r.Providers))
 	for _, p := range r.Providers {
+		effective, source := s.gitLabWebRoot(p)
 		rows = append(rows, map[string]any{"id": p.ID, "kind": p.Kind, "base_url": p.BaseURL, "ssh_url": p.SSHURL,
-			"token_ref": p.TokenRef, "in_use": inUse[p.ID]})
+			"token_ref": p.TokenRef, "in_use": inUse[p.ID], "web_url": p.WebURL, "web_url_effective": effective, "web_url_source": source})
 	}
 	return map[string]any{"providers": rows}, nil
 }
@@ -200,6 +204,7 @@ type setProviderArgs struct {
 	BaseURL   string             `json:"base_url"`
 	SSHURL    string             `json:"ssh_url"`
 	TokenRef  string             `json:"token_ref"`
+	WebURL    string             `json:"web_url"` // docs/59: absent is "" (none)
 	Change    string             `json:"change"`
 	Request   string             `json:"request"`
 	Issued    string             `json:"issued"`
@@ -208,7 +213,9 @@ type setProviderArgs struct {
 
 // setProviderHandler adds a provider or replaces the one with the same id.
 // The signed change carries base_url, ssh_url and token_ref, so an address
-// change (even with the same token_ref) is something the signer saw.
+// change (even with the same token_ref) is something the signer saw. It also
+// carries web_url (docs/59), the GitLab web root: a GitHub provider with one
+// or a malformed value is refused in the shape stage (no ID burnt).
 func (s *Server) setProviderHandler(ctx context.Context, raw json.RawMessage) (any, *OpError) {
 	var a setProviderArgs
 	if !decodeStrict(raw, &a, setProviderKeys) {
@@ -221,8 +228,8 @@ func (s *Server) setProviderHandler(ctx context.Context, raw json.RawMessage) (a
 	if s.Tokens.Err() != nil {
 		return fail("tokens_unavailable")
 	}
-	p := Provider{ID: a.ID, Kind: a.Kind, BaseURL: a.BaseURL, SSHURL: a.SSHURL, TokenRef: a.TokenRef}
-	fields := map[string]any{"kind": a.Kind, "base_url": a.BaseURL, "ssh_url": a.SSHURL, "token_ref": a.TokenRef}
+	p := Provider{ID: a.ID, Kind: a.Kind, BaseURL: a.BaseURL, SSHURL: a.SSHURL, TokenRef: a.TokenRef, WebURL: a.WebURL}
+	fields := map[string]any{"kind": a.Kind, "base_url": a.BaseURL, "ssh_url": a.SSHURL, "token_ref": a.TokenRef, "web_url": a.WebURL}
 	shape := func() *OpError { // address rules before the signature: no ID burnt
 		if err := s.validateProviderEntry(p); err != nil {
 			if ErrCode(err) == CodeBadURL {
@@ -257,7 +264,9 @@ func (s *Server) setProviderHandler(ctx context.Context, raw json.RawMessage) (a
 		}
 		// (d) a provider that projects use keeps its addresses and kind: clone and push
 		// remotes are derived from them, so moving them under existing projects
-		// would redirect those. A token swap or the same values is fine.
+		// would redirect those. A token swap or the same values is fine, and so
+		// is a change of web_url (docs/59 U-D4): it is a comparison root for
+		// links, never an address anything is sent to.
 		old := r.Providers[i]
 		if (old.BaseURL != p.BaseURL || old.SSHURL != p.SSHURL || old.Kind != p.Kind) && providerReferenced(r, p.ID) {
 			return ErrProviderInUse
@@ -271,7 +280,7 @@ func (s *Server) setProviderHandler(ctx context.Context, raw json.RawMessage) (a
 		}
 		return nil, updateFailure(err)
 	}
-	return map[string]any{"id": p.ID, "kind": p.Kind, "base_url": p.BaseURL, "ssh_url": p.SSHURL, "token_ref": p.TokenRef}, nil
+	return map[string]any{"id": p.ID, "kind": p.Kind, "base_url": p.BaseURL, "ssh_url": p.SSHURL, "token_ref": p.TokenRef, "web_url": p.WebURL}, nil
 }
 
 // providerReferenced: a project or a group record (docs/52) names provider id.
