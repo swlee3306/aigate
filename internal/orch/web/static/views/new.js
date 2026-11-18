@@ -123,14 +123,14 @@ export function submitErrorText(err) {
 // Repository sync (POST /api/v1/repos/sync, docs/36 S-D6): one fixed line per
 // status. unsupported says nothing; no status ever blocks the submit.
 export const SYNC_TEXT = {
-  up_to_date: '원격과 같은 최신 상태입니다',
-  updated: '원격의 새 커밋을 가져왔습니다',
+  up_to_date: '저장소와 같은 최신 상태입니다',
+  updated: '저장소의 새 커밋을 가져왔습니다',
   ahead: '이 서버에만 있는 커밋이 있어 가져오지 않았습니다',
-  diverged: '원격과 갈라져 있어 가져오지 않았습니다. 관리자가 정리해야 합니다',
+  diverged: '저장소와 갈라져 있어 가져오지 않았습니다. 관리자가 정리해야 합니다',
   dirty: '작업 폴더에 저장하지 않은 변경이 있어 가져오지 않았습니다',
   busy: '이 저장소의 작업이 진행 중이라 지금은 가져오지 않았습니다',
   detached: 'HEAD가 브랜치에 있지 않아 가져오지 않았습니다',
-  failed: '원격에서 가져오지 못했습니다. 이전 상태로 진행합니다',
+  failed: '저장소에서 가져오지 못했습니다. 이전 상태로 진행합니다',
 };
 const SHORT_SHA_RE = /^[0-9a-f]{12}$/;
 

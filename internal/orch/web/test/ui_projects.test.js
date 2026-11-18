@@ -127,7 +127,7 @@ test('TestProjectsTableColumns', async () => {
   const table = findAll(ctx.root, (e) => e.tagName === 'TABLE')[0];
   for (const c of ['ptable', 'ui-table', 'ui-ptable']) assert.ok(cls(table).includes(c), c);
   const heads = findAll(table, (e) => e.tagName === 'TH').map(text);
-  assert.deepEqual(heads, ['ID', '경로', '종류', 'AI 전송 허용', '원격 연결 · 복제', '자동 병합', 'PR·AI 리뷰', '관리']);
+  assert.deepEqual(heads, ['ID', '경로', '종류', 'AI 전송 허용', '저장소 연결 · 복제', '자동 병합', 'PR·AI 리뷰', '관리']);
   const ths = findAll(table, (e) => e.tagName === 'TH');
   assert.ok(ths.every((th) => cls(th).some((c) => c.startsWith('ui-pc-'))), 'every column has a role width');
   const rows = findAll(table, (e) => e.tagName === 'TR' && e.parentNode.tagName === 'TBODY');

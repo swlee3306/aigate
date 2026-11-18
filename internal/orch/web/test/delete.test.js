@@ -329,7 +329,7 @@ test('TestDeleteConfirmationListsEveryTarget', async () => {
   await until(() => !!typed(ctx), 'remote preview');
   t = text(byData(ctx.root, 'targets', 'list')[0]);
   assert.ok(t.includes('octo/Hello-World') && t.includes('ssh://git@github.com/octo/Hello-World') && t.includes('123456789') && t.includes('GitHub'), t);
-  assert.ok(byTag(ctx.root, 'strong').some((e) => text(e).startsWith('[중요] 원격 저장소 삭제는 되돌릴 수 없습니다')));
+  assert.ok(byTag(ctx.root, 'strong').some((e) => text(e).startsWith('[중요] 저장소 삭제는 되돌릴 수 없습니다')));
   // also_local adds the local targets to the list
   assert.ok(!text(byData(ctx.root, 'targets', 'list')[0]).includes('/home/orch/repos/mine'));
   byId(ctx.root, 'del-also').checked = true;
@@ -371,7 +371,7 @@ test('TestUnpushedWarningShown', async () => {
   click(fkey(ctx, 'choice-local'));
   await until(() => !!proposeBtn(ctx), 'preview');
   const counts = text(byData(ctx.root, 'counts', 'list')[0]);
-  assert.ok(counts.includes('원격에 올라가지 않은 커밋: 3개'), counts);
+  assert.ok(counts.includes('저장소에 올라가지 않은 커밋: 3개'), counts);
   assert.ok(counts.includes('변경이 있을 수 있습니다'), 'unknown count says may have changes: ' + counts);
   assert.ok(!/수정한 파일: 0개/.test(counts), 'unknown is never shown as zero');
   assert.equal(proposeBtn(ctx).hasAttribute('disabled'), true, 'off until the acknowledgement is checked');
@@ -490,7 +490,7 @@ test('TestRemoteDeleteSignedFieldsAndAlsoLocalSingleSignature', async () => {
   // the result: steps with fixed texts; W3g (G-D7): also_local removed the registration in the same signature,
   // so there is no follow-up button and the registry step says removed (W3f asserted '남음' and the follow-up here)
   const steps = text(findAll(ctx.root, (e) => e.className === 'steps')[0]);
-  assert.ok(steps.includes('원격 저장소 삭제') && steps.includes('서버의 복제본 폴더') && !steps.includes('남음'), steps);
+  assert.ok(steps.includes('저장소 삭제') && steps.includes('서버의 복제본 폴더') && !steps.includes('남음'), steps);
   assert.equal(byData(ctx.root, 'followup', 'remove').length, 0);
 });
 
@@ -544,7 +544,7 @@ test('TestLegacyDeleteNeedsSecondConfirmationAndLegacyAck', async () => {
   click(byLabel(ctx.root, '다음: 두 번째 확인')[0]);
   await until(() => byData(ctx.root, 'screen', 'legacy-confirm').length === 1, 'second screen');
   const t = text(ctx.root);
-  assert.ok(t.includes('처음부터 있던 프로젝트입니다') && t.includes('작업 폴더와 목록 항목을 지우면') && t.includes('더 작업을 낼 수 없습니다') && t.includes('원격 저장소와 작업 기록은 남습니다'), t);
+  assert.ok(t.includes('처음부터 있던 프로젝트입니다') && t.includes('작업 폴더와 목록 항목을 지우면') && t.includes('더 작업을 낼 수 없습니다') && t.includes('저장소와 작업 기록은 남습니다'), t);
   assert.ok(text(byData(ctx.root, 'counts', 'legacy')[0]).includes('2개') && text(byData(ctx.root, 'counts', 'legacy')[0]).includes('5개'));
   // the project name must be typed again, exactly
   assert.equal(proposeBtn(ctx).hasAttribute('disabled'), true);
@@ -790,7 +790,7 @@ test('TestRemoveDeployKeyFlow', async () => {
   await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'result');
   assert.deepEqual(posts(ctx, '/api/v1/projects/remove-key/apply')[0].body.fields, { remote_path: 'team/app-one' });
   assert.equal(posts(ctx, '/api/v1/projects/remove-key/apply')[0].opts.timeoutMs, 130000);
-  assert.ok(text(ctx.root).includes('원격 저장소에서 배포 키를 뗐습니다'));
+  assert.ok(text(ctx.root).includes('저장소에서 배포 키를 뗐습니다'));
   // key_not_found
   const c2 = await mountProjects({ 'POST /api/v1/projects/remove-key/apply': () => { throw apiError(404, 'key_not_found', SECRET); } });
   await toConfirm(c2, 'linked-app', 'key');
@@ -817,7 +817,7 @@ test('TestOrphanClearOriginAwareTexts', async () => {
     click(signBtn(c));
     await until(() => byData(c.root, 'result', 'ok').length === 1, 'cleared ' + i);
     assert.deepEqual(posts(c, '/api/v1/orphans/clear/apply')[0].body.fields, { project: subj[i][1] });
-    assert.ok(text(c.root).includes('원격에는 아무것도 하지 않았습니다'));
+    assert.ok(text(c.root).includes('GitHub·GitLab에는 아무것도 하지 않았습니다'));
   }
   assert.ok(D.DEL_TEXT.orphanCreated.includes('직접 지운 뒤') && D.DEL_TEXT.orphanLinked.includes('절대 지우지 마세요') && D.DEL_TEXT.orphanUnknown.includes('먼저 확인'));
   // a hostile orphan record (bad project path) gets no button at all
@@ -1011,7 +1011,7 @@ test('TestUnverifiableFolderIsNeverAlreadyGone', async () => {
 });
 
 test('TestDeletePartialGuidanceTwoPathsAndSessionMemory', async () => {
-  assert.ok(/아직 있으면/.test(P.ERROR_TEXT.delete_partial) && /원격 저장소 지우기/.test(P.ERROR_TEXT.delete_partial) && /이미 없으면/.test(P.ERROR_TEXT.delete_partial) && /작업 폴더와 목록 항목 지우기/.test(P.ERROR_TEXT.delete_partial));
+  assert.ok(/아직 있으면/.test(P.ERROR_TEXT.delete_partial) && /"저장소 지우기"/.test(P.ERROR_TEXT.delete_partial) && /이미 없으면/.test(P.ERROR_TEXT.delete_partial) && /작업 폴더와 목록 항목 지우기/.test(P.ERROR_TEXT.delete_partial));
   const ctx = await mountProjects({ 'POST /api/v1/projects/delete-remote/apply': () => { throw apiError(504, 'delete_partial', SECRET); } });
   await toConfirm(ctx, 'mine', 'remote', async () => { typeInto(typed(ctx), 'Hello-World'); await until(() => !proposeBtn(ctx).hasAttribute('disabled'), 'en'); });
   await sign(ctx);
@@ -1019,7 +1019,7 @@ test('TestDeletePartialGuidanceTwoPathsAndSessionMemory', async () => {
   const guide = text(byData(ctx.root, 'note', 'partial-remote')[0]);
   assert.ok(guide.includes('아직 있으면') && guide.includes('새 서명') && guide.includes('이미 없으면'), guide);
   assert.ok(fkey(ctx, 'again-remote') && fkey(ctx, 'again-local'));
-  assert.equal(text(fkey(ctx, 'again-remote')), '원격 저장소 다시 지우기…');
+  assert.equal(text(fkey(ctx, 'again-remote')), '저장소 다시 지우기…');
   assert.equal(text(fkey(ctx, 'again-local')), '작업 폴더와 목록 항목 지우기…');
   await sleep(40);
   assert.equal(posts(ctx, '/api/v1/projects/delete-remote/apply').length, 1, 'nothing was retried by itself');
@@ -1077,7 +1077,7 @@ test('TestCreatedWithRemoteLocalOnlyWarnsTheToolLosesTheRemote', async () => {
     assert.equal(byData(ctx.root, 'note', 'created-local-only').length, expect ? 1 : 0, id);
     if (expect) {
       const t = text(byData(ctx.root, 'note', 'created-local-only')[0]);
-      assert.ok(t.includes('더 이상 그 원격 저장소를 지울 수 없게') && t.includes('"원격 저장소 지우기"를 하세요'), t);
+      assert.ok(t.includes('더 이상 그 저장소를 지울 수 없게') && t.includes('"저장소 지우기"를 하세요'), t);
     }
   }
 });
@@ -1428,7 +1428,7 @@ test('TestUncheckedShowsKeyRemainsWarning', async () => {
   assert.equal(byData(ctx.root, 'emph', 'key-remains').length, 0, 'no warning while checked');
   await setDetach(ctx, false);
   const w = byData(ctx.root, 'emph', 'key-remains')[0];
-  assert.ok(text(w).includes('키가 원격에 남습니다. 직접 지우세요') && text(w).includes('octo/Hello-World'), text(w));
+  assert.ok(text(w).includes('키가 저장소에 남습니다. 직접 지우세요') && text(w).includes('octo/Hello-World'), text(w));
   assert.equal(byTag(w, 'strong').length, 1, 'bold');
   assert.ok(!text(byData(ctx.root, 'targets', 'list')[0]).includes('제공자의 배포 키'), 'the key is not a target any more');
   assert.ok(text(byData(ctx.root, 'kept', 'list')[0]).includes('배포 키'), 'the key is listed as staying');
@@ -1436,7 +1436,7 @@ test('TestUncheckedShowsKeyRemainsWarning', async () => {
   await waitSignable(ctx);
   assert.deepEqual(posts(ctx, '/api/v1/projects/remove/propose')[0].body.fields, { scope: 'local', legacy_ack: false, detach_key: false });
   assert.ok(factsOf(ctx).detach_key.includes('삭제하지 않음'));
-  assert.ok(text(byData(ctx.root, 'emph', 'key-remains')[0]).includes('키가 원격에 남습니다. 직접 지우세요'), 'the confirmation says it too');
+  assert.ok(text(byData(ctx.root, 'emph', 'key-remains')[0]).includes('키가 저장소에 남습니다. 직접 지우세요'), 'the confirmation says it too');
   await sign(ctx);
   await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'result');
   assert.equal(posts(ctx, '/api/v1/projects/remove/apply')[0].body.fields.detach_key, false);
@@ -1643,7 +1643,7 @@ test('TestRemoveResultShowsKeyStateW3g', async () => {
     await until(() => byData(ctx.root, 'result', 'ok').length === 1, ks);
     const st = findAll(ctx.root, (e) => e.getAttribute('data-step') === 'remote-key')[0];
     assert.ok(text(st).includes(want), text(st));
-    assert.ok(!text(byData(ctx.root, 'result', 'ok')[0]).includes('원격 저장소는 그대로입니다.') || text(byData(ctx.root, 'result', 'ok')[0]).includes('배포 키'), 'the note mentions the key');
+    assert.ok(!text(byData(ctx.root, 'result', 'ok')[0]).includes('저장소는 그대로입니다.') || text(byData(ctx.root, 'result', 'ok')[0]).includes('배포 키'), 'the note mentions the key');
   }
   // an ok answer that does not match what was signed is shown neutrally
   for (const [fields, answer] of [
@@ -1717,7 +1717,7 @@ test('TestRemoveFlowErrorTextsW3g', async () => {
   await until(() => byData(c3.root, 'result', 'unknown').length === 1, 'partial detach');
   const t3 = text(c3.root);
   assert.ok(t3.includes(RT.partialDetach) && RT.partialDetach.includes('이미 떼어졌을 수') && RT.partialDetach.includes('지우지 않았') && RT.partialDetach.split('\n')[0].includes('자동으로 다시 시도하지 않았습니다'), t3);
-  assert.ok(!t3.includes('원격 저장소 삭제 결과'), 'not the remote deletion screen');
+  assert.ok(!t3.includes('저장소 삭제 결과'), 'not the remote deletion screen');
   assert.equal(fkey(c3, 'again-remote'), undefined);
   assert.equal(fkey(c3, 'again-local'), undefined);
   await sleep(30);
@@ -1753,7 +1753,7 @@ test('TestRemoveFlowErrorTextsW3g', async () => {
   await until(() => byData(c4.root, 'result', 'partial-local').length === 1, 'also_local partial');
   const todo4 = text(byData(c4.root, 'note', 'todo')[0]);
   const alt4 = text(byData(c4.root, 'why', 'todo')[0]);
-  assert.ok(todo4.includes('등록은 이미 지워져') && alt4.includes('"배포 키도 함께 삭제"를 끄고') && alt4.includes('원격 저장소는 이미 지워졌습니다'), todo4 + ' / ' + alt4);
+  assert.ok(todo4.includes('등록은 이미 지워져') && alt4.includes('"배포 키도 함께 삭제"를 끄고') && alt4.includes('저장소는 이미 지워졌습니다'), todo4 + ' / ' + alt4);
   // delete_partial on the remote flow: the local path is taken with the option off (the repository may be gone)
   assert.ok(D.DEL_TEXT.partialRemoteDo.includes('"배포 키도 함께 삭제"를 끄고'), D.DEL_TEXT.partialRemoteDo);
   assert.ok(!text(c4.root).includes('SERVER-WORDS'));
@@ -1965,7 +1965,7 @@ test('TestChoiceScreenOneShortLinePerOptionP2', async () => {
   const remote = byData(ctx.root, 'choice', 'remote')[0];
   assert.ok(text(byTag(remote, 'p')[0]).includes('되돌릴 수 없음'), 'the irreversible option says so');
   // true with and without a remote (fix round 1)
-  assert.ok(text(byTag(byData(ctx.root, 'choice', 'local')[0], 'p')[0]).includes('원격은 건드리지 않습니다'), 'what stays');
+  assert.ok(text(byTag(byData(ctx.root, 'choice', 'local')[0], 'p')[0]).includes('저장소는 건드리지 않습니다'), 'what stays');
   // the details (typing the name, counts, what is kept) are on the next screen, not here
   assert.ok(!text(ctx.root).includes('직접 입력'), text(ctx.root));
 });

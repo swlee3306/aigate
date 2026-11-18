@@ -130,12 +130,12 @@ test('TestMRStatesRendered', async () => {
 
   // failed: fixed sentence (never the server's code text) and a retry button
   const f = mrSection(renderTask({ ...failed, task: { ...failed.task, mr_code: '<img src=x onerror=alert(1)>' } }, {}));
-  assert.match(text(f), /병합 요청\(MR\/PR\)을 만들지 못했습니다/);
+  assert.match(text(f), /병합 요청을 만들지 못했습니다/);
   assert.doesNotMatch(text(f), /onerror|<img/, 'the code is not echoed unless it is a known one');
   assert.ok(btn(f, '다시 시도'));
   noHostile(f);
   const known = mrSection(renderTask(failed, {}));
-  assert.match(text(known), /병합 요청\(MR\/PR\)을 만들지 못했습니다/);
+  assert.match(text(known), /병합 요청을 만들지 못했습니다/);
   assert.match(text(known), /GitLab·GitHub 호출에 실패했습니다/, 'upstream_error names both providers');
 
   // retry: ONE POST on a double click, then the page is refreshed with the new state
@@ -211,16 +211,16 @@ test('TestMRCreatedLinkWordsFollowTheURLKindM2b', () => {
   assert.match(text(sec), /초안\(Draft\).*GitHub에서 사람이/);
   // neither shape: neutral words, still a link when the URL is safe
   const odd = mrSection(renderTask({ ...created, task: { ...created.task, mr_url: 'https://git.example.com/x', mr_iid: 9 } }, {}));
-  assert.match(text(links(odd)[0]), /병합 요청\(MR\/PR\) 9 보기/);
+  assert.match(text(links(odd)[0]), /^병합 요청 9 보기/);
   // unsafe URLs on a GitHub-looking value are refused as before
   for (const u of ['javascript:alert(1)//github.com/o/r/pull/3', 'https://u:p@github.com/o/r/pull/3', 'https://github.com/o/r/pull/3 x']) {
     const c = mrSection(renderTask({ ...pr, task: { ...pr.task, mr_url: u } }, {}));
     assert.equal(links(c).length, 0, u);
     assert.doesNotMatch(text(c), /javascript/);
   }
-  // skipped says MR/PR, not GitLab
+  // skipped is provider-neutral: 병합 요청, no provider name
   const sk = mrSection(renderTask(skipped, {}));
-  if (sk) assert.match(text(sk), /MR\/PR/);
+  if (sk) { assert.match(text(sk), /병합 요청/); assert.doesNotMatch(text(sk), /GitLab|GitHub|MR\/PR/); }
 });
 
 test('TestMRBadUrlIsRetryableM2b', async () => {
@@ -229,7 +229,7 @@ test('TestMRBadUrlIsRetryableM2b', async () => {
   const note = findAll(sec, (e) => e.getAttribute('data-mr-code') === 'bad_url')[0];
   const lines = text(note).split('\n');
   assert.equal(lines.length, 2, 'state, then what to do');
-  assert.match(lines[0], /MR\/PR/);
+  assert.match(lines[0], /^병합 요청 주소를/);
   assert.match(lines[0], /저장하지 않았습니다/);
   assert.match(lines[0], /브랜치\)는 그대로/, 'the work result is kept');
   assert.match(lines[1], /제공자 주소를 확인한 뒤 다시 시도/);
@@ -268,7 +268,7 @@ test('TestMRSkippedBySwitch', () => {
   assert.equal(buttons(sec).filter((b) => text(b) === '다시 시도').length, 0, 'no retry for skipped');
   for (const c of ['Switch', 'switch ', 'switched_off']) {
     const other = mrSection(renderTask({ ...skipped, task: { ...T, mr_code: c } }, {}));
-    assert.equal(text(other).replace('병합 요청', ''), '이 저장소는 병합 요청(MR/PR)을 만들지 않습니다', c);
+    assert.equal(text(other).replace('병합 요청', ''), '이 저장소는 병합 요청을 만들지 않습니다', c);
   }
 });
 
@@ -280,7 +280,7 @@ test('TestMRSkippedByPolicyM2c', () => {
   const note = findAll(pol, (e) => e.getAttribute('data-mr-code') === 'policy')[0];
   const lines = text(note).split('\n');
   assert.equal(lines.length, 2);
-  assert.match(lines[0], /정책에서 MR\/PR 만들기를 허용하지 않아 만들지 않았습니다/);
+  assert.match(lines[0], /정책에서 병합 요청 만들기를 허용하지 않아 만들지 않았습니다/);
   assert.match(lines[1], /정책 파일 허용 목록에 draft_pr를 더하세요/);
   const d = findAll(pol, (e) => e.tagName === 'DETAILS')[0];
   assert.ok(d && !d.hasAttribute('open') && /이미 끝난 작업/.test(text(d)));
@@ -289,7 +289,7 @@ test('TestMRSkippedByPolicyM2c', () => {
   // other or odd codes keep the old sentence, and a code is never echoed
   for (const c of [undefined, '', 'repo_not_mapped', 'Policy', 'policy ', ' policy', '<img src=x onerror=alert(1)>', 'policy<script>', 7, null]) {
     const sec = mrSection(renderTask({ ...skipped, task: { ...T, mr_code: c } }, {}));
-    assert.equal(text(sec).replace('병합 요청', ''), '이 저장소는 병합 요청(MR/PR)을 만들지 않습니다', JSON.stringify(c));
+    assert.equal(text(sec).replace('병합 요청', ''), '이 저장소는 병합 요청을 만들지 않습니다', JSON.stringify(c));
     assert.doesNotMatch(text(sec), /onerror|script|repo_not_mapped/);
     noHostile(sec);
     assert.equal(buttons(sec).length, 0);

@@ -136,13 +136,13 @@ test('TestMenuSectionsOrderAndHiding', async () => {
   assert.equal(del.length, 1);
   assert.equal(del[0].getAttribute('data-action'), 'delete');
   assert.ok(cls(del[0]).includes('rowmenu-danger'));
-  // a row without a provider: no switches, the attach item under 원격
+  // a row without a provider: no switches, the attach item under 저장소
   const m2 = openMenu(ctx.root, 'plain');
-  assert.deepEqual(heads(m2), ['AI 전송', '원격']);
-  assert.deepEqual(items(m2).map(text), ['AI 전송 끄기 (plain)', '원격 연결 (plain)', '프로젝트 삭제… (plain)']);
-  // a linked row that is not cloned: clone again under 원격
+  assert.deepEqual(heads(m2), ['AI 전송', '저장소']);
+  assert.deepEqual(items(m2).map(text), ['AI 전송 끄기 (plain)', '저장소 연결 (plain)', '프로젝트 삭제… (plain)']);
+  // a linked row that is not cloned: clone again under 저장소
   const m3 = openMenu(ctx.root, 'lost');
-  assert.deepEqual(heads(m3), ['스위치', 'AI 전송', '원격']);
+  assert.deepEqual(heads(m3), ['스위치', 'AI 전송', '저장소']);
   assert.ok(items(m3).some((b) => text(b) === '다시 복제 (lost)'));
   assert.equal(menus(ctx.root).length, 1, 'one menu at a time');
 });
@@ -251,7 +251,7 @@ test('TestMenuClosesWhenAFlowStarts', async () => {
   ctx.leave();
   // the attach item starts the remote form; the menu is gone
   const c2 = await mount();
-  click(byLabel(openMenu(c2.root, 'plain'), '원격 연결')[0]);
+  click(byLabel(openMenu(c2.root, 'plain'), '저장소 연결')[0]);
   assert.equal(menus(c2.root).length, 0);
   c2.leave();
 });
