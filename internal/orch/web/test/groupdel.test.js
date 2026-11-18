@@ -35,6 +35,8 @@ const WIDENED = new Set(['confirm with slash']);
 const COUNT_FIELDS = ['expected_projects', 'expected_subgroups'];
 const hasCounts = (f) => COUNT_FIELDS.every((k) => Object.prototype.hasOwnProperty.call(f, k));
 const zero = (f) => ({ ...f, expected_projects: '0', expected_subgroups: '0' });
+// the fixture's generation: OLD = written before docs/55 (no vector carries the counts)
+const OLD = !VEC.good.some((g) => hasCounts(g.fields));
 function spliceZero(canonical) {
   const at = canonical.indexOf(',"group_id":');
   assert.ok(at > 0 && canonical.indexOf(',"group_id":', at + 1) === -1, canonical);
@@ -58,7 +60,8 @@ test('TestGroupDelVectorsMatchGo', async () => {
   }
   for (const r of VEC.refused) {
     // an old-shape vector is refused for its own reason too (not only for the missing counts)
-    const fields = hasCounts(r.fields) || COUNT_FIELDS.some((k) => Object.prototype.hasOwnProperty.call(r.fields, k)) ? r.fields : zero(r.fields);
+    // (only in an OLD fixture: a new one's refused vectors, e.g. a missing count, are compared as they are)
+    const fields = OLD ? zero(r.fields) : r.fields;
     if (WIDENED.has(r.name)) {
       assert.ok(P.validGroupPath(r.fields.confirm_name), r.name);
       assert.equal(sha(P.canonicalChange(r.action, r.subject, fields)), await P.computeChange(r.action, r.subject, fields));
@@ -72,7 +75,7 @@ test('TestGroupDelVectorsMatchGo', async () => {
     assert.deepEqual(wa.checkRegistryMessage(m.text), { action: 'delete_group', subject: VEC.good.find((g) => g.name === m.name).subject, change: m.change, request: m.request, issued: m.issued });
   }
   // wrong types (JSON cannot carry these in the fixture)
-  const ok = zero(VEC.good[0].fields);
+  const ok = OLD ? zero(VEC.good[0].fields) : VEC.good[0].fields;
   assert.throws(() => P.canonicalChange('delete_group', 'gl', { ...ok, group_id: 7 }), { name: 'ChangeError' });
   assert.throws(() => P.canonicalChange('delete_group', 'gl', { group_path: 'team', group_id: '7' }), { name: 'ChangeError' });
 });
