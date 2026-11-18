@@ -967,3 +967,16 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-gdel-reg > .ui-gdel-more { min-height: 44px; }
 }
 /* ---- end phase 9 ---- */
+/* ---- phase 11: provider web address ---- */
+/* docs/59 U-D6: the web address line under a GitLab provider's address (the label, the value cut to one line with
+   the whole value a press away, the source in plain words) and the config-file sentence of the form's help text.
+   Tokens only; no new movement (.ui-cellbtn is already in the reduced-motion list). */
+.ui-wu-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-1); margin-top: var(--sp-1); min-width: 0; font-size: var(--fs-xs); color: var(--muted); }
+.ui-wu-k, .ui-wu-src { flex: none; white-space: nowrap; }
+/* the narrow address column: label and source share the first line, the value has a whole line of its own (cut with
+   an ellipsis); the reading order stays 웹 주소, value, source */
+.ui-wu-line > .ui-wu-v { order: 1; flex: 1 1 100%; width: auto; max-width: 100%; min-width: 0; }
+.ui-wu-v > .ui-code { font-size: var(--fs-xs); }
+.ui-wu-cfg { display: block; margin-top: var(--sp-1); }
+.ui-wu-cfg > .ui-code { display: inline; white-space: normal; overflow-wrap: anywhere; }
+/* ---- end phase 11 ---- */

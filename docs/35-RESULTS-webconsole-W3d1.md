@@ -1347,3 +1347,24 @@ broker `set_provider` 응답: `{"id","kind","base_url","ssh_url","token_ref","we
 - GitHub+웹 주소 거절은 `registrymsg` 스키마가 아니라 broker 모양 단계와 orchd에 두었다(스키마는 필드별 규칙만: 브라우저 `checkField`도 필드별).
 - `projects` 읽기 op는 등록부 `Provider`를 그대로 내보내므로 값이 있으면 `web_url`이 거기에도 나온다(비밀 아님). orchd는 그 필드를 `GET /projects`에 싣지 않는다.
 - 개발 서버(`internal/orch/web/dev_test.go`)는 바꾸지 않았다: 새 웹이 `web_url`을 보내면 그대로 해시되고, 목록의 세 필드는 개발 서버에 없다(Go↔웹 일치 시험이 요구하지 않음).
+
+## 제공자 웹 주소 필드 웹 (impl/weburl-web)
+
+`docs/59` U-D3(웹 쪽)와 U-D6 구현. Go 쪽(`impl/weburl-go`)과 따로 만들었고, 모의 개발 서버와 계획의 계약에 맞춰 시험했다.
+
+**바뀐 것** (`static/views/providers.js`):
+- 서명 스키마: `SCHEMA.set_provider`에 `web_url: 's'`, `EMPTY_OK`에 `set_provider.web_url`. 값 규칙 `validWebUrl` = 빈 문자열 또는 `validBaseUrl`(http(s)://호스트[:포트], 경로·쿼리·조각·사용자 정보·끝 `/` 없음, 200바이트 이하, 제어·공백 문자 없음). Go `ValidProviderWebURL`보다 좁다(호스트는 소문자 이름·정식 IPv4, 포트 1–65535, IPv6 없음): 페이지가 거절하는 값은 제안하지 않을 뿐이다.
+- 폼: GitLab일 때만 `웹 주소(선택)` 입력칸과 계획의 도움말. 종류를 GitHub로 바꾸면 사라지고 GitHub은 항상 `web_url: ""`로 서명. 수정 폼은 등록부 값(`web_url`)으로 채우고, `web_url_source == "config"`면 입력칸은 비우고 도움말에 "서버 설정 파일에서 `<web_url_effective>`가 쓰이고 있습니다. 여기에 입력하면 그 값이 우선합니다"(값은 `ui-code` 텍스트). 웹 주소만 바뀐 수정도 "바뀐 값 없음"에 걸리지 않고, 사용 중 제한(주소·ssh)은 웹 주소를 보지 않는다(U-D4).
+- 표: `web_url_source`가 `provider`/`config`이고 `web_url_effective`가 비어 있지 않을 때만 API 주소 칸 아래 `웹 주소: <값> (제공자 설정|서버 설정 파일)`. 값은 한 줄 말줄임, 누르면 기존 전체 보기 대화상자(`openTextDialog`). `default`·필드 없음(옛 서버 응답)·다른 모양이면 아무것도 붙지 않아 지금과 같다.
+- 확인 화면: 사실 줄에 `웹 주소`(GitHub 포함, 빈 값은 `기본값(위 주소와 같음)`, 수정이면 `옛 → 새`). 메아리 확인(다섯 필드)·브라우저 해시 재계산·메시지 확인은 다른 필드와 같고, 서명은 계속 화면 안.
+- CSS: `style.css` 끝 `/* ---- phase 11: provider web address ---- */` 블록(토큰만, 새 움직임 없음). 좁은 주소 칸에서 라벨·출처가 첫 줄, 값이 자기 줄.
+
+**계획과 다르게 한 것**: config 출처인 제공자를 수정하며 웹 주소를 비워 두면 확인 화면은 `기본값(위 주소와 같음)` 대신 `기본값(서버 설정 파일의 값)`이라고 쓴다(그때 실제로 쓰이는 값이 설정 파일 값이라서). `mentions()`(서버 미리보기 문장이 화면 값을 말하는지 보는 검사)에는 `web_url`을 넣지 않았다: Go 미리보기 문장이 아직 정해지지 않았고 빈 값은 그 검사로 확인할 수 없다. 서명 값 자체는 메아리·해시 확인이 막는다.
+
+**모의 서버** (`dev_test.go`): 제공자 행에 `web_url`/`web_url_effective`/`web_url_source`(gl=provider, gl-spare=config, gl-lab=default, gh=GitHub, gl-odd=길고 적대적인 값). `set_provider` 제안은 `web_url`을 그대로 돌려주고 미리보기에 `웹 주소:` 줄을 더한다. 변경 해시는 `registrymsg.ChangeHash`가 다섯 필드를 받으면 그것을, 아직 모르면(지금 main) `devGroupDelChange`처럼 같은 정규형을 시험 파일 안에서 만든다(`devSetProviderChange`).
+
+**시험**: 벡터 시험(`providers.test.js`, `w3e.test.js`)은 새 `test/weburl-pad.js`로 groupdel 방식대로 옛 set_provider 벡터에 `web_url: ""`을 채워 비교(그 쌍을 뺀 바이트가 픽스처와 같고, 옛 모양은 페이지가 거절, 거절 벡터는 채워도 거절). Go가 픽스처를 새로 쓰면 그대로 정확 비교. 새 시험 9개: 규칙 표·빈 값 허용·필드 누락 거절, 다시 만든 픽스처에서 벡터, 종류별 입력칸과 전환, 추가 흐름(서명 값·빈 값 문구·서명 인라인), 수정 폼 채움(제공자 값/설정 파일 출처/옛 응답), 표 줄(출처별·기본값과 GitHub 없음·전체 보기), 옛 응답이 그대로 그려짐, 적대 문자열은 텍스트, 메아리 불일치(네 필드·다른 값·다른 해시)면 서명 전에 멈춤. 기존 시험 두 곳은 제안 본문에 `web_url: ''`을 더함.
+
+**게이트**: `node --test` 484개 통과(475 + 9). `go test ./internal/orch/web -race` 통과. `go test ./internal/orch/api -race`는 `TestConstantsAgreeWithWeb` 하나만 실패: `web_fixtures_w3c_test.go:488` "SCHEMA [ACTION_SET_PROVIDER] … web_url:s, Go takes 4"와 `:529` "EMPTY_OK [… set_provider.web_url]". Go 쪽(registrymsg 스키마·emptyOK와 이 시험의 기대값)이 들어오면 풀린다. `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...` 통과.
+
+**캡처** (`/Users/sampleuser/.claude/jobs/7017a766/tmp/wu-shots/`): 목록, GitLab/GitHub 추가 폼, 수정 폼(제공자 값, 설정 파일 출처), 확인 화면, 전체 보기 대화상자를 1280·1024·390에서. `getBoundingClientRect`: 세 폭 모두 문서·표 가로 스크롤 0, 웹 주소 줄은 칸 안이고 값 왼쪽이 줄 왼쪽과 같음, 폼 필드 왼쪽 가장자리 하나, 적대 값은 `img` 0개. 움직임 줄이기에서 새 애니메이션 0.
