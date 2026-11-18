@@ -473,6 +473,11 @@ test('TestFlowOrderBeginMessageSignApply', async () => {
   await waitSignable(ctx);
   click(signBtn(ctx));
   await until(() => /저장했습니다/.test(text(ctx.root)), 'done');
+  // docs/58 phase 3: after a token was saved, a "다음" sentence and a button to the provider tab
+  assert.match(text(ctx.root), /다음: 저장한 토큰으로 제공자를 연결합니다\./);
+  const nextA = findAll(ctx.root, (e) => e.tagName === 'A' && e.getAttribute('href') === '#/connections/providers');
+  assert.equal(nextA.length, 1);
+  assert.equal(text(nextA[0]), '제공자 연결하기');
   assert.deepEqual(ctx.events, ['begin', 'message', 'apply']);
   assert.equal(auth.gets.length, 1, 'one passkey signature between message and apply');
   const [begin, message, apply] = ['begin', 'message', 'apply'].map((n) => JSON.parse(wireOf(ctx, n)[0]));
@@ -496,7 +501,7 @@ test('TestFlowOrderBeginMessageSignApply', async () => {
     'aigate-registry-v1\naction: set_token\nsubject: gitlab-main\nchange: ' + apply.change + '\nrequest: ' + apply.request + '\nissued: ' + apply.issued + '\n').digest();
   assert.deepEqual(Buffer.from(auth.gets[0].publicKey.challenge), digest);
   // calls: all three writes and nothing but the list reload besides
-  assert.deepEqual(ctx.calls.filter((c) => c !== '/api/v1/auth/signers'), ['/api/v1/settings/tokens', '/api/v1/settings/tokens']);
+  assert.deepEqual(ctx.calls.filter((c) => c !== '/api/v1/auth/signers'), ['/api/v1/settings/tokens', '/api/v1/providers', '/api/v1/settings/tokens', '/api/v1/providers']); // each list read also reads the providers (사용하는 제공자 column)
   assert.equal(T.heldValueLength(), 0);
 });
 
@@ -1027,12 +1032,12 @@ test('TestNoStorageNoNavigateTrap', async () => {
     delete globalThis.sessionStorage;
   }
   // wiring through the REAL router, the app and the page
-  assert.deepEqual(parseRoute('#/tokens'), { name: 'tokens', params: [] });
-  assert.deepEqual(parseRoute('#/tokens/x'), { name: 'notfound', params: [] });
-  assert.equal(navItem('tokens'), 'tokens');
+  assert.deepEqual(parseRoute('#/connections/tokens'), { name: 'tokens', params: [] });
+  assert.deepEqual(parseRoute('#/connections/tokens/x'), { name: 'notfound', params: [] });
+  assert.equal(navItem('tokens'), 'connections');
   assert.equal(typeof getView('tokens'), 'function');
   assert.match(app, /VIEW_MODULES = \[[^\]]*'tokens'/);
-  assert.match(src('index.html'), /<a class="nav" href="#\/tokens" data-nav="tokens">[^]*?<span class="lb">토큰<\/span>/);
+  assert.match(src('index.html'), /<a class="nav" href="#\/connections" data-nav="connections">[^]*?<span class="lb">연결<\/span>/);
 });
 
 test('TestNoRetry429ForTokenWrites', async () => {

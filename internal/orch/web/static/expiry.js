@@ -87,7 +87,7 @@ export function expiryBanner(rows, warnDays, opts) {
     detail: [
       el('p', { class: 'expbar-names mono' }, names.join(', ') + more),
       opts && opts.note === false ? null : el('p', { class: 'note' }, EXPIRY_NOTE),
-      opts && opts.link ? el('p', {}, [el('a', { href: '#/tokens', class: 'btn' }, '토큰 화면으로')]) : null,
+      opts && opts.link ? el('p', {}, [el('a', { href: '#/connections/tokens', class: 'btn' }, '토큰 화면으로')]) : null,
     ],
   });
 }

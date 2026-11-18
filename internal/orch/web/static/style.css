@@ -1023,3 +1023,24 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-home-step > .btn, .ui-home-card > .btn, .ui-home-toggle { display: inline-flex; align-items: center; min-height: 44px; }
 }
 /* ---- end phase 10 ---- */
+
+/* ---- docs/58 phase 3: the 연결 screen (guide line and two tabs above the token or provider screen) ---- */
+.ui-conn-head { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0 0 var(--sp-3); padding: var(--sp-4) var(--sp-5) 0; background: var(--surface); border-radius: var(--r-lg); }
+.ui-conn-guide { margin: 0; color: var(--muted); }
+.ui-conn-guide a { white-space: nowrap; }
+.ui-tabs { display: flex; gap: var(--sp-1); border-bottom: 1px solid var(--line); }
+.ui-tab { display: inline-flex; align-items: center; min-height: 40px; padding: 0 var(--sp-4); color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 600; transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.ui-tab:hover { color: var(--text); text-decoration: none; }
+.ui-tab.on { color: var(--text); border-bottom-color: var(--accent); }
+.ui-conn-body { min-width: 0; }
+.ui-ttable .ui-tc-use { width: 16%; }
+.ui-ttable td .ui-code-wrap { font-size: var(--fs-sm); }
+.ui-actions > .btn[data-focus-key="new-task"] { white-space: nowrap; }
+@media (max-width: 760px) {
+  .ui-conn-head { padding: var(--sp-3) var(--sp-4) 0; }
+  .ui-tab { flex: 1 1 0; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-tab { transition: none; }
+}
+/* ---- end docs/58 phase 3 ---- */

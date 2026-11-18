@@ -1,4 +1,4 @@
-// providers.js: GitLab and GitHub providers (#/providers) and the machinery of the
+// providers.js: GitLab and GitHub providers (#/connections/providers) and the machinery of the
 // other signed changes of the provider screens (a new group, a new project, a
 // link to an existing repository, a remote attached to a project). Every change is SIGNED:
 //
@@ -28,6 +28,7 @@
 
 import { el, inline, sanitize, clear, findHostile, whyBox } from '../render.js';
 import { registerView } from '../router.js';
+import { withConnectionTabs } from './connections.js';
 import { replaceContent } from '../shell.js';
 import { skeleton, openDialog, openTextDialog, renderPager, paginate, copyText, goToRoute } from '../ui.js';
 import {
@@ -1900,12 +1901,21 @@ export function providersView(ctx) {
     return st.tokens.tokens.find((t) => isObj(t) && t.ref === ref && t.kind === kind) || false;
   }
 
+  // tokenLabel: the text of one token choice, `이름 · 종류 · 끝 4자 xxxx · 만료 날짜` (docs/58 phase 3). Text only; the
+  // value that is signed is the option's value, the token name, as before.
+  function tokenLabel(t) {
+    const parts = [t.ref, t.kind];
+    if (typeof t.last4 === 'string' && t.last4 !== '') parts.push('끝 4자 ' + inline(t.last4, 8));
+    if (typeof t.expires === 'string' && t.expires !== '') parts.push('만료 ' + inline(t.expires, 12));
+    return parts.join(' · ');
+  }
+
   // fillTokens: the token choices of the chosen kind (usable ones only), keeping a choice that is still valid.
   function fillTokens(f, keep) {
     const toks = usableTokensOfKind(st.tokens, f.kind.value);
     clear(f.token);
     for (const t of toks) {
-      f.token.appendChild(el('option', { value: t.ref }, t.ref + (typeof t.expires === 'string' && t.expires !== '' ? ' (만료 ' + inline(t.expires, 12) + ')' : '')));
+      f.token.appendChild(el('option', { value: t.ref }, tokenLabel(t)));
     }
     f.token.value = keep && toks.some((t) => t.ref === keep) ? keep : (toks[0] ? toks[0].ref : '');
     f.noTokens = toks.length === 0;
@@ -2115,7 +2125,7 @@ export function providersView(ctx) {
         : st.list.length + '개 · 변경은 패스키 서명이 필요합니다. 토큰은 이름으로 고릅니다',
       el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'add', disabled: flow.busy, on: { click: () => openForm(null) } }, '제공자 추가')),
       el('div', { class: 'ui-toolbar', role: 'group', 'aria-label': '제공자 목록 동작' }, [
-        el('a', { href: '#/tokens', class: 'btn' }, '토큰 화면'),
+        el('a', { href: '#/connections/tokens', class: 'btn' }, '토큰 화면'),
         el('div', { class: 'ui-toolbar-end' }, [
           el('button', { type: 'button', class: 'btn', 'data-focus-key': 'reload', disabled: flow.busy, on: { click: () => { st.note = null; loadAll(); } } }, '목록 새로고침'),
         ]),
@@ -2431,8 +2441,11 @@ export function providersView(ctx) {
           : 'http(s)://호스트[:포트], 경로 없음. 루프백·링크 로컬 주소는 거부됩니다'),
         field('ssh 주소', 'pv-ssh', f.ssh, gh ? 'ssh://git@github.com — 복제와 게시용(호스트 키는 관리자가 미리 등록)' : 'ssh://git@호스트[:포트] — 복제와 게시용'),
         gh ? null : field(WEB_URL_LABEL, 'pv-web', f.web, webHint()),
-        field('사용할 토큰(이름)', 'pv-token', f.token, st.tokens === null ? '토큰 목록을 읽지 못했습니다. 목록에서 "목록 새로고침"을 누르세요' : f.noTokens ? '쓸 수 있는 ' + f.kind.value + ' 토큰이 없습니다. 토큰 화면에서 먼저 등록하세요'
+        field('사용할 토큰(이름)', 'pv-token', f.token, st.tokens === null ? '토큰 목록을 읽지 못했습니다. 목록에서 "목록 새로고침"을 누르세요' : f.noTokens ? '쓸 수 있는 ' + f.kind.value + ' 토큰이 없습니다. 연결 > 토큰에서 먼저 등록하세요'
           : gh ? '저장소를 만들고 배포 키를 등록할 권한이 있는 토큰' : '그룹·프로젝트를 만들 권한이 있는 관리자 토큰'),
+        // docs/58 phase 3: no usable token of this kind: a shortcut to the token tab (nothing typed here is lost: there is no secret on this form)
+        f.noTokens && st.tokens !== null
+          ? el('p', { class: 'ui-actions', 'data-note': 'no-tokens' }, [el('a', { class: ['btn', 'primary'], href: '#/connections/tokens', 'data-focus-key': 'add-token' }, '토큰 추가')]) : null,
         f.problem,
         noteNode(st.note),
         el('div', { class: 'row' }, [
@@ -2502,16 +2515,19 @@ export function providersView(ctx) {
       body = r.unknown ? failureText({ code: 'outcome_unknown' }, pk) : failureText(r.err, pk);
       kind = 'error';
     }
+    const next = kind === 'ok' && s.action === ACTION_SET_PROVIDER && PROVIDER_ID_RE.test(s.subject) && PROVIDER_KINDS.includes(s.fields.kind);
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-providers' }, title),
       el('p', { class: kind === 'error' ? ['note', 'err'] : ['note', 'ok'], role: kind === 'error' ? 'alert' : 'status', 'data-result': kind }, body),
+      // docs/58 phase 3: the next step of the setup after a provider was saved
+      next ? el('p', { class: 'note', 'data-next': 'projects' }, '다음: 그룹을 확인하거나, 이 제공자의 저장소로 프로젝트를 추가합니다.') : null,
       kind === 'pending' ? null : el('p', { class: 'ui-actions' }, [
-        el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로'),
-        // docs/53 W-D5: straight to the groups (or owners) of the provider just added or changed
-        kind === 'ok' && s.action === ACTION_SET_PROVIDER && PROVIDER_ID_RE.test(s.subject) && PROVIDER_KINDS.includes(s.fields.kind)
-          ? el('button', { type: 'button', class: 'btn', 'data-focus-key': 'gv-after', on: { click: () => groupsAfterSave(s.subject) } },
-            '이 제공자의 그룹 보기')
+        el('button', { type: 'button', class: next ? 'btn' : ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로'),
+        // docs/53 W-D5: straight to the groups of the provider just added or changed
+        next
+          ? el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'gv-after', on: { click: () => groupsAfterSave(s.subject) } }, '그룹 보기')
           : null,
+        next ? el('a', { class: 'btn', href: '#/projects', 'data-focus-key': 'next-project' }, '프로젝트 추가') : null,
       ]),
     ]);
   }
@@ -2520,4 +2536,4 @@ export function providersView(ctx) {
   return loadAll();
 }
 
-registerView('providers', providersView);
+registerView('providers', (ctx) => withConnectionTabs(ctx, 'providers', providersView)); // docs/58: a tab of the 연결 screen

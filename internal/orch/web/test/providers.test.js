@@ -297,7 +297,7 @@ test('TestProvidersListRendersAsText', async () => {
   const ctx = await mountProviders({ '/api/v1/providers': { providers: [...PROVIDERS.providers, hostile] } });
   assert.equal(findAll(ctx.root, (e) => ['IMG', 'SCRIPT', 'IFRAME', 'B'].includes(e.tagName)).length, 0);
   // the only link is the fixed one to the token screen
-  assert.deepEqual(findAll(ctx.root, (e) => e.tagName === 'A').map((a) => a.getAttribute('href')), ['#/tokens']);
+  assert.deepEqual(findAll(ctx.root, (e) => e.tagName === 'A').map((a) => a.getAttribute('href')), ['#/connections/tokens']);
   for (const e of findAll(ctx.root, () => true)) {
     for (const [k, v] of e.attrs) {
       assert.ok(!/onerror|javascript:|<img|SERVER-WORDS|<script/.test(k + '=' + v), 'attribute ' + k + ' carries server text: ' + v);
@@ -365,6 +365,12 @@ test('TestAddProviderFlow', async () => {
   click(signBtn(ctx));
   await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'result');
   const applied = JSON.parse(ctx.wire.find((w) => w.name === 'pa').json);
+  // docs/58 phase 3: a "다음" sentence, then 그룹 보기 and 프로젝트 추가
+  assert.match(text(byData(ctx.root, 'next', 'projects')[0]), /^다음: 그룹을 확인하거나/);
+  assert.equal(byLabel(ctx.root, '그룹 보기').length, 1);
+  const toProjects = byTag(ctx.root, 'a').filter((e) => e.getAttribute('href') === '#/projects');
+  assert.equal(toProjects.length, 1);
+  assert.equal(text(toProjects[0]), '프로젝트 추가');
   assert.equal(applied.action, 'set_provider');
   assert.ok(applied.signature && applied.signature.signer === 'phone');
   assert.equal(applied.change, await P.computeChange('set_provider', 'gl3', body.fields));
@@ -986,12 +992,12 @@ test('TestNoStorageNoNavigateTrap', async () => {
     delete globalThis.sessionStorage;
   }
   // wiring through the REAL router, the app, the page and the message check
-  assert.deepEqual(parseRoute('#/providers'), { name: 'providers', params: [] });
-  assert.deepEqual(parseRoute('#/providers/x'), { name: 'notfound', params: [] });
-  assert.equal(navItem('providers'), 'providers');
+  assert.deepEqual(parseRoute('#/connections/providers'), { name: 'providers', params: [] });
+  assert.deepEqual(parseRoute('#/connections/providers/x'), { name: 'notfound', params: [] });
+  assert.equal(navItem('providers'), 'connections');
   assert.equal(typeof getView('providers'), 'function');
   assert.match(app, /VIEW_MODULES = \[[^\]]*'providers'/);
-  assert.match(src('index.html'), /<a class="nav" href="#\/providers" data-nav="providers">[^]*?<span class="lb">제공자<\/span>/);
+  assert.match(src('index.html'), /<a class="nav" href="#\/connections" data-nav="connections">[^]*?<span class="lb">연결<\/span>/);
 });
 
 test('TestNoPasswordLikeMarkup', () => {
@@ -1325,8 +1331,8 @@ test('TestConfirmationsShowProviderAddressKindAndKeyHint', async () => {
 test('TestNavIconOfProvidersIsDistinctFromServerStatus', () => {
   const html = src('index.html');
   const icon = (nav) => (new RegExp('data-nav="' + nav + '"><svg[^>]*>([^]*?)</svg>').exec(html) || [])[1];
-  const a = icon('providers');
-  const b = icon('ops');
+  const a = icon('connections');
+  const b = icon('server');
   assert.ok(a && b && a !== b);
   assert.ok(!a.includes('<rect'), 'not the two stacked boxes of 서버 상태');
 });
@@ -1647,4 +1653,37 @@ test('TestWebUrlEchoMismatchStopsBeforeSigning', async () => {
     assert.equal(auth.gets.length, 0, name);
     assert.equal(posts(ctx, '/api/v1/providers/apply').length, 0, name);
   }
+});
+
+// docs/58 phase 3: the token field is a select of the usable tokens of the chosen kind; its label is text only
+// (name, kind, last 4, expiry); the signed value is the token NAME, so the proposed body is the one from before.
+test('TestProviderTokenSelectLabelsAndUnchangedBody', async () => {
+  const ctx = await mountProviders();
+  await openProviderForm(ctx);
+  const sel = byId(ctx.root, 'pv-token');
+  assert.equal(sel.tagName, 'SELECT');
+  const labelOf = (v) => text(byTag(sel, 'option').find((o) => o.getAttribute('value') === v));
+  assert.equal(labelOf('gitlab-main'), 'gitlab-main · gitlab · 끝 4자 a1B2 · 만료 2026-11-13');
+  assert.equal(byData(ctx.root, 'note', 'no-tokens').length, 0, 'no shortcut while tokens exist');
+  fillProvider(ctx, GOOD_PROVIDER);
+  click(byLabel(ctx.root, '변경 내용 확인')[0]);
+  await waitSignable(ctx);
+  const body = JSON.parse(ctx.wire.find((w) => w.name === 'pp').json);
+  assert.deepEqual(body, { action: 'set_provider', subject: 'gl3', fields: { kind: 'gitlab', base_url: GOOD_PROVIDER.base, ssh_url: GOOD_PROVIDER.ssh, token_ref: 'gitlab-main', web_url: '' } });
+  assert.ok(!JSON.stringify(body).includes('끝 4자') && !JSON.stringify(body).includes('a1B2'), 'the label never reaches the body');
+});
+
+test('TestProviderFormWithoutTokensOffersTokenShortcut', async () => {
+  const ctx = await mountProviders({ '/api/v1/settings/tokens': { tokens: [], warn_days: 14 } });
+  await openProviderForm(ctx);
+  assert.equal(byTag(byId(ctx.root, 'pv-token'), 'option').length, 0);
+  const note = byData(ctx.root, 'note', 'no-tokens')[0];
+  assert.ok(note, 'the shortcut is shown');
+  const a = byTag(note, 'a')[0];
+  assert.equal(text(a), '토큰 추가');
+  assert.equal(a.getAttribute('href'), '#/connections/tokens');
+  assert.match(text(ctx.root), /쓸 수 있는 gitlab 토큰이 없습니다/);
+  click(byLabel(ctx.root, '변경 내용 확인')[0]);
+  await sleep(5);
+  assert.equal(posts(ctx, '/api/v1/providers/propose').length, 0, 'nothing is proposed without a token');
 });

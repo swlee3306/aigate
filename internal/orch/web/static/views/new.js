@@ -1,4 +1,4 @@
-// new.js: the submit screen (#/new). The four requirement fields are put into
+// new.js: the submit screen (#/tasks/new). The four requirement fields are put into
 // a FIXED English template by the browser (no AI), the final prompt is shown
 // exactly as it will be sent, and the submit carries a random Idempotency-Key
 // so a double click, Enter spam or a retry after a network error never makes
@@ -453,7 +453,7 @@ function renderNewForm(env) {
           el('p', { class: 'ui-sub' }, '네 칸을 채우면 고정 템플릿으로 프롬프트를 만듭니다. 아래 미리보기가 그대로 전송됩니다'),
           el('p', { class: ['ui-sub', 'hint'] }, '한 줄만 적으면 AI가 체크리스트 계획서를 만듭니다.'),
         ]),
-        el('div', { class: 'ui-actions' }, [el('a', { class: 'btn', href: '#/new/plan', 'data-focus-key': 'to-plan' }, 'AI로 계획서 만들기')]),
+        el('div', { class: 'ui-actions' }, [el('a', { class: 'btn', href: '#/tasks/new/plan', 'data-focus-key': 'to-plan' }, 'AI로 계획서 만들기')]),
       ]),
       el('div', { class: 'ui-section' }, [
         el('h2', {}, '어디에'),

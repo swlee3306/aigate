@@ -1,4 +1,4 @@
-// plan.js: the AI plan screen (#/new/plan). Steps: (1) repository and ONE line
+// plan.js: the AI plan screen (#/tasks/new/plan). Steps: (1) repository and ONE line
 // of requirement, (2) a preview of exactly which files would be sent to the AI
 // (nothing leaves before the person confirms), (3) the plan as a checklist the
 // person edits, (4) the final request text, assembled HERE by a fixed English
@@ -316,7 +316,7 @@ function renderPlan(env) {
             el('small', { class: 'hint', id: 'p-text-hint' }, '최대 2000자. 글 그대로 AI로 전송됩니다. 비밀번호·키는 적지 마세요'),
           ]),
           h.problem,
-          el('div', { class: 'ui-actions' }, [go, el('a', { class: 'btn', href: '#/new' }, '← 일반 작성으로')]),
+          el('div', { class: 'ui-actions' }, [go, el('a', { class: 'btn', href: '#/tasks/new' }, '← 일반 작성으로')]),
         ]),
       ]),
       aside(),
@@ -394,7 +394,7 @@ function renderPlan(env) {
           el('div', { class: 'ui-page-head' }, el('h1', { id: 'h-plan' }, 'AI 전송 미리보기')),
           summary,
           el('p', { class: 'todo', role: 'status' }, '이 저장소는 AI 전송이 허용되어 있지 않습니다. 아무것도 전송되지 않았습니다'),
-          el('div', { class: 'ui-actions' }, [back, el('a', { class: 'btn', href: '#/new' }, '일반 작성으로')]),
+          el('div', { class: 'ui-actions' }, [back, el('a', { class: 'btn', href: '#/tasks/new' }, '일반 작성으로')]),
         ]),
         aside(),
       ]);
@@ -706,7 +706,7 @@ function renderPlan(env) {
   function onDiscardYes() {
     st.released = true;
     syncGuard();
-    navigate('#/new');
+    navigate('#/tasks/new');
   }
   function onFinalize() {
     syncFromDom();
@@ -860,7 +860,7 @@ export async function planView(ctx) {
       renderPlan({ ctx, repos, policy });
     } catch (err) {
       if (ctx.signal && ctx.signal.aborted) return;
-      const pane = errorPane(err, '#/new', '← 새 작업');
+      const pane = errorPane(err, '#/tasks/new', '← 새 작업');
       pane.appendChild(el('button', { type: 'button', class: 'btn', 'data-focus-key': 'retry', on: { click: load } }, '다시 불러오기'));
       replaceContent(ctx.root, pane);
     } finally {

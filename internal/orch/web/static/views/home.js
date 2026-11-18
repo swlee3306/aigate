@@ -83,10 +83,10 @@ export function hasRepository(p) {
 // ---- 시작하기 ----
 
 export const CHECK_STEPS = [
-  { key: 'tokens', src: 'tokens', name: '토큰 등록', text: 'GitLab·GitHub 토큰을 이 서버에 등록합니다', href: '#/tokens', go: '토큰 화면으로' },
-  { key: 'providers', src: 'providers', name: '제공자 등록', text: '등록한 토큰으로 GitLab·GitHub 연결(제공자)을 만듭니다', href: '#/providers', go: '제공자 화면으로' },
+  { key: 'tokens', src: 'tokens', name: '토큰 등록', text: 'GitLab·GitHub 토큰을 이 서버에 등록합니다', href: '#/connections/tokens', go: '토큰 화면으로' },
+  { key: 'providers', src: 'providers', name: '제공자 등록', text: '등록한 토큰으로 GitLab·GitHub 연결(제공자)을 만듭니다', href: '#/connections/providers', go: '제공자 화면으로' },
   { key: 'projects', src: 'registry', name: '프로젝트 추가', text: '제공자의 저장소를 이 서버의 프로젝트로 추가합니다', href: '#/projects', go: '프로젝트 화면으로' },
-  { key: 'tasks', src: 'tasks', name: '첫 작업 제출', text: '프로젝트에 첫 작업을 제출합니다', href: '#/new', go: '새 작업 만들기' },
+  { key: 'tasks', src: 'tasks', name: '첫 작업 제출', text: '프로젝트에 첫 작업을 제출합니다', href: '#/tasks/new', go: '새 작업 만들기' },
 ];
 
 // checklist: the status of each line, 'done' | 'todo' | 'failed' | 'loading'.
@@ -176,7 +176,7 @@ export function todoCards(src, repairs) {
     const warn = src.tokens.data.warn_days;
     const n = expiringRows(tokens, warn).length;
     const w = Number.isInteger(warn) && warn >= 0 && warn <= 3650 ? warn : WARN_DAYS_DEFAULT;
-    add('expiry', n, '토큰 만료 임박·만료 ' + n + '개', w + '일 안에 만료되거나 이미 만료된 토큰입니다', '#/tokens', '토큰 보기');
+    add('expiry', n, '토큰 만료 임박·만료 ' + n + '개', w + '일 안에 만료되거나 이미 만료된 토큰입니다', '#/connections/tokens', '토큰 보기');
   } else if (stateOf(src, 'tokens') === 'loading') pending = true;
   else failed.push('토큰 만료');
 

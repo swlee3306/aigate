@@ -144,8 +144,8 @@ function makeCtx(params, authed) {
 
 async function show() {
   const seq = ++state.seq;
-  // docs/58: an old or empty home address (#/overview, '') is rewritten in place to #/home, so the address
-  // bar and the back button show the new one
+  // docs/58: an old or empty address (#/overview, #/tokens, #/ops, '' ...) is rewritten in place to the new
+  // one, so the address bar and the back button show it
   const canon = state.session !== null ? canonicalHash(location.hash) : null;
   if (canon) history.replaceState(null, '', canon);
   state.hash = location.hash;

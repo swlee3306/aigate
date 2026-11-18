@@ -1,4 +1,4 @@
-// tokens.js: the token menu (#/tokens): the list, "add or replace a token" and
+// tokens.js: the token menu (#/connections/tokens): the list, "add or replace a token" and
 // "delete a token". Every change is a SIGNED change, in four steps:
 //
 //   begin   -> the server hands out a one-time request id (no value)
@@ -29,6 +29,7 @@
 
 import { el, inline, clear, findHostile } from '../render.js';
 import { registerView } from '../router.js';
+import { withConnectionTabs } from './connections.js';
 import { replaceContent } from '../shell.js';
 import { checkRegistryMessage, sha256Hex, sha256HexBytes, signRegistryChange, supported, waText } from '../webauthn.js';
 import { resolveSigner } from './projects.js';
@@ -329,6 +330,19 @@ async function analyze(sent, resp) {
 
 // --- the view ----------------------------------------------------------------
 
+// providersByToken: Map token ref -> provider ids, from the GET /api/v1/providers answer; null when the answer has
+// no list (shape unknown).
+export function providersByToken(list) {
+  if (!isObj(list) || !Array.isArray(list.providers)) return null;
+  const m = new Map();
+  for (const p of list.providers.slice(0, MAX_ROWS)) {
+    if (!isObj(p) || typeof p.token_ref !== 'string' || typeof p.id !== 'string') continue;
+    if (!m.has(p.token_ref)) m.set(p.token_ref, []);
+    m.get(p.token_ref).push(p.id);
+  }
+  return m;
+}
+
 export function tokensView(ctx) {
   ctx.setCrumb('토큰');
   const held = { value: '' };
@@ -336,6 +350,7 @@ export function tokensView(ctx) {
   const st = {
     step: 'loading', // loading | list | form | delform | confirm | result
     list: null,
+    users: null, // provider ids by token ref, from GET /api/v1/providers; null when that read failed (docs/58 phase 3)
     warn: 14,
     listFailed: null,
     note: null, // {text, error}
@@ -388,8 +403,12 @@ export function tokensView(ctx) {
   async function loadList() {
     const my = ++listSeq;
     try {
-      const r = await ctx.get('/api/v1/settings/tokens');
+      // The providers are read only to fill the 사용하는 제공자 column: a failure there never hides the tokens.
+      const [rr, pp] = await Promise.allSettled([ctx.get('/api/v1/settings/tokens'), ctx.get('/api/v1/providers')]);
       if (gone() || my !== listSeq) return;
+      st.users = pp.status === 'fulfilled' ? providersByToken(pp.value) : null;
+      if (rr.status === 'rejected') throw rr.reason;
+      const r = rr.value;
       st.list = isObj(r) && Array.isArray(r.tokens) ? r.tokens.filter(isObj).slice(0, MAX_ROWS) : [];
       st.warn = isObj(r) ? r.warn_days : undefined;
       st.listFailed = null;
@@ -789,7 +808,7 @@ export function tokensView(ctx) {
       ]);
     }
     const rows = st.list.map((r, i) => tokenRow(r, i));
-    const cols = [['ui-tc-name', '이름'], ['ui-tc-kind', '종류'], ['ui-tc-last', '마지막 4자'], ['ui-tc-exp', '만료일'], ['ui-tc-days', '남은 일수'], ['ui-tc-src', '출처'], ['ui-tc-act', '변경']];
+    const cols = [['ui-tc-name', '이름'], ['ui-tc-kind', '종류'], ['ui-tc-last', '마지막 4자'], ['ui-tc-exp', '만료일'], ['ui-tc-days', '남은 일수'], ['ui-tc-use', '사용하는 제공자'], ['ui-tc-src', '출처'], ['ui-tc-act', '변경']];
     const table = el('div', { class: 'tscroll' }, [
       el('table', { class: ['ptable', 'ui-table', 'ui-ttable'] }, [
         el('caption', { class: 'sr' }, '저장된 토큰'),
@@ -819,6 +838,14 @@ export function tokensView(ctx) {
 
   const fold = {}; // the expiry banner open or shut, kept across repaints (expiry.js foldBanner)
 
+  // usersCell: the providers whose token_ref is this token, as text; `-` for none, and a plain
+  // "확인 못 함" when the provider list could not be read (not "none").
+  function usersCell(ref) {
+    if (st.users === null) return '확인 못 함';
+    const ids = st.users.get(ref) || [];
+    return ids.length === 0 ? '-' : el('span', { class: 'ui-code-wrap' }, ids.map((id) => inline(id, 64)).join(', '));
+  }
+
   function tokenRow(r, i) {
     const refOk = typeof r.ref === 'string' && TOKEN_REF_RE.test(r.ref);
     const kindOk = typeof r.kind === 'string' && TOKEN_KINDS.includes(r.kind);
@@ -845,6 +872,7 @@ export function tokensView(ctx) {
       el('td', { class: 'mono', 'data-label': '마지막 4자' }, typeof r.last4 === 'string' && r.last4 !== '' ? inline(r.last4, 8) : '-'),
       el('td', { class: 'mono', 'data-label': '만료일' }, typeof r.expires === 'string' && r.expires !== '' ? el('span', { class: 'ui-time' }, inline(r.expires, 16)) : '없음'),
       el('td', { 'data-label': '남은 일수' }, daysCell(r)),
+      el('td', { 'data-label': '사용하는 제공자' }, usersCell(r.ref)),
       el('td', { 'data-label': '출처' }, source),
       el('td', {}, actCell),
     ]);
@@ -949,7 +977,14 @@ export function tokensView(ctx) {
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-tokens' }, r.pending ? '적용하는 중' : r.error ? '변경하지 못했습니다' : '완료'),
       el('p', { class: r.error ? ['note', 'err'] : ['note', 'ok'], role: r.error ? 'alert' : 'status', 'data-result': r.error ? 'error' : r.pending ? 'pending' : 'ok' }, r.text),
-      r.pending ? null : el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로')]),
+      // docs/58 phase 3: after a token was saved, the next step of the setup is the provider that uses it
+      !r.pending && !r.error && st.sent && st.sent.action === ACTION_SET_TOKEN
+        ? el('p', { class: 'note', 'data-next': 'providers' }, '다음: 저장한 토큰으로 제공자를 연결합니다.') : null,
+      r.pending ? null : el('p', { class: 'ui-actions' }, [
+        el('button', { type: 'button', class: ['btn', r.error || !st.sent || st.sent.action !== ACTION_SET_TOKEN ? 'primary' : null], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로'),
+        !r.error && st.sent && st.sent.action === ACTION_SET_TOKEN
+          ? el('a', { class: ['btn', 'primary'], href: '#/connections/providers', 'data-focus-key': 'next-providers' }, '제공자 연결하기') : null,
+      ]),
     ]);
   }
 
@@ -959,4 +994,4 @@ export function tokensView(ctx) {
   return loadList();
 }
 
-registerView('tokens', tokensView);
+registerView('tokens', (ctx) => withConnectionTabs(ctx, 'tokens', tokensView)); // docs/58: a tab of the 연결 screen

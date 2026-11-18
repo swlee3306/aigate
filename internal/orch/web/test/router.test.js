@@ -14,9 +14,9 @@ test('parseRoute', () => {
   eq('#/tasks/abc', 'notfound'); eq('#/tasks/1/2', 'notfound'); eq('#/nope', 'notfound');
   eq('#/diff/38/..', 'notfound'); eq('#/diff/38/a%2Fb', 'notfound'); eq('#/tasks/38?x=1', 'task', ['38']);
   eq('#/tasks/' + '9'.repeat(30), 'notfound'); eq(undefined, 'home');
-  eq('#/new', 'new'); eq('#/new/plan', 'plan'); eq('#/new/plan/', 'plan'); eq('#/new/other', 'notfound'); eq('#/new/plan/x', 'notfound');
+  eq('#/tasks/new', 'new'); eq('#/tasks/new/plan', 'plan'); eq('#/tasks/new/plan/', 'plan'); eq('#/tasks/new/other', 'notfound'); eq('#/tasks/new/plan/x', 'notfound');
   assert.equal(navItem('task'), 'tasks');
-  assert.equal(navItem('plan'), 'new');
+  assert.equal(navItem('plan'), 'tasks'); // docs/58 phase 3: no 새 작업 menu item; the tasks item stays lit
 });
 
 test('registerView', () => {
