@@ -36,6 +36,9 @@ const (
 
 	// docs/47: authorise one repair task (subject: an existing project id).
 	RegistryActionRepairTask = "repair_task"
+
+	// docs/52: delete one empty GitLab group this tool created (subject: provider id).
+	RegistryActionDeleteGroup = "delete_group"
 )
 
 const registryMagic = "aigate-registry-v1"
@@ -52,7 +55,7 @@ var (
 
 // RegistryMessage is the content signed to change the project registry.
 type RegistryMessage struct {
-	Action  string // register_project, set_flag, set_token, delete_token, set_provider, delete_provider, create_group, create_project, link_project, attach_remote, remove_project, delete_remote_repo, remove_deploy_key, clear_orphan or repair_task
+	Action  string // register_project, set_flag, set_token, delete_token, set_provider, delete_provider, create_group, create_project, link_project, attach_remote, remove_project, delete_remote_repo, remove_deploy_key, clear_orphan, repair_task or delete_group
 	Subject string // project id, token ref, provider id or new project name, by action
 	Change  string // 64 lowercase hex: SHA-256 of the canonical change JSON
 	Request string // 32 lowercase hex: one-time request id
@@ -67,8 +70,8 @@ func (m RegistryMessage) Validate() error {
 		subjectRE = registrySubjectRE
 	case RegistryActionSetToken, RegistryActionDeleteToken:
 		subjectRE = registryTokenRefRE
-	case RegistryActionSetProvider, RegistryActionDeleteProvider, RegistryActionCreateGroup, RegistryActionClearOrphan:
-		// clear_orphan names a provider id (the orphan record's provider).
+	case RegistryActionSetProvider, RegistryActionDeleteProvider, RegistryActionCreateGroup, RegistryActionClearOrphan, RegistryActionDeleteGroup:
+		// clear_orphan and delete_group name a provider id.
 		subjectRE = registryProviderIDRE
 	case RegistryActionCreateProject, RegistryActionLinkProject:
 		// link_project names a NEW local project (name rule, 2..40).

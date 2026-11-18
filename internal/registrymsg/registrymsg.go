@@ -51,6 +51,10 @@ const (
 	// registry project id of the task's repository. Nothing in the registry
 	// changes; the broker only verifies and spends the signature (repair.go).
 	ActionRepairTask = "repair_task"
+
+	// docs/52 (G-D4): delete ONE empty GitLab group this tool created (the
+	// registry holds its record). Subject: the provider id.
+	ActionDeleteGroup = "delete_group"
 )
 
 var (
@@ -136,6 +140,9 @@ var schema = map[string]map[string]fieldKind{
 	ActionClearOrphan:      {"project": kindString},
 	// docs/47 (R-D2): all three fields are strings (repair.go).
 	ActionRepairTask: {"task": kindString, "base": kindString, "prompt_sha256": kindString},
+	// docs/52 (G-D4): all three fields are strings; group_id is the decimal
+	// GitLab group id, confirm_name the typed last segment of group_path.
+	ActionDeleteGroup: {"group_path": kindString, "group_id": kindString, "confirm_name": kindString},
 }
 
 // optionalFields lists, per action, fields a change MAY carry on top of its
@@ -159,7 +166,7 @@ var emptyOK = map[string]map[string]bool{
 func isNewAction(action string) bool {
 	switch action {
 	case ActionSetProvider, ActionDeleteProvider, ActionCreateGroup, ActionCreateProject, ActionLinkProject, ActionAttachRemote,
-		ActionRemoveProject, ActionDeleteRemoteRepo, ActionRemoveDeployKey, ActionClearOrphan, ActionRepairTask:
+		ActionRemoveProject, ActionDeleteRemoteRepo, ActionRemoveDeployKey, ActionClearOrphan, ActionRepairTask, ActionDeleteGroup:
 		return true
 	}
 	return false
@@ -172,7 +179,7 @@ func validSubject(action, subject string) bool {
 	switch action {
 	case ActionSetToken, ActionDeleteToken:
 		return tokenRefRE.MatchString(subject)
-	case ActionSetProvider, ActionDeleteProvider, ActionCreateGroup, ActionClearOrphan:
+	case ActionSetProvider, ActionDeleteProvider, ActionCreateGroup, ActionClearOrphan, ActionDeleteGroup:
 		return providerIDRE.MatchString(subject)
 	case ActionCreateProject, ActionLinkProject:
 		return ValidName(subject)
@@ -225,6 +232,12 @@ func validateNewField(action, name, s string) error {
 		ok = ValidOrphanProject(s)
 	case ActionRepairTask + ".task", ActionRepairTask + ".base", ActionRepairTask + ".prompt_sha256":
 		ok = validRepairField(name, s)
+	case ActionDeleteGroup + ".group_path":
+		ok = ValidGroupPath(s)
+	case ActionDeleteGroup + ".group_id":
+		ok = ValidRemoteID(s) // a positive decimal of at most 15 digits, no leading zero
+	case ActionDeleteGroup + ".confirm_name":
+		ok = ValidName(s) // one group path segment
 	}
 	if !ok {
 		return errors.New("registrymsg: bad " + name)
