@@ -166,3 +166,30 @@ func TestGroupPanelOps(t *testing.T) {
 		t.Fatalf("request %s", g)
 	}
 }
+
+// docs/54: the repository picker read. The client waits a little longer than
+// the broker, sends exactly the documented args and decodes the reply as it
+// is (null booleans stay null; the API layer validates the rest).
+func TestProviderReposOp(t *testing.T) {
+	if defaultTimeouts[OpListProviderRepos] != 70*time.Second {
+		t.Fatalf("timeout %v", defaultTimeouts[OpListProviderRepos])
+	}
+	got := make(chan string, 1)
+	sock := serve(t, func(c net.Conn, line string) {
+		got <- strings.TrimSpace(line)
+		c.Write([]byte(`{"ok":true,"result":{"provider":"gl","repos":[{"path":"team/app","name":"App","id":21,"private":null,"archived":null,"added":true,"project":"app-one"},` +
+			`{"path":"a/b","name":"b","id":22,"private":true,"archived":false,"added":false,"project":""}],"page":2,"has_more":true,"truncated":true}}` + "\n"))
+	})
+	l, oerr := (&Client{Socket: sock}).ProviderRepos(context.Background(), "gl", "team a", 2)
+	if oerr != nil || l.Provider != "gl" || l.Page != 2 || !l.HasMore || !l.Truncated || len(l.Repos) != 2 {
+		t.Fatalf("%+v %v", l, oerr)
+	}
+	r0, r1 := l.Repos[0], l.Repos[1]
+	if r0.Path != "team/app" || r0.Name != "App" || r0.ID != 21 || r0.Private != nil || r0.Archived != nil || !r0.Added || r0.Project != "app-one" ||
+		r1.Private == nil || !*r1.Private || r1.Archived == nil || *r1.Archived {
+		t.Fatalf("rows %+v %+v", r0, r1)
+	}
+	if g := <-got; g != `{"v":1,"op":"list_provider_repos","args":{"page":2,"provider":"gl","search":"team a"}}` {
+		t.Fatalf("request %s", g)
+	}
+}

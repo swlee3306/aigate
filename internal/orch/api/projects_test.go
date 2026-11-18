@@ -1301,9 +1301,10 @@ func TestConstantsAgreeWithWeb(t *testing.T) {
 	t.Run("providers", checkProviderConstants)
 	t.Run("w3e", checkW3eConstants)
 	t.Run("w3f", checkW3fConstants)
-	t.Run("switches", checkSwitchConstants)   // docs/42
-	t.Run("repair", checkRepairConstants)     // docs/47
-	t.Run("groupdel", checkGroupDelConstants) // docs/52
+	t.Run("switches", checkSwitchConstants)       // docs/42
+	t.Run("repair", checkRepairConstants)         // docs/47
+	t.Run("groupdel", checkGroupDelConstants)     // docs/52
+	t.Run("repopicker", checkRepoPickerConstants) // docs/54
 
 }
 

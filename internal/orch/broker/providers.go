@@ -338,3 +338,47 @@ func (c *Client) DescribeGroup(ctx context.Context, provider, path string) (*Gro
 	}
 	return &v, nil
 }
+
+// docs/54: the repository picker. An unsigned read at the provider.
+const OpListProviderRepos = "list_provider_repos"
+
+func init() {
+	// A little above the broker's own 60 s.
+	defaultTimeouts[OpListProviderRepos] = 70 * time.Second
+}
+
+// ProviderRepoList is the `list_provider_repos` reply: one page of the
+// repositories the provider's token can see.
+type ProviderRepoList struct {
+	Provider  string            `json:"provider"`
+	Repos     []ProviderRepoRow `json:"repos"`
+	Page      int               `json:"page"`
+	HasMore   bool              `json:"has_more"`
+	Truncated bool              `json:"truncated"`
+}
+
+// ProviderRepoRow is one repository of the page. Private and Archived are
+// null for GitLab.
+type ProviderRepoRow struct {
+	Path     string `json:"path"`
+	Name     string `json:"name"`
+	ID       int64  `json:"id"`
+	Private  *bool  `json:"private"`
+	Archived *bool  `json:"archived"`
+	Added    bool   `json:"added"`
+	Project  string `json:"project"`
+}
+
+// ProviderRepos reads one page of the provider's repositories (no signature,
+// no side effect).
+func (c *Client) ProviderRepos(ctx context.Context, provider, search string, page int) (*ProviderRepoList, *OpError) {
+	res, oerr := c.Do(ctx, OpListProviderRepos, map[string]any{"provider": provider, "search": search, "page": page})
+	if oerr != nil {
+		return nil, oerr
+	}
+	var v ProviderRepoList
+	if err := json.Unmarshal(res, &v); err != nil {
+		return nil, unavailable()
+	}
+	return &v, nil
+}

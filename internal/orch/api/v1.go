@@ -79,6 +79,9 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+v1Prefix+"/providers/{id}/groups/describe", h.groupsDescribe)
 	mux.HandleFunc("POST "+v1Prefix+"/providers/{id}/groups/delete/propose", h.requireWrite(h.groupDeletePropose))
 	mux.HandleFunc("POST "+v1Prefix+"/providers/{id}/groups/delete/apply", h.requireWrite(h.groupDeleteApply))
+	// docs/54: the repository picker of `프로젝트 추가` (read tier; picking a
+	// row opens the signed link_project flow above).
+	mux.HandleFunc("GET "+v1Prefix+"/providers/{id}/repos", h.providerRepos)
 	mux.HandleFunc("GET "+v1Prefix+"/settings/tokens", h.tokensList)
 	mux.HandleFunc("POST "+v1Prefix+"/tokens/begin", h.requireWrite(h.tokensBegin))
 	mux.HandleFunc("POST "+v1Prefix+"/tokens/message", h.requireWrite(h.tokensMessage))
