@@ -119,7 +119,7 @@ test('TestMenuSectionsOrderAndHiding', async () => {
   assert.deepEqual(heads(m1), ['스위치', 'AI 전송'], 'no remote item for a linked, cloned row: the section is hidden');
   assert.deepEqual(items(m1).map(text), [
     'PR 만들기: 켜짐 (webapp)', 'AI 리뷰: OpenAI: 켜짐 (webapp)', 'AI 리뷰: Claude: 꺼짐 (webapp)', 'AI 리뷰: Codex: 켜짐 (webapp) 정책에서 허용되지 않음',
-    'AI 전송 켜기 (webapp)', '삭제… (webapp)',
+    'AI 전송 켜기 (webapp)', '프로젝트 삭제… (webapp)',
   ]);
   // switches are checkboxes with their state; the one the policy does not allow is off-limits and says why
   const sws = items(m1).slice(0, 4);
@@ -139,7 +139,7 @@ test('TestMenuSectionsOrderAndHiding', async () => {
   // a row without a provider: no switches, the attach item under 원격
   const m2 = openMenu(ctx.root, 'plain');
   assert.deepEqual(heads(m2), ['AI 전송', '원격']);
-  assert.deepEqual(items(m2).map(text), ['AI 전송 끄기 (plain)', '원격 연결 (plain)', '삭제… (plain)']);
+  assert.deepEqual(items(m2).map(text), ['AI 전송 끄기 (plain)', '원격 연결 (plain)', '프로젝트 삭제… (plain)']);
   // a linked row that is not cloned: clone again under 원격
   const m3 = openMenu(ctx.root, 'lost');
   assert.deepEqual(heads(m3), ['스위치', 'AI 전송', '원격']);

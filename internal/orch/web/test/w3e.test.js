@@ -367,7 +367,7 @@ test('TestProviderKindGitHubFormDefaults', async () => {
   const ghRow = rowOf(c3, 'github-main');
   assert.ok(ghRow, 'the github provider is listed');
   assert.ok(text(ghRow).includes('github'), 'its kind is shown');
-  assert.ok(byLabel(ghRow, '삭제')[0].hasAttribute('disabled'), 'delete is off while in use');
+  assert.ok(byLabel(ghRow, '제공자 삭제')[0].hasAttribute('disabled'), 'delete is off while in use');
   click(byLabel(ghRow, '수정')[0]);
   await until(() => byId(c3.root, 'pv-id'), 'edit form');
   assert.ok(byData(c3.root, 'warn', 'edit').length === 1, 'the edit warning is shown');
@@ -376,7 +376,7 @@ test('TestProviderKindGitHubFormDefaults', async () => {
   assert.deepEqual(optionValues(byId(c3.root, 'pv-token')).sort(), ['github-main', 'github-old']);
   // a free github provider can be deleted
   const c4 = await mountProviders();
-  assert.ok(!byLabel(rowOf(c4, 'github-main'), '삭제')[0].hasAttribute('disabled'));
+  assert.ok(!byLabel(rowOf(c4, 'github-main'), '제공자 삭제')[0].hasAttribute('disabled'));
 });
 
 test('TestOwnerSelectNoGroupCreationForGitHub', async () => {
@@ -390,7 +390,7 @@ test('TestOwnerSelectNoGroupCreationForGitHub', async () => {
   const sel = byId(ctx.root, 'cp-group');
   assert.deepEqual(optionValues(sel), ['', 'SampleUser', 'acme-org']);
   const label = findAll(ctx.root, (e) => e.tagName === 'LABEL' && e.getAttribute('for') === 'cp-group')[0];
-  assert.match(text(label), /소유자/);
+  assert.match(text(label), /그룹\(내 계정 또는 조직\)/);
   // the owner rows say what they are (the account and organisations)
   const optText = byTag(sel, 'option').map(text);
   assert.ok(optText[1].includes('SampleUser') && optText[1].includes('내 계정'), optText[1]);

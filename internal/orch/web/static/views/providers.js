@@ -483,7 +483,7 @@ export const ERROR_TEXT = {
   token_ref_unknown: '제공자가 쓸 토큰을 쓸 수 없습니다. 변경은 적용되지 않았습니다\n토큰 화면에서 확인하세요',
   provider_unreachable: '제공자(GitLab/GitHub)에 연결하지 못했습니다\n잠시 후 다시 시도하세요. 만드는 중이었다면 목록의 알림도 확인하세요',
   gitlab_refused: 'GitLab이 요청을 거부했습니다\n토큰 권한과 GitLab 설정을 확인하세요. 만드는 중이었다면 목록의 알림도 확인하세요',
-  group_unknown: '제공자에 그런 그룹(소유자)이 없습니다. 변경은 적용되지 않았습니다\n목록을 다시 읽어 고르세요',
+  group_unknown: '제공자에 그런 그룹이 없습니다. 변경은 적용되지 않았습니다\n목록을 다시 읽어 고르세요',
   group_exists: '같은 경로의 그룹이 이미 있습니다. 변경은 적용되지 않았습니다',
   project_name_taken: '같은 이름의 프로젝트가 이미 있습니다. 변경은 적용되지 않았습니다\n기존 저장소는 "기존 저장소 연결"로 가져오세요',
   template_unknown: '알 수 없는 템플릿입니다. 변경은 적용되지 않았습니다',
@@ -570,7 +570,7 @@ export const GITHUB_TEXT = {
   provider_in_use: ERROR_TEXT.provider_in_use,
   bad_url: '서버가 이 GitHub API 주소를 허용하지 않았습니다. 변경은 적용되지 않았습니다',
   provider_unreachable: 'GitHub에 연결하지 못했습니다\n잠시 후 다시 시도하세요. 서버 방화벽이 GitHub을 허용하는지도 확인하세요',
-  group_unknown: 'GitHub에 그런 소유자(계정 또는 조직)가 없습니다. 변경은 적용되지 않았습니다\n소유자 목록을 다시 읽어 고르세요',
+  group_unknown: 'GitHub에 그런 그룹(계정 또는 조직)이 없습니다. 변경은 적용되지 않았습니다\n그룹 목록을 다시 읽어 고르세요',
   project_name_taken: '같은 이름의 저장소가 이미 있습니다(GitHub 또는 이 서버). 변경은 적용되지 않았습니다\n기존 저장소는 "기존 저장소 연결"로 가져오세요',
   create_partial: 'GitHub에 일부만 만들어졌습니다. 이 도구는 지우지 않습니다\nGitHub에서 직접 정리한 뒤 다시 만드세요',
   host_not_pinned: 'github.com의 호스트 키가 서버에 고정되어 있지 않아 복제하지 않았습니다\n관리자가 GitHub의 공식 지문과 비교해 넣어야 합니다',
@@ -665,9 +665,9 @@ const STEP_LABEL = {
   group: '그룹 확인', project: '프로젝트 만들기', first_commit: '첫 커밋과 기본 브랜치', protect: 'main 브랜치 보호',
   deploy_key: '배포 키 등록', register: '이 서버에 등록', clone: '이 서버에 복제',
 };
-// A GitHub create says "owner" and "repository" (and that the protection depends on the plan).
+// A GitHub create says "repository" (and that the protection depends on the plan); the owner is a 그룹 too.
 const STEP_LABEL_GITHUB = {
-  ...STEP_LABEL, group: '소유자 확인', project: '저장소 만들기', protect: 'main 브랜치 보호(공개 저장소 또는 유료 요금제)', deploy_key: '저장소 전용 배포 키 등록',
+  ...STEP_LABEL, project: '저장소 만들기', protect: 'main 브랜치 보호(공개 저장소 또는 유료 요금제)', deploy_key: '저장소 전용 배포 키 등록',
 };
 const STATUS_LABEL = { done: '완료', failed: '실패', skipped: '실행 안 됨' };
 // A broker step name to the row it belongs to (the default-branch check follows the first commit).
@@ -1138,7 +1138,7 @@ export const EDIT_WARNING = '서명하면 이 제공자를 쓰는 모든 프로�
 
 // --- docs/53: the groups panel of a provider (and the signed delete of any empty group) ----------
 // `그룹 보기` on a GitLab row opens a drawer (ui.js openDialog variant 'drawer') with every group the
-// provider's token can see (GET .../groups/overview); `소유자 보기` on a GitHub row shows the account and
+// provider's token can see (GET .../groups/overview); `그룹 보기` on a GitHub row shows the account and
 // organisations (GET .../groups) read-only. The drawer only looks and picks: the signed delete runs
 // INLINE on the providers screen (docs/51 D-8: a step with a passkey signature is never a dialog), after
 // the drawer has closed. One press of the sign button runs propose -> the same checks as every signed
@@ -1156,7 +1156,7 @@ export const GROUP_LIST_FAILED = '그룹 목록을 불러오지 못했습니다'
 export const GROUP_LIST_EMPTY = '이 토큰으로 볼 수 있는 그룹이 없습니다';
 export const GROUP_LIST_NONE = '조건에 맞는 그룹이 없습니다';
 export const GROUP_LIST_TRUNCATED = '일부만 보입니다(500개까지, 또는 모양이 맞지 않는 경로는 뺌). 찾는 그룹이 없으면 GitLab에서 확인하세요';
-export const OWNER_LIST_EMPTY = '고를 수 있는 소유자가 없습니다';
+export const OWNER_LIST_EMPTY = '고를 수 있는 그룹이 없습니다';
 // docs/53 원칙 (c): shown in red on the delete panel of a group this tool did not create.
 export const GROUP_DEL_WARN_EXISTING = '이 도구가 만들지 않은 그룹입니다. 다른 사람이 만든 그룹일 수 있고 삭제하면 되돌릴 수 없습니다';
 export const GROUP_COUNT_FIRST = '먼저 개수 보기를 누르세요';
@@ -1340,7 +1340,7 @@ export function filterGroups(rows, filter, query) {
     (q === '' || r.path.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)));
 }
 
-// groupDeleteReason: why `삭제` of a row is off (null: it is on). docs/55 X-D5 (1): it is on after a 개수 보기
+// groupDeleteReason: why `그룹 삭제` of a row is off (null: it is on). docs/55 X-D5 (1): it is on after a 개수 보기
 // answer (`count`) that says ok and not capped; a group that is not empty is deleted together with its contents
 // (the panel lists them and asks for more). docs/56 Y-D5 (1): projects registered on this server inside no
 // longer turn it off (they are removed with it); only another provider's row under the same path does.
@@ -1544,7 +1544,7 @@ export function providersView(ctx) {
     const refresh = el('button', { type: 'button', class: ['btn', 'ui-gv-refresh'], 'data-focus-key': 'gv-refresh', on: { click: () => loadPanel(id) } }, '새로고침');
     const search = el('input', {
       type: 'search', id: 'gv-search', class: 'ui-gv-search', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: '100',
-      placeholder: gh ? '소유자 찾기' : '경로나 이름으로 찾기', 'aria-label': gh ? '소유자 찾기' : '그룹 찾기', 'data-focus-key': 'gv-search',
+      placeholder: gh ? '그룹 찾기' : '경로나 이름으로 찾기', 'aria-label': '그룹 찾기', 'data-focus-key': 'gv-search',
       on: { input: () => { ps.query = search.value; ps.page = 1; ps.menu = null; paintPanelKeep(); } },
     });
     search.value = ps.query;
@@ -1554,7 +1554,7 @@ export function providersView(ctx) {
     dlg = mine;
     mine.api = openDialog({
       variant: 'drawer',
-      title: (gh ? '소유자 · ' : '그룹 · ') + id + ' (' + hostName(p.kind) + ')',
+      title: '그룹 · ' + id + ' (' + hostName(p.kind) + ')',
       head: refresh,
       body: host,
       foot,
@@ -2024,11 +2024,11 @@ export function providersView(ctx) {
         el('div', { class: 'ui-actions' }, [
           // docs/53 W-D1: the provider's groups (GitLab) or owners (GitHub, read-only) in a drawer
           el('button', { type: 'button', class: ['btn', 'ui-gv-open'], 'data-focus-key': 'gv-' + p.id, on: { click: () => openPanel(p.id) } },
-            [p.kind === 'github' ? '소유자 보기' : '그룹 보기', el('span', { class: 'sr' }, ' (' + p.id + ')')]),
+            ['그룹 보기', el('span', { class: 'sr' }, ' (' + p.id + ')')]),
           el('button', { type: 'button', class: 'btn', 'data-focus-key': 'edit-' + p.id, on: { click: () => openForm(p) } }, ['수정', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
           el('button', {
             type: 'button', class: 'btn', 'data-focus-key': 'del-' + p.id, disabled: inUse, on: { click: () => startDelete(p) },
-          }, ['삭제', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
+          }, ['제공자 삭제', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]),
         ]),
         inUse ? el('div', { class: 'note' }, '사용 중이라 삭제할 수 없습니다') : null,
       ];
@@ -2087,11 +2087,11 @@ export function providersView(ctx) {
   // ---- docs/53: rendering of the groups panel ----
   function renderPanel(id, ps) {
     const gh = ps.kind === 'github';
-    if (ps.status === 'loading' && ps.rows.length === 0) return el('div', { class: 'ui-gv-body' }, [skeleton(6, gh ? '소유자 목록을 불러오는 중' : '그룹 목록을 불러오는 중')]);
+    if (ps.status === 'loading' && ps.rows.length === 0) return el('div', { class: 'ui-gv-body' }, [skeleton(6, '그룹 목록을 불러오는 중')]);
     if (ps.status === 'failed') {
       return el('div', { class: 'ui-gv-body' }, [
         el('div', { class: ['ui-actions', 'ui-gv-fail'] }, [
-          el('p', { class: ['note', 'err'], role: 'alert', 'data-gv-error': id }, gh ? '소유자 목록을 불러오지 못했습니다' : GROUP_LIST_FAILED),
+          el('p', { class: ['note', 'err'], role: 'alert', 'data-gv-error': id }, GROUP_LIST_FAILED),
           el('button', { type: 'button', class: 'btn', 'data-focus-key': 'gv-retry', on: { click: () => loadPanel(id) } }, '다시 시도'),
         ]),
       ]);
@@ -2115,10 +2115,10 @@ export function providersView(ctx) {
     const pg = paginate(rows, ps.page, GROUP_PAGE_SIZE);
     return el('div', { class: 'ui-gv-body' }, [
       panelTools(id, ps, false),
-      el('p', { class: ['note', 'ui-gv-lead'] }, '보기만 합니다. GitHub에서는 소유자(계정·조직)를 만들거나 지우지 않습니다'),
+      el('p', { class: ['note', 'ui-gv-lead'] }, '보기만 합니다. GitHub에서는 그룹(계정·조직)을 만들거나 지우지 않습니다'),
       ps.rows.length === 0 ? el('p', { class: 'note', 'data-gv-empty': id }, OWNER_LIST_EMPTY)
-        : rows.length === 0 ? el('p', { class: 'note', 'data-gv-empty': id }, '찾는 소유자가 없습니다')
-          : el('ul', { class: 'ui-gv-list', 'aria-label': '소유자' }, pg.items.map((r) => el('li', { class: 'ui-gv-row', 'data-gv-row': r.path }, [
+        : rows.length === 0 ? el('p', { class: 'note', 'data-gv-empty': id }, '찾는 그룹이 없습니다')
+          : el('ul', { class: 'ui-gv-list', 'aria-label': '그룹' }, pg.items.map((r) => el('li', { class: 'ui-gv-row', 'data-gv-row': r.path }, [
             el('div', { class: 'ui-gv-main' }, [
               el('div', { class: 'ui-gv-name' }, [
                 el('span', { class: 'ui-code', title: r.path }, r.path),
@@ -2127,7 +2127,7 @@ export function providersView(ctx) {
             ]),
           ]))),
       rows.length > GROUP_PAGE_SIZE ? renderPager({ ...pg, onPage: (n) => { ps.page = n; paintPanel(); } }) : null,
-      ps.truncated ? el('p', { class: 'note' }, '일부만 보입니다. 찾는 소유자가 없으면 GitHub에서 확인하세요') : null,
+      ps.truncated ? el('p', { class: 'note' }, '일부만 보입니다. 찾는 그룹이 없으면 GitHub에서 확인하세요') : null,
       ps.dropped > 0 ? el('p', { class: 'note' }, '서버가 보낸 항목 ' + ps.dropped + '개는 모양이 맞지 않아 보이지 않습니다') : null,
     ]);
   }
@@ -2202,7 +2202,7 @@ export function providersView(ctx) {
       item('project', '이 그룹에 프로젝트 만들기', null, () => go(newProjectHash(id, r.path))),
       item('subgroup', '하위 그룹 만들기', subWhy, () => go(newGroupHash(id, r.path))),
       item('copy', '경로 복사', null, () => copyPath(id, r.path, pathNode())),
-      item('delete', '삭제', delWhy, () => startDeleteFromPanel(id, r)),
+      item('delete', '그룹 삭제', delWhy, () => startDeleteFromPanel(id, r)),
     ]);
   }
 
@@ -2440,7 +2440,7 @@ export function providersView(ctx) {
         // docs/53 W-D5: straight to the groups (or owners) of the provider just added or changed
         kind === 'ok' && s.action === ACTION_SET_PROVIDER && PROVIDER_ID_RE.test(s.subject) && PROVIDER_KINDS.includes(s.fields.kind)
           ? el('button', { type: 'button', class: 'btn', 'data-focus-key': 'gv-after', on: { click: () => groupsAfterSave(s.subject) } },
-            s.fields.kind === 'github' ? '이 제공자의 소유자 보기' : '이 제공자의 그룹 보기')
+            '이 제공자의 그룹 보기')
           : null,
       ]),
     ]);

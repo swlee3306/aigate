@@ -1359,9 +1359,7 @@ export function projectsView(ctx) {
     if (!f) return;
     clear(f.group);
     const gh = createKind() === 'github';
-    const what = gh ? '소유자' : '그룹';
-    const obj = gh ? '소유자를' : '그룹을'; // the object particle follows the last syllable (그룹 ends in a consonant)
-    const first = cp.groups === null ? (cp.groupsErr ? what + ' 목록을 읽지 못했습니다' : obj + ' 불러오는 중…') : cp.groups.length === 0 ? '고를 ' + (gh ? '소유자가' : '그룹이') + ' 없습니다' : obj + ' 고르세요';
+    const first = cp.groups === null ? (cp.groupsErr ? '그룹 목록을 읽지 못했습니다' : '그룹을 불러오는 중…') : cp.groups.length === 0 ? '고를 그룹이 없습니다' : '그룹을 고르세요';
     f.group.appendChild(el('option', { value: '' }, first));
     for (const g of cp.groups || []) f.group.appendChild(el('option', { value: g.path }, gh ? g.path + ' — ' + (g.kind === 'user' ? '내 계정' : '조직') : g.path));
     f.group.value = select && (cp.groups || []).some((g) => g.path === select) ? select : '';
@@ -1381,7 +1379,7 @@ export function projectsView(ctx) {
     const kind = kindFor(provider) || 'gitlab';
     const gh = kind === 'github';
     if (cp.groups === null || group === '' || !cp.groups.some((g) => g.path === group) || !validOwnerForKind(kind, group)) {
-      return setProblem(f, gh ? '소유자(내 계정 또는 조직)를 목록에서 고르세요. GitHub에서는 새 조직을 만들 수 없습니다.' : '그룹을 목록에서 고르세요. 그룹이 없으면 "새 그룹 만들기"를 쓰세요.');
+      return setProblem(f, gh ? '그룹(내 계정 또는 조직)을 목록에서 고르세요. GitHub에서는 새 조직을 만들 수 없습니다.' : '그룹을 목록에서 고르세요. 그룹이 없으면 "새 그룹 만들기"를 쓰세요.');
     }
     if (gh && !VISIBILITIES.includes(f.visibility.value)) return setProblem(f, '공개(public) 또는 비공개(private)를 반드시 고르세요. 기본값이 없습니다.');
     if (!validDescription(desc)) return setProblem(f, '설명은 200자(글자 수) 이내여야 하고 줄바꿈·제어 문자·보이지 않는 문자·방향 전환 문자를 쓸 수 없습니다.');
@@ -1549,8 +1547,8 @@ export function projectsView(ctx) {
         : 'GitLab에 빈 프로젝트를 만들어 이 서버에 복제하고 등록합니다(첫 커밋, main 보호, 배포 키)'),
       el('div', { class: 'form' }, [
         field('제공자', 'cp-provider', f.provider),
-        field(gh ? '소유자(내 계정 또는 조직)' : '그룹', 'cp-group', f.group,
-          cp.groupsErr ? cp.groupsErr : cp.truncated ? (gh ? '일부만 보입니다. 찾는 소유자가 없으면 GitHub에서 확인하세요' : '일부만 보입니다. 찾는 그룹이 없으면 GitLab에서 확인하세요')
+        field(gh ? '그룹(내 계정 또는 조직)' : '그룹', 'cp-group', f.group,
+          cp.groupsErr ? cp.groupsErr : cp.truncated ? (gh ? '일부만 보입니다. 찾는 그룹이 없으면 GitHub에서 확인하세요' : '일부만 보입니다. 찾는 그룹이 없으면 GitLab에서 확인하세요')
             : gh ? '토큰의 계정과 속한 조직. 새 조직은 만들 수 없습니다' : '프로젝트를 만들 권한이 있는 그룹'),
         el('div', { class: ['row', 'rowgap'] }, [
           gh ? null : f.newGroup, // GitHub has no group creation: the control is not there at all
@@ -1630,7 +1628,7 @@ export function projectsView(ctx) {
     const factsList = [
       factItem('제공자', s.fields.provider, { 'data-field': 'provider' }),
       providerUrlFact(s.fields.provider),
-      factItem(gh ? '소유자' : '그룹 경로', s.fields.group_path, { 'data-field': 'group_path' }),
+      factItem(gh ? '그룹' : '그룹 경로', s.fields.group_path, { 'data-field': 'group_path' }),
       factItem('프로젝트 이름', s.subject, { 'data-field': 'name' }),
     ];
     if (has(s.fields, 'visibility')) factsList.push(visibilityFact(s.fields.visibility));
@@ -2174,7 +2172,7 @@ export function projectsView(ctx) {
     }
     out.push(section('원격', remote));
     out.push(el('div', { class: 'rowmenu-sep', role: 'separator' }));
-    out.push(el('div', { class: 'rowmenu-sec', role: 'group', 'aria-label': '삭제' }, deleteItem(p, item)));
+    out.push(el('div', { class: 'rowmenu-sec', role: 'group', 'aria-label': '프로젝트 삭제' }, deleteItem(p, item)));
     return out;
   }
 
@@ -2202,7 +2200,7 @@ export function projectsView(ctx) {
     });
   }
 
-  // W3f: "삭제…" opens the deletion screens (delete.js). It is off while anything else of this page runs.
+  // W3f: "프로젝트 삭제…" opens the deletion screens (delete.js). It is off while anything else of this page runs.
   function deleteItem(p, item) {
     const off = st.busy || flow.busy || cp.cloneBusy || del.busy;
     return [item({

@@ -1,7 +1,7 @@
 // delete.js: the deletion screens of the project list (W3f). They are drawn by projects.js (one
 // `del` step) and never navigate; every change is a SIGNED change run by providers.js's makeFlow:
 //
-//   "삭제…" -> choose what to delete -> removal preview (counts) -> [legacy: second confirmation]
+//   "프로젝트 삭제…" -> choose what to delete -> removal preview (counts) -> [legacy: second confirmation]
 //   -> POST .../propose (stores nothing) -> confirmation (the browser recomputes `change` from its
 //   OWN values; no sign button unless the server says the same) -> passkey -> apply -> result
 //
@@ -49,7 +49,7 @@ export const PREVIEW_KEYS = ['id', 'origin', 'legacy', 'has_remote', 'remote_key
 
 export const DEL_TEXT = {
   menuBusy: '다른 작업이 진행 중이라 지금은 지울 수 없습니다',
-  menu: '삭제…',
+  menu: '프로젝트 삭제…',
   previewLoading: '지울 대상을 읽는 중…',
   previewBad: '미리보기가 화면의 프로젝트와 맞지 않아 멈췄습니다. 아무것도 서명하거나 보내지 않았습니다\n목록을 새로 읽고 다시 시도하세요',
   busy: '대기·실행·승인 대기 중인 작업이 있어 지울 수 없습니다\n작업이 끝나거나 취소된 뒤 다시 시도하세요',
@@ -633,11 +633,11 @@ export function makeDelete(ctx, host) {
   api.render = () => {
     switch (d.step) {
       case 'choose': return renderChoose();
-      case 'loading': return panel([el('h1', { id: 'h-projects' }, '삭제'), el('p', { class: 'lead', role: 'status' }, DEL_TEXT.previewLoading)]);
+      case 'loading': return panel([el('h1', { id: 'h-projects' }, '프로젝트 삭제'), el('p', { class: 'lead', role: 'status' }, DEL_TEXT.previewLoading)]);
       case 'preview': return renderPreview();
       case 'legacy': return renderLegacy();
       case 'orphan': return renderOrphan();
-      case 'fail': return panel([el('h1', { id: 'h-projects' }, '삭제'), noteEl(), el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: cancel } }, '목록으로')])]);
+      case 'fail': return panel([el('h1', { id: 'h-projects' }, '프로젝트 삭제'), noteEl(), el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: cancel } }, '목록으로')])]);
       case 'flow': return renderFlow();
       default: return null;
     }

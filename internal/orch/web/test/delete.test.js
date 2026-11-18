@@ -182,7 +182,7 @@ async function mountProjects(over) {
   return ctx;
 }
 async function openDelete(ctx, id) {
-  click(menuItem(ctx.root, id, '삭제…')); // docs/44: in the row's menu
+  click(menuItem(ctx.root, id, '프로젝트 삭제…')); // docs/44: in the row's menu
   await until(() => byData(ctx.root, 'choice').length > 0 || byData(ctx.root, 'choice', 'remote-not-offered').length > 0, 'choose screen');
 }
 async function pick(ctx, key) {
@@ -253,7 +253,7 @@ test('TestGitHubNameDiffersNoteIsCaseInsensitive', () => {
 
 test('TestDeleteMenuDisabledForBusy', async () => {
   const ctx = await mountProjects();
-  const btn = menuItem(ctx.root, 'mine', '삭제…');
+  const btn = menuItem(ctx.root, 'mine', '프로젝트 삭제…');
   assert.ok(btn, 'a delete item in every row menu');
   assert.equal(btn.hasAttribute('disabled'), false);
   assert.equal(byId(ctx.root, 'del-busy-hint'), undefined);
@@ -262,8 +262,8 @@ test('TestDeleteMenuDisabledForBusy', async () => {
   const gate = new Promise((r) => { release = r; });
   const ctx2 = await mountProjects({ '/api/v1/projects/registry': REG({ projects: ROWS.map((r) => (r.id === 'mine' ? { ...r, cloned: false } : r)) }), 'POST /api/v1/projects/mine/clone': async () => { await gate; return { cloned: true }; } });
   click(menuItem(ctx2.root, 'mine', '다시 복제'));
-  await until(() => menuItem(ctx2.root, 'toy', '삭제…').hasAttribute('disabled'), 'disabled while cloning');
-  const b2 = menuItem(ctx2.root, 'toy', '삭제…');
+  await until(() => menuItem(ctx2.root, 'toy', '프로젝트 삭제…').hasAttribute('disabled'), 'disabled while cloning');
+  const b2 = menuItem(ctx2.root, 'toy', '프로젝트 삭제…');
   assert.equal(b2.getAttribute('aria-describedby'), 'del-busy-hint-toy', 'one hint per row');
   assert.equal(text(byId(ctx2.root, 'del-busy-hint-toy')), D.DEL_TEXT.menuBusy);
   click(b2);
@@ -877,10 +877,10 @@ test('TestNoEmptyNotesAndUniqueDescribedByIds', async () => {
   const gate = new Promise((r) => { release = r; });
   const c3 = await mountProjects({ '/api/v1/projects/registry': REG({ projects: ROWS.map((r) => (r.id === 'mine' ? { ...r, cloned: false } : r)) }), 'POST /api/v1/projects/mine/clone': async () => { await gate; return { cloned: true }; } });
   click(menuItem(c3.root, 'mine', '다시 복제'));
-  await until(() => menuItem(c3.root, 'toy', '삭제…').hasAttribute('disabled'), 'disabled');
+  await until(() => menuItem(c3.root, 'toy', '프로젝트 삭제…').hasAttribute('disabled'), 'disabled');
   // docs/44: one row menu is open at a time, so each row's hint is checked with its own menu open
   for (const id of ['mine', 'toy']) {
-    const b = menuItem(c3.root, id, '삭제…');
+    const b = menuItem(c3.root, id, '프로젝트 삭제…');
     const all = findAll(c3.root, (e) => e.hasAttribute('id')).map((e) => e.getAttribute('id'));
     assert.equal(new Set(all).size, all.length, 'one hint per row, unique ids even while busy');
     const d = b.getAttribute('aria-describedby');

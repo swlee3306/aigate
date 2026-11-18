@@ -833,7 +833,7 @@ export function tokensView(ctx) {
         acts.push(' ', el('button', {
           type: 'button', class: 'btn', 'data-focus-key': 'delete-' + i,
           on: { click: () => openDelete(r.ref) },
-        }, ['삭제', el('span', { class: 'sr' }, ' (' + inline(r.ref, 64) + ')')]));
+        }, ['토큰 삭제', el('span', { class: 'sr' }, ' (' + inline(r.ref, 64) + ')')]));
       }
     } else {
       acts.push(el('span', { class: 'note' }, '-'));
