@@ -973,7 +973,9 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
    Tokens only; no new movement (.ui-cellbtn is already in the reduced-motion list). */
 .ui-wu-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-1); margin-top: var(--sp-1); min-width: 0; font-size: var(--fs-xs); color: var(--muted); }
 .ui-wu-k, .ui-wu-src { flex: none; white-space: nowrap; }
-.ui-wu-line > .ui-wu-v { flex: 0 1 auto; width: auto; max-width: 100%; min-width: 0; }
+/* the narrow address column: label and source share the first line, the value has a whole line of its own (cut with
+   an ellipsis); the reading order stays 웹 주소, value, source */
+.ui-wu-line > .ui-wu-v { order: 1; flex: 1 1 100%; width: auto; max-width: 100%; min-width: 0; }
 .ui-wu-v > .ui-code { font-size: var(--fs-xs); }
 .ui-wu-cfg { display: block; margin-top: var(--sp-1); }
 .ui-wu-cfg > .ui-code { display: inline; white-space: normal; overflow-wrap: anywhere; }
