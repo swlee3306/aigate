@@ -354,7 +354,9 @@ export function checkRegistryMessage(message) {
   if (typeof message !== 'string' || message === '') throw new WebAuthnError('no_message');
   if (message.length > MAX_MESSAGE) throw new WebAuthnError('bad_message');
   if (HOSTILE_RE.test(message)) throw new WebAuthnError('hostile_message');
-  const m = REGISTRY_MESSAGE_RE.exec(message);
+  // docs/52: delete_group has its own pattern (GROUP_DELETE_MESSAGE_RE below) so the
+  // pinned REGISTRY_MESSAGE_RE stays byte-identical; both are registry messages.
+  const m = REGISTRY_MESSAGE_RE.exec(message) || GROUP_DELETE_MESSAGE_RE.exec(message);
   if (!m) throw new WebAuthnError('bad_message');
   const [, action, subject, change, request, issued] = m;
   return { action, subject, change, request, issued };
@@ -421,6 +423,19 @@ export async function signRepairChange(message, signer) {
   const challenge = await sha256(new TextEncoder().encode(message));
   return signWithPasskey(challenge, signer);
 }
+
+// --- the delete_group message (docs/52 G-D4) ---------------------------------
+
+// A delete_group message is an ordinary aigate-registry-v1 message (same six
+// lines, same field rules) with the one action delete_group. Its pattern is
+// separate only because REGISTRY_MESSAGE_RE is pinned byte for byte by the Go
+// tests (TestConstantsAgreeWithWeb); checkRegistryMessage accepts either.
+const GROUP_DELETE_MESSAGE_RE = new RegExp('^aigate-registry-v1\\n' +
+  'action: (delete_group)\\n' +
+  'subject: ([a-z][a-z0-9-]{0,39})\\n' +
+  'change: ([0-9a-f]{64})\\n' +
+  'request: ([0-9a-f]{32})\\n' +
+  'issued: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\\n$');
 
 // --- login ---------------------------------------------------------------
 

@@ -956,3 +956,22 @@ main(`757fca7`: ui-foundation `5e95dc1`, ui-tasks `e006d71`, ui-approvals `3c268
 - **웹 2단계 인계**: `webauthn.js`의 `REGISTRY_MESSAGE_RE` 동작 목록에 `delete_group`이 없어 지금 웹은 이 메시지에 서명하지 않는다(이번 범위 밖). `providers.js`의 필드 검사(`checkField`)에도 `delete_group` 항목이 아직 없다.
 - 미리 있던 실패: `TestW3d1NoRequestTextInTitleOrBody`(`internal/broker`)는 `main`의 c085626(MR/PR 문구) 뒤로 이 변경 전부터 실패한다(GitLab 본문에 "PR" 문구를 기대). 이번 범위 밖이라 손대지 않았다.
 - 실제 GitLab·서버에서는 아무것도 실행하지 않았다.
+
+### GitLab 그룹 삭제 2단계 웹 (impl/groupdel-web)
+계획 `docs/52` G-D8을 로컬 브랜치 `impl/groupdel-web`에 구현(병합·서버 반영 전). 바뀐 곳은 `internal/orch/web`(정적 파일·시험·모의 개발 서버)뿐이고 Go broker·orchd·registrymsg 코드는 그대로다. 실제 GitLab·서버에는 아무것도 보내지 않았다.
+바뀐 것:
+- **서명 메시지**: `webauthn.js`에 `GROUP_DELETE_MESSAGE_RE`(기존 여섯 줄 형식 그대로, 동작만 `delete_group`)를 더하고 `checkRegistryMessage`가 기존 `REGISTRY_MESSAGE_RE` 또는 이 패턴을 받게 했다. 기존 정규식 자체에 `|delete_group`을 넣지 않은 이유: Go 시험 `TestConstantsAgreeWithWeb/repair`(`web_constants_repair_test.go`)와 `projects_test.go`가 그 줄을 **바이트 그대로** 고정하고 있어서다(`REPAIR_MESSAGE_RE`와 같은 방식). 기존 동작들은 전과 똑같이 통과·거절된다.
+- **`providers.js`**: `checkField`에 `delete_group`(그룹 경로·양의 십진수 id·이름 한 구간), 미리보기 값 확인(`mentions`)에 제공자·경로·id·입력 이름. `makeFlow`에 선택 훅 `requestFor`(본문이 `{action, subject, fields}`가 아닌 엔드포인트용; 없으면 기존 그대로).
+- **화면**: `#/providers`에서 GitLab 제공자마다 섹션 "이 도구가 만든 그룹 · <id>"(GitHub 제공자는 섹션도 요청도 없음). 스켈레톤 → 표(경로 `ui-code`, 프로젝트 수, 하위 그룹 수, 만든 날짜, 상태 칩, 삭제) / 빈 목록 한 줄 / 실패 한 줄 + `다시 시도`(다른 부분은 그대로). 삭제 단추는 ok·비어 있음·capped 아님일 때만 켜지고, 아니면 옆에 이유 문장(`aria-describedby`). 목록 아래에 "이 기능 전에 만든 그룹은 나오지 않으니 GitLab에서 직접 지우라"는 안내.
+- **삭제 흐름(인라인, 대화상자 아님)**: 패널에 그룹 이름·경로·그룹 번호·"프로젝트 0개 · 하위 그룹 0개"·GitLab이 잠시 뒤 지운다는 설명, 마지막 경로 구간을 그대로 입력하는 칸, `패스키로 승인`(이름이 같을 때만 켜짐), `취소`. 한 번 누르면 propose → 기존 검사(echo된 필드, 브라우저가 계산한 변경 해시, 메시지, 미리보기 값, 응답 `group`의 경로·id) → 패스키 → apply. 결과는 섹션 위 한 줄("삭제를 요청했습니다. GitLab이 잠시 뒤 지웁니다" 또는 코드별 고정 문장)이고 목록을 다시 읽는다. `delete_group_partial`·`outcome_unknown`·시간 초과·코드 없는 5xx는 "결과를 알 수 없음, 다시 시도하지 않음, 목록과 GitLab에서 확인"으로.
+- **시간 제한**: 목록 GET 80초, propose 80초(orchd가 목록을 broker에서 최대 70초 읽음), apply 130초(apply도 목록을 다시 읽은 뒤 삭제 최대 55초를 기다림: 70+55 > 지시의 "55초보다 길게").
+- **CSS**: `style.css` 끝 `/* ---- phase 5: created groups ---- */` 블록(토큰만, 새 색·움직임·인라인 스타일 없음).
+- **모의 개발 서버(`dev_test.go`)**: `gl`에 ok·비어 있음 / 프로젝트 3 / 하위 그룹 2 / missing / capped 다섯 줄, `gl-spare`는 빈 목록. propose는 실제와 같은 `registrymsg.ChangeHash`·`signing.RegistryMessage`와 고정 미리보기 네 줄로 답해 브라우저 검사를 통과한다. apply는 **서명을 검사하지 않고** 기록을 지우고 `requested`로 답한다. `/dev-set-groups?list=ok|fail&apply=ok|<코드>`.
+시험: 새 `test/groupdel.test.js` 10개(Go 벡터 `groupdel-vectors.json`과 canonical·해시·메시지·다이제스트 일치와 거절 사례, 메시지 패턴(새 동작 통과, 기존 14개 동작 그대로, 잘못된 `delete_group` 메시지 14종 거절, repair와 섞이지 않음), 상태별 표·단추·이유, 빈 목록·실패·다시 시도·잘못된 응답·잘못된 행 제외, GitHub 섹션 없음, 패널이 인라인이고 `openDialog` 없음·정확한 이름에서만 켜짐·취소 시 무전송과 포커스 복귀, 흐름 순서 `list→propose→sign→apply→list`와 본문 모양·시간 제한, 화면과 다른 제안 8종은 서명하지 않음, 코드별 문장·서명 코드·모르는 코드·propose 거절, 결과 불명 문구, 적대 문자열은 텍스트). 변이 확인: 응답 `group` 검사 제거, apply 시간 15초, 하위 그룹 이유 제거, 새 패턴 제거가 각각 시험을 실패시킴.
+게이트: `node --test "internal/orch/web/test/*.test.js"` 422개 통과(412 + 10), `go test ./internal/orch/web ./internal/orch/api -count=1 -race` 통과(`TestConstantsAgreeWithWeb` 건너뜀 없음), `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...` 통과.
+캡처로 본 것(모의 개발 서버, ego-browser, `/Users/sampleuser/.claude/jobs/7017a766/tmp/ui5-shots/`): `list-{1280,1024,390}`, `panel-wrongname-*`, `panel-ready-*`, `result-ok-1280`, `result-partial-1280`, `list-failed-1280`. `getBoundingClientRect`: 세 폭 모두 문서 가로 스크롤 없음, 그룹 표 `scrollWidth == clientWidth`(976/872/334), 제목·제공자 표·섹션·그룹 표 왼쪽 x 동일(268/116/28), 칸·단추 잘림 없음, 패널이 섹션 안(대화상자 0개). 브라우저에서 `navigator.credentials.get`만 가짜로 바꿔 실제 흐름을 돌림: 성공 시 행이 사라지고 결과 문장, `delete_group_partial`이면 결과 불명 문장과 행 유지. 감소 모션에서 실패 화면 애니메이션 0개.
+판단한 것·불확실한 점:
+- `REGISTRY_MESSAGE_RE`는 지시의 "같은 대안 목록에 더하기" 대신 별도 패턴으로 했다(위 Go 시험 때문, 계획 G-D4의 "형식·정규식은 바뀌지 않는다"와도 맞음).
+- 한 번 누름으로 propose부터 apply까지 가므로 서버의 미리보기 문장은 화면에 따로 보이지 않는다(브라우저가 그 내용을 검사한 뒤에만 서명). 화면의 사실 줄은 목록 행에서 온 값이다.
+- `missing` 기록의 "기록 지우기"는 G-D8대로 만들지 않았다(이유 문장만).
+- 목록은 화면을 읽을 때마다 제공자당 한 번 GitLab을 라이브로 읽고 사용자별 그룹 읽기 한도(시간당 60)를 쓴다. 폴링은 없다.

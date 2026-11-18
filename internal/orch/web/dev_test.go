@@ -1199,6 +1199,122 @@ func TestDevServer(t *testing.T) {
 		mux.HandleFunc("POST "+p+"/propose", devW3fPropose)
 		mux.HandleFunc("POST "+p+"/apply", devW3fApply)
 	}
+	// docs/52: the GitLab groups this tool created (provider "gl": one of each state; "gl-spare": none).
+	// The propose answers what the real one answers: registrymsg's change and signing's message over the
+	// fields the server derives from its record and the typed name, and the four fixed preview lines, so
+	// the browser's own check accepts it. The apply verifies NO signature (a look at the screens): it
+	// removes the record and answers "requested". Select with /dev-set-groups?list=ok|fail&apply=ok|<code>.
+	devCreated := map[string][]map[string]any{
+		"gl": {
+			{"path": "team/empty-one", "id": 31, "name": "empty-one", "created_at": "2026-11-18T01:02:03Z", "state": "ok", "project_count": 0, "subgroup_count": 0, "capped": false},
+			{"path": "team/with-projects", "id": 32, "name": "with-projects", "created_at": "2026-11-17T09:30:00Z", "state": "ok", "project_count": 3, "subgroup_count": 0, "capped": false},
+			{"path": "team/with-subgroups", "id": 33, "name": "with-subgroups", "created_at": "2026-11-16T22:15:00Z", "state": "ok", "project_count": 0, "subgroup_count": 2, "capped": false},
+			{"path": "old-tools", "id": 34, "name": "", "created_at": "2026-11-15T12:00:00Z", "state": "missing", "project_count": 0, "subgroup_count": 0, "capped": false},
+			{"path": "team/very-full-group-with-a-long-name", "id": 35, "name": "very-full-group-with-a-long-name", "created_at": "2026-11-14T08:00:00Z", "state": "ok", "project_count": 100, "subgroup_count": 0, "capped": true},
+		},
+		"gl-spare": {},
+	}
+	groupsList, groupsApply := "ok", "ok"
+	groupStatus := map[string]int{"not_created_by_tool": 409, "remote_changed": 409, "provider_unreachable": 502, "group_not_empty": 409, "confirm_mismatch": 400,
+		"group_in_use": 409, "change_mismatch": 400, "not_signed": 400, "bad_request": 400, "delete_group_partial": 504, "outcome_unknown": 504, "remove_refused": 502,
+		"provider_rate_limited": 429, "delete_rate_limited": 429, "busy": 409, "project_rate_limited": 429, "bad_signature": 403, "stale_signature": 403}
+	findCreated := func(provider, path string) map[string]any {
+		for _, g := range devCreated[provider] {
+			if g["path"] == path {
+				return g
+			}
+		}
+		return nil
+	}
+	mux.HandleFunc("GET /api/v1/providers/{id}/created-groups", func(w http.ResponseWriter, r *http.Request) {
+		w3cMu.Lock()
+		defer w3cMu.Unlock()
+		id := r.PathValue("id")
+		rows, ok := devCreated[id]
+		switch {
+		case groupsList == "fail":
+			devErr(w, 502, "provider_unreachable")
+			return
+		case !ok:
+			devErr(w, 400, "not_supported_for_provider")
+			return
+		}
+		b, _ := stdjson.Marshal(map[string]any{"provider": id, "groups": rows})
+		serve(w, b)
+	})
+	type groupDelBody struct {
+		Path        string `json:"path"`
+		ConfirmName string `json:"confirm_name"`
+	}
+	mux.HandleFunc("POST /api/v1/providers/{id}/created-groups/delete/propose", func(w http.ResponseWriter, r *http.Request) {
+		var in groupDelBody
+		_ = stdjson.NewDecoder(r.Body).Decode(&in)
+		id := r.PathValue("id")
+		w3cMu.Lock()
+		g := findCreated(id, in.Path)
+		w3cMu.Unlock()
+		if g == nil {
+			devErr(w, 409, "not_created_by_tool")
+			return
+		}
+		if g["state"] != "ok" {
+			devErr(w, 409, "remote_changed")
+			return
+		}
+		if g["project_count"].(int) > 0 || g["subgroup_count"].(int) > 0 || g["capped"].(bool) {
+			devErr(w, 409, "group_not_empty")
+			return
+		}
+		last := in.Path[strings.LastIndex(in.Path, "/")+1:]
+		if in.ConfirmName != last {
+			devErr(w, 400, "confirm_mismatch")
+			return
+		}
+		gid := strconv.Itoa(g["id"].(int))
+		fields := map[string]any{"group_path": in.Path, "group_id": gid, "confirm_name": in.ConfirmName}
+		change, err := registrymsg.ChangeHash(registrymsg.ActionDeleteGroup, id, fields)
+		if err != nil {
+			devErr(w, 400, "bad_request")
+			return
+		}
+		issued := time.Now().UTC().Truncate(time.Second)
+		msg := signing.RegistryMessage{Action: registrymsg.ActionDeleteGroup, Subject: id, Change: change, Request: registrymsg.NewRequestID(), Issued: issued}
+		// the fixed lines of internal/orch/api groupDelPreview
+		pv := []string{
+			"[중요] 제공자 '" + id + "'의 GitLab 그룹 '" + in.Path + "'(id " + gid + ")를 삭제합니다. 되돌릴 수 없습니다(GitLab 설정에 따라 복구 가능 기간이 있을 수 있으나 이 도구는 복구하지 않습니다)",
+			"이 도구가 만든 그룹이고, 지금 프로젝트 0개·하위 그룹 0개로 비어 있습니다. 그룹 이름 '" + last + "'을 직접 입력해 확인했습니다",
+			"GitLab이 삭제를 받아들이면 이 도구의 그룹 기록도 지웁니다. 결과를 알 수 없으면 아무것도 더 하지 않고 자동으로 다시 시도하지 않습니다",
+			"서명하면 이 변경이 바로 적용됩니다. 이 서명은 5분 안에 한 번만 쓸 수 있습니다",
+		}
+		b, _ := stdjson.Marshal(map[string]any{"action": registrymsg.ActionDeleteGroup, "subject": id, "fields": fields, "message": msg.Text(), "change": change,
+			"request": msg.Request, "issued": issued.Format("2006-01-02T15:04:05Z"), "preview": pv, "group": g})
+		serve(w, b)
+	})
+	mux.HandleFunc("POST /api/v1/providers/{id}/created-groups/delete/apply", func(w http.ResponseWriter, r *http.Request) {
+		var in groupDelBody
+		_ = stdjson.NewDecoder(r.Body).Decode(&in)
+		id := r.PathValue("id")
+		w3cMu.Lock()
+		defer w3cMu.Unlock()
+		if groupsApply != "ok" {
+			st, ok := groupStatus[groupsApply]
+			if !ok {
+				st = 500
+			}
+			devErr(w, st, groupsApply)
+			return
+		}
+		rows := devCreated[id]
+		for i, g := range rows {
+			if g["path"] == in.Path {
+				devCreated[id] = append(rows[:i:i], rows[i+1:]...)
+				b, _ := stdjson.Marshal(map[string]any{"provider": id, "group": in.Path, "state": "requested"})
+				serve(w, b)
+				return
+			}
+		}
+		devErr(w, 409, "not_created_by_tool")
+	})
 	console := web.Handler()
 	srv := &http.Server{Addr: "127.0.0.1:" + port, ReadHeaderTimeout: 5 * time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1225,6 +1341,18 @@ func TestDevServer(t *testing.T) {
 					tokApply = v
 				}
 				tokMu.Unlock()
+				_, _ = w.Write([]byte("ok"))
+				return
+			}
+			if r.URL.Path == "/dev-set-groups" {
+				w3cMu.Lock()
+				if v := r.URL.Query().Get("list"); v != "" {
+					groupsList = v
+				}
+				if v := r.URL.Query().Get("apply"); v != "" {
+					groupsApply = v
+				}
+				w3cMu.Unlock()
 				_, _ = w.Write([]byte("ok"))
 				return
 			}
