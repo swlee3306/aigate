@@ -49,7 +49,8 @@ import (
 // docs/50 adds gitlabMemberRows in gitlab_member.go: read ONE member of a
 // project by numeric ids. docs/52 adds gitlabGroupRows in gitlab_group.go:
 // count a group's projects and subgroups, and DELETE one group by numeric id,
-// the only group delete; still no group update.)
+// the only group delete; still no group update. docs/54 adds gitlabRepoListRows
+// in repo_list.go: ONE page of the project list, every query value pinned.)
 //
 // Why the repository files API and not POST .../repository/commits: the
 // official Commits API page says nothing about an EMPTY repository, and a
@@ -437,6 +438,7 @@ func allowed(method, path string, q url.Values) bool {
 	rows = append(rows, gitlabSharedKeyRows...)
 	rows = append(rows, gitlabMemberRows...)
 	rows = append(rows, gitlabGroupRows...)
+	rows = append(rows, gitlabRepoListRows...)
 	for _, e := range append(rows, gitlabMRRows...) {
 		if e.method != method || !e.path.MatchString(path) {
 			continue
@@ -460,6 +462,9 @@ func allowed(method, path string, q url.Values) bool {
 			}
 		}
 		if e.path == gitlabMRRows[0].path && e.method == http.MethodGet && !glMRQueryOK(q) {
+			return false
+		}
+		if e.path == gitlabRepoListRows[0].path && !glRepoListQueryOK(q) {
 			return false
 		}
 		return true
