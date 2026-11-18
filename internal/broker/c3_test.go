@@ -600,7 +600,7 @@ func newC3CfgMod(t *testing.T, cfg func(*testEnv, *testing.T), mod func(*Server)
 }
 
 func (c *c3env) providerFields(url string) map[string]any {
-	return map[string]any{"kind": "gitlab", "base_url": url, "ssh_url": "ssh://git@10.0.0.1", "token_ref": "gl-admin"}
+	return map[string]any{"kind": "gitlab", "base_url": url, "ssh_url": "ssh://git@10.0.0.1", "token_ref": "gl-admin", "web_url": ""}
 }
 
 func (c *c3env) setProviderArgs(id, url string) map[string]any {

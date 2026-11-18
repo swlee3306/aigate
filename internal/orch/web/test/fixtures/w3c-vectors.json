@@ -178,10 +178,11 @@
         "base_url": "http://100.64.0.10:18082",
         "kind": "gitlab",
         "ssh_url": "ssh://git@100.64.0.10",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       },
-      "canonical": "{\"action\":\"set_provider\",\"fields\":{\"base_url\":\"http://100.64.0.10:18082\",\"kind\":\"gitlab\",\"ssh_url\":\"ssh://git@100.64.0.10\",\"token_ref\":\"gitlab-main\"},\"subject\":\"gl\"}",
-      "change": "886247089c1e354336cad6dbc98bb7841c37c31bba0903583da820f48ab9f22b"
+      "canonical": "{\"action\":\"set_provider\",\"fields\":{\"base_url\":\"http://100.64.0.10:18082\",\"kind\":\"gitlab\",\"ssh_url\":\"ssh://git@100.64.0.10\",\"token_ref\":\"gitlab-main\",\"web_url\":\"\"},\"subject\":\"gl\"}",
+      "change": "e8a64b26abdd4717720e9733ad23199051f84842f0695c8ea5c241b7241fa98a"
     },
     {
       "name": "set_provider https host",
@@ -191,10 +192,11 @@
         "base_url": "https://git.example.com",
         "kind": "gitlab",
         "ssh_url": "ssh://git@git.example.com:2222",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       },
-      "canonical": "{\"action\":\"set_provider\",\"fields\":{\"base_url\":\"https://git.example.com\",\"kind\":\"gitlab\",\"ssh_url\":\"ssh://git@git.example.com:2222\",\"token_ref\":\"gitlab-main\"},\"subject\":\"gitlab-2\"}",
-      "change": "a3649968618b6ff5d0551f77e574f762035a66aa51d47a139f6803cd5376d988"
+      "canonical": "{\"action\":\"set_provider\",\"fields\":{\"base_url\":\"https://git.example.com\",\"kind\":\"gitlab\",\"ssh_url\":\"ssh://git@git.example.com:2222\",\"token_ref\":\"gitlab-main\",\"web_url\":\"\"},\"subject\":\"gitlab-2\"}",
+      "change": "1505202b5953e5c1c39ff549e9b176c771c062f14fdce35fb7994aa408f0f698"
     },
     {
       "name": "delete_provider",
@@ -339,6 +341,34 @@
       },
       "canonical": "{\"action\":\"create_project\",\"fields\":{\"ai_context\":false,\"deploy_key_sha256\":\"abababababababababababababababababababababababababababababababab\",\"description\":\"첫 프로젝트\",\"group_path\":\"aa/bb/cc/dd/ee\",\"provider\":\"gl\",\"publish\":\"write\",\"template\":\"go\"},\"subject\":\"app-one\"}",
       "change": "386fca11ee19d58a0297088f1f0a1b0178846ae1dad329b17097f3bb68a51b73"
+    },
+    {
+      "name": "set_provider web_url lan",
+      "action": "set_provider",
+      "subject": "example-group-gitlab",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "http://192.168.0.100:18082"
+      },
+      "canonical": "{\"action\":\"set_provider\",\"fields\":{\"base_url\":\"http://100.64.0.10:18082\",\"kind\":\"gitlab\",\"ssh_url\":\"ssh://git@100.64.0.10\",\"token_ref\":\"gitlab-main\",\"web_url\":\"http://192.168.0.100:18082\"},\"subject\":\"example-group-gitlab\"}",
+      "change": "37c9fe2082a435e7a5f7222f3b6b1c0f9f3e4e90efc8a4c8904ddb59a1b56f56"
+    },
+    {
+      "name": "set_provider web_url https port",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "https://git.example.com:8443"
+      },
+      "canonical": "{\"action\":\"set_provider\",\"fields\":{\"base_url\":\"http://100.64.0.10:18082\",\"kind\":\"gitlab\",\"ssh_url\":\"ssh://git@100.64.0.10\",\"token_ref\":\"gitlab-main\",\"web_url\":\"https://git.example.com:8443\"},\"subject\":\"gl\"}",
+      "change": "c1d9d226ed0f289874a76e6d877e9f2eec4aef6a83b41ccbcd1c34359f9ffc69"
     }
   ],
   "deploy_keys": [
@@ -533,11 +563,11 @@
     {
       "action": "set_provider",
       "subject": "gl",
-      "change": "886247089c1e354336cad6dbc98bb7841c37c31bba0903583da820f48ab9f22b",
+      "change": "e8a64b26abdd4717720e9733ad23199051f84842f0695c8ea5c241b7241fa98a",
       "request": "00112233445566778899aabbccddeeff",
       "issued": "2026-11-09T10:04:05Z",
-      "text": "aigate-registry-v1\naction: set_provider\nsubject: gl\nchange: 886247089c1e354336cad6dbc98bb7841c37c31bba0903583da820f48ab9f22b\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-09T10:04:05Z\n",
-      "digest": "63fd2babaf76168d30d4cb91911df45fbf8784de5a23aeffacd4378ef9134d2b"
+      "text": "aigate-registry-v1\naction: set_provider\nsubject: gl\nchange: e8a64b26abdd4717720e9733ad23199051f84842f0695c8ea5c241b7241fa98a\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-09T10:04:05Z\n",
+      "digest": "55463513434ae1335abcf91b87ee2045047f2d969b135959ebc526e3a6b07533"
     },
     {
       "action": "delete_provider",
@@ -749,6 +779,24 @@
       "제공자 'gitlab-2'를 저장합니다(종류: gitlab). 같은 id가 있으면 이 값으로 바뀝니다",
       "GitLab 주소: https://git.example.com",
       "ssh 주소: ssh://git@git.example.com:2222",
+      "사용할 토큰 이름: gitlab-main (토큰 값은 이 화면에 나오지 않습니다)",
+      "[중요] 이 토큰의 권한으로 위 주소의 GitLab에 그룹과 프로젝트를 만듭니다",
+      "이 제공자를 쓰는 프로젝트가 있으면 주소는 바꿀 수 없습니다",
+      "서명하면 이 변경이 바로 적용됩니다. 이 서명은 5분 안에 한 번만 쓸 수 있습니다"
+    ],
+    "set_provider web_url https port": [
+      "제공자 'gl'를 저장합니다(종류: gitlab). 같은 id가 있으면 이 값으로 바뀝니다",
+      "GitLab 주소: http://100.64.0.10:18082",
+      "ssh 주소: ssh://git@100.64.0.10",
+      "사용할 토큰 이름: gitlab-main (토큰 값은 이 화면에 나오지 않습니다)",
+      "[중요] 이 토큰의 권한으로 위 주소의 GitLab에 그룹과 프로젝트를 만듭니다",
+      "이 제공자를 쓰는 프로젝트가 있으면 주소는 바꿀 수 없습니다",
+      "서명하면 이 변경이 바로 적용됩니다. 이 서명은 5분 안에 한 번만 쓸 수 있습니다"
+    ],
+    "set_provider web_url lan": [
+      "제공자 'example-group-gitlab'를 저장합니다(종류: gitlab). 같은 id가 있으면 이 값으로 바뀝니다",
+      "GitLab 주소: http://100.64.0.10:18082",
+      "ssh 주소: ssh://git@100.64.0.10",
       "사용할 토큰 이름: gitlab-main (토큰 값은 이 화면에 나오지 않습니다)",
       "[중요] 이 토큰의 권한으로 위 주소의 GitLab에 그룹과 프로젝트를 만듭니다",
       "이 제공자를 쓰는 프로젝트가 있으면 주소는 바꿀 수 없습니다",
@@ -1146,7 +1194,8 @@
         "base_url": "http://100.64.0.10:18082",
         "kind": "bitbucket",
         "ssh_url": "ssh://git@100.64.0.10",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       }
     },
     {
@@ -1157,7 +1206,8 @@
         "base_url": "http://gitlab.example/x",
         "kind": "gitlab",
         "ssh_url": "ssh://git@100.64.0.10",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       }
     },
     {
@@ -1168,7 +1218,8 @@
         "base_url": "http://gitlab.example/",
         "kind": "gitlab",
         "ssh_url": "ssh://git@100.64.0.10",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       }
     },
     {
@@ -1179,7 +1230,8 @@
         "base_url": "ftp://gitlab.example",
         "kind": "gitlab",
         "ssh_url": "ssh://git@100.64.0.10",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       }
     },
     {
@@ -1190,7 +1242,8 @@
         "base_url": "http://u:p@gitlab.example",
         "kind": "gitlab",
         "ssh_url": "ssh://git@100.64.0.10",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       }
     },
     {
@@ -1201,7 +1254,8 @@
         "base_url": "HTTP://gitlab.example",
         "kind": "gitlab",
         "ssh_url": "ssh://git@100.64.0.10",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       }
     },
     {
@@ -1212,7 +1266,8 @@
         "base_url": "",
         "kind": "gitlab",
         "ssh_url": "ssh://git@100.64.0.10",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       }
     },
     {
@@ -1223,7 +1278,8 @@
         "base_url": "http://100.64.0.10:18082",
         "kind": "gitlab",
         "ssh_url": "ssh://root@gitlab.example",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       }
     },
     {
@@ -1234,7 +1290,8 @@
         "base_url": "http://100.64.0.10:18082",
         "kind": "gitlab",
         "ssh_url": "ssh://git@gitlab.example/x",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       }
     },
     {
@@ -1245,7 +1302,8 @@
         "base_url": "http://100.64.0.10:18082",
         "kind": "gitlab",
         "ssh_url": "ssh://git@100.64.0.10",
-        "token_ref": "Gitlab"
+        "token_ref": "Gitlab",
+        "web_url": ""
       }
     },
     {
@@ -1256,7 +1314,8 @@
         "base_url": "http://100.64.0.10:18082",
         "kind": "gitlab",
         "ssh_url": "ssh://git@100.64.0.10",
-        "token_ref": ""
+        "token_ref": "",
+        "web_url": ""
       }
     },
     {
@@ -1268,7 +1327,8 @@
         "kind": "gitlab",
         "ssh_url": "ssh://git@100.64.0.10",
         "token_ref": "gitlab-main",
-        "value": "x"
+        "value": "x",
+        "web_url": ""
       }
     },
     {
@@ -1278,7 +1338,8 @@
       "fields": {
         "base_url": "http://100.64.0.10:18082",
         "kind": "gitlab",
-        "token_ref": "gitlab-main"
+        "token_ref": "gitlab-main",
+        "web_url": ""
       }
     },
     {
@@ -1287,6 +1348,161 @@
       "subject": "gl",
       "fields": {
         "kind": "gitlab"
+      }
+    },
+    {
+      "name": "web_url with path",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "http://192.168.0.100:18082/gitlab"
+      }
+    },
+    {
+      "name": "web_url trailing slash",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "http://192.168.0.100:18082/"
+      }
+    },
+    {
+      "name": "web_url userinfo",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "http://u:p@git.example.com"
+      }
+    },
+    {
+      "name": "web_url ftp",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "ftp://git.example.com"
+      }
+    },
+    {
+      "name": "web_url 201 bytes",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "http://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "web_url control character",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "http://git.example.com\u0001"
+      }
+    },
+    {
+      "name": "web_url query",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "http://git.example.com?x=1"
+      }
+    },
+    {
+      "name": "web_url fragment",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "http://git.example.com#x"
+      }
+    },
+    {
+      "name": "web_url space",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "http://git example.com"
+      }
+    },
+    {
+      "name": "web_url upper scheme",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "HTTP://git.example.com"
+      }
+    },
+    {
+      "name": "web_url no scheme",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": "git.example.com"
+      }
+    },
+    {
+      "name": "web_url boolean",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main",
+        "web_url": false
+      }
+    },
+    {
+      "name": "web_url missing",
+      "action": "set_provider",
+      "subject": "gl",
+      "fields": {
+        "base_url": "http://100.64.0.10:18082",
+        "kind": "gitlab",
+        "ssh_url": "ssh://git@100.64.0.10",
+        "token_ref": "gitlab-main"
       }
     }
   ],
@@ -1357,6 +1573,176 @@
     },
     {
       "value": "",
+      "ok": false
+    }
+  ],
+  "web_urls": [
+    {
+      "value": "",
+      "ok": true
+    },
+    {
+      "value": "http://192.168.0.100:18082",
+      "ok": true
+    },
+    {
+      "value": "https://git.example.com:8443",
+      "ok": true
+    },
+    {
+      "value": "https://GitLab.Example",
+      "ok": true
+    },
+    {
+      "value": "http://127.0.0.1:1",
+      "ok": true
+    },
+    {
+      "value": "http://[fd00::1]:8080",
+      "ok": true
+    },
+    {
+      "value": "http://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ok": true
+    },
+    {
+      "value": "http://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ok": false
+    },
+    {
+      "value": "http://lan.example/",
+      "ok": false
+    },
+    {
+      "value": "http://lan.example/x",
+      "ok": false
+    },
+    {
+      "value": "http://u@lan.example",
+      "ok": false
+    },
+    {
+      "value": "http://u:p@lan.example",
+      "ok": false
+    },
+    {
+      "value": "http://lan.example?",
+      "ok": false
+    },
+    {
+      "value": "http://lan.example?x=1",
+      "ok": false
+    },
+    {
+      "value": "http://lan.example#x",
+      "ok": false
+    },
+    {
+      "value": "ftp://lan.example",
+      "ok": false
+    },
+    {
+      "value": "HTTP://lan.example",
+      "ok": false
+    },
+    {
+      "value": "lan.example:1",
+      "ok": false
+    },
+    {
+      "value": "http://",
+      "ok": false
+    },
+    {
+      "value": "http://lan.example:",
+      "ok": false
+    },
+    {
+      "value": "http://lan.example:x",
+      "ok": false
+    },
+    {
+      "value": "http://lan .example",
+      "ok": false
+    },
+    {
+      "value": " http://lan.example",
+      "ok": false
+    },
+    {
+      "value": "http://lan.example\n",
+      "ok": false
+    },
+    {
+      "value": "http://lan.example\u0001",
+      "ok": false
+    },
+    {
+      "value": "http://läan.example",
+      "ok": false
+    },
+    {
+      "value": "http://a%20b.example",
+      "ok": false
+    },
+    {
+      "value": "http://a\u003cb\u003e.example",
+      "ok": true
+    },
+    {
+      "value": "http://a_b.example",
+      "ok": true
+    },
+    {
+      "value": "http://a!b",
+      "ok": true
+    },
+    {
+      "value": "http://h.example.",
+      "ok": true
+    },
+    {
+      "value": "http://[::1]",
+      "ok": true
+    },
+    {
+      "value": "http://[fd00::1",
+      "ok": false
+    },
+    {
+      "value": "http://[::1]:",
+      "ok": false
+    },
+    {
+      "value": "http://h:1:2",
+      "ok": false
+    },
+    {
+      "value": "http://h:0",
+      "ok": true
+    },
+    {
+      "value": "http://h:00",
+      "ok": true
+    },
+    {
+      "value": "http://h:65536",
+      "ok": true
+    },
+    {
+      "value": "http://a@b@c",
+      "ok": false
+    },
+    {
+      "value": "http://a%41.example",
+      "ok": false
+    },
+    {
+      "value": "http://x/?",
+      "ok": false
+    },
+    {
+      "value": "http://x\\y",
       "ok": false
     }
   ]

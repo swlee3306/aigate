@@ -51,7 +51,7 @@ func TestWebFixturesW3cVectors(t *testing.T) {
 		return m
 	}
 	sp := func(over map[string]any) map[string]any {
-		m := map[string]any{"kind": "gitlab", "base_url": "http://100.64.0.10:18082", "ssh_url": "ssh://git@100.64.0.10", "token_ref": "gitlab-main"}
+		m := map[string]any{"kind": "gitlab", "base_url": "http://100.64.0.10:18082", "ssh_url": "ssh://git@100.64.0.10", "token_ref": "gitlab-main", "web_url": ""}
 		for k, v := range over {
 			if v == nil {
 				delete(m, k)
@@ -83,6 +83,9 @@ func TestWebFixturesW3cVectors(t *testing.T) {
 		{Name: "create_project owner underscore", Action: "create_project", Subject: "app-one", Fields: cp(map[string]any{"group_path": "corp_user"})},
 		{Name: "create_project owner one char", Action: "create_project", Subject: "app-one", Fields: cp(map[string]any{"group_path": "a"})},
 		{Name: "create_project owner five segments", Action: "create_project", Subject: "app-one", Fields: cp(map[string]any{"group_path": "aa/bb/cc/dd/ee"})},
+		// docs/59 (U-D3): the GitLab web root ("" in every case above)
+		{Name: "set_provider web_url lan", Action: "set_provider", Subject: "example-group-gitlab", Fields: sp(map[string]any{"web_url": "http://192.168.0.100:18082"})},
+		{Name: "set_provider web_url https port", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "https://git.example.com:8443"})},
 	}
 	for i := range good {
 		c, err := registrymsg.CanonicalChange(good[i].Action, good[i].Subject, good[i].Fields)
@@ -136,6 +139,21 @@ func TestWebFixturesW3cVectors(t *testing.T) {
 		{Name: "set_provider extra field", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"value": "x"})},
 		{Name: "set_provider missing field", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"ssh_url": nil})},
 		{Name: "delete_provider with a field", Action: "delete_provider", Subject: "gl", Fields: map[string]any{"kind": "gitlab"}},
+		// docs/59 (U-D3): web_url follows the gitlab_web_urls rule (an upper case
+		// scheme is refused by that rule; the host is compared as written)
+		{Name: "web_url with path", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "http://192.168.0.100:18082/gitlab"})},
+		{Name: "web_url trailing slash", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "http://192.168.0.100:18082/"})},
+		{Name: "web_url userinfo", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "http://u:p@git.example.com"})},
+		{Name: "web_url ftp", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "ftp://git.example.com"})},
+		{Name: "web_url 201 bytes", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "http://" + strings.Repeat("a", 194)})},
+		{Name: "web_url control character", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "http://git.example.com\u0001"})},
+		{Name: "web_url query", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "http://git.example.com?x=1"})},
+		{Name: "web_url fragment", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "http://git.example.com#x"})},
+		{Name: "web_url space", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "http://git example.com"})},
+		{Name: "web_url upper scheme", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "HTTP://git.example.com"})},
+		{Name: "web_url no scheme", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": "git.example.com"})},
+		{Name: "web_url boolean", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": false})},
+		{Name: "web_url missing", Action: "set_provider", Subject: "gl", Fields: sp(map[string]any{"web_url": nil})},
 	}
 	for _, r := range refused {
 		if _, err := registrymsg.CanonicalChange(r.Action, r.Subject, r.Fields); err == nil {
@@ -234,7 +252,16 @@ func TestWebFixturesW3cVectors(t *testing.T) {
 		"ssh://root@gitlab.example", "ssh://gitlab.example", "ssh://git@gitlab.example/x", "ssh://git@gitlab.example/", "ssh://git@", "http://git@gitlab.example",
 		"SSH://git@gitlab.example", "ssh://git@Gitlab.example", "ssh://git:x@gitlab.example", "git@gitlab.example:team/x.git", "ssh://git@gitlab.example:0",
 		"ssh://git@gitlab.example:22", "")
-	for _, set := range [][]strOK{names, groupPaths, descriptions, baseURLs, sshURLs} {
+	// docs/59 (U-D2): the provider web root, "" included (no value)
+	webURLs := check(registrymsg.ValidProviderWebURL, "", "http://192.168.0.100:18082", "https://git.example.com:8443", "https://GitLab.Example",
+		"http://127.0.0.1:1", "http://[fd00::1]:8080", "http://"+strings.Repeat("a", 193), "http://"+strings.Repeat("a", 194), "http://lan.example/",
+		"http://lan.example/x", "http://u@lan.example", "http://u:p@lan.example", "http://lan.example?", "http://lan.example?x=1", "http://lan.example#x",
+		"ftp://lan.example", "HTTP://lan.example", "lan.example:1", "http://", "http://lan.example:", "http://lan.example:x", "http://lan .example",
+		" http://lan.example", "http://lan.example\n", "http://lan.example\u0001", "http://läan.example", "http://a%20b.example",
+		// edges of the (unchanged, docs/49) rule the browser must reproduce exactly
+		"http://a<b>.example", "http://a_b.example", "http://a!b", "http://h.example.", "http://[::1]", "http://[fd00::1", "http://[::1]:",
+		"http://h:1:2", "http://h:0", "http://h:00", "http://h:65536", "http://a@b@c", "http://a%41.example", "http://x/?", "http://x\\y")
+	for _, set := range [][]strOK{names, groupPaths, descriptions, baseURLs, sshURLs, webURLs} {
 		sawOK, sawNo := false, false
 		for _, s := range set {
 			sawOK = sawOK || s.OK
@@ -248,6 +275,7 @@ func TestWebFixturesW3cVectors(t *testing.T) {
 	checkFixture(t, "w3c-vectors.json", map[string]any{
 		"change":       good,
 		"refused":      refused,
+		"web_urls":     webURLs,
 		"messages":     messages,
 		"deploy_keys":  keys,
 		"previews":     previews,
@@ -458,7 +486,7 @@ func checkProviderConstants(t *testing.T) {
 	// all of them are taken, none missing, none extra, and only the fields
 	// registrymsg lists may be "".
 	good := map[string]map[string]any{
-		"set_provider":    {"kind": "gitlab", "base_url": "http://gitlab.example", "ssh_url": "ssh://git@gitlab.example", "token_ref": "gl-admin"},
+		"set_provider":    {"kind": "gitlab", "base_url": "http://gitlab.example", "ssh_url": "ssh://git@gitlab.example", "token_ref": "gl-admin", "web_url": ""},
 		"delete_provider": {},
 		"create_group":    {"name": "grp", "path": "grp", "parent_path": "team"},
 		"create_project":  okFields,
@@ -522,10 +550,11 @@ func checkProviderConstants(t *testing.T) {
 			t.Errorf("registrymsg accepts an extra field for %s", action)
 		}
 	}
-	// The only fields that may be empty: parent_path and description (the browser's EMPTY_OK).
+	// The only fields that may be empty: parent_path, description and (docs/59)
+	// a provider's web_url (the browser's EMPTY_OK).
 	emptyOK := jsList("EMPTY_OK")
 	sort.Strings(emptyOK)
-	if strings.Join(emptyOK, ",") != "create_group.parent_path,create_project.description" {
+	if strings.Join(emptyOK, ",") != "create_group.parent_path,create_project.description,set_provider.web_url" {
 		t.Errorf("EMPTY_OK %v", emptyOK)
 	}
 	for action, sample := range good {
@@ -543,7 +572,7 @@ func checkProviderConstants(t *testing.T) {
 				subject = "ab"
 			}
 			_, err := registrymsg.CanonicalChange(action, subject, f)
-			allowed := action+"."+name == "create_group.parent_path" || action+"."+name == "create_project.description"
+			allowed := action+"."+name == "create_group.parent_path" || action+"."+name == "create_project.description" || action+"."+name == "set_provider.web_url"
 			if (err == nil) != allowed {
 				t.Errorf("%s.%s empty: Go accepts=%v, browser rule says %v", action, name, err == nil, allowed)
 			}
@@ -829,7 +858,7 @@ func TestWebFixturesW3eVectors(t *testing.T) {
 		}
 		return m
 	}
-	gh := map[string]any{"kind": "github", "base_url": "https://api.github.com", "ssh_url": "ssh://git@github.com", "token_ref": "github-main"}
+	gh := map[string]any{"kind": "github", "base_url": "https://api.github.com", "ssh_url": "ssh://git@github.com", "token_ref": "github-main", "web_url": ""}
 	good := []vec{
 		{Name: "github set_provider", Action: "set_provider", Subject: "gh", Fields: gh},
 		{Name: "create_project private", Action: "create_project", Subject: "hello", Fields: cp(map[string]any{"visibility": "private"})},
@@ -861,7 +890,7 @@ func TestWebFixturesW3eVectors(t *testing.T) {
 		{Name: "link without ai_context", Action: "link_project", Subject: "hello", Fields: link(map[string]any{"ai_context": nil})},
 		{Name: "attach with ai_context", Action: "attach_remote", Subject: "hello", Fields: attach(map[string]any{"ai_context": false})},
 		{Name: "attach with visibility", Action: "attach_remote", Subject: "hello", Fields: attach(map[string]any{"visibility": "private"})},
-		{Name: "set_provider kind GitHub", Action: "set_provider", Subject: "gh", Fields: map[string]any{"kind": "GitHub", "base_url": "https://api.github.com", "ssh_url": "ssh://git@github.com", "token_ref": "github-main"}},
+		{Name: "set_provider kind GitHub", Action: "set_provider", Subject: "gh", Fields: map[string]any{"kind": "GitHub", "base_url": "https://api.github.com", "ssh_url": "ssh://git@github.com", "token_ref": "github-main", "web_url": ""}},
 	}
 	for i := range refused {
 		if _, err := registrymsg.CanonicalChange(refused[i].Action, refused[i].Subject, refused[i].Fields); err == nil {

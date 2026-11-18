@@ -106,6 +106,9 @@ type ProviderRow struct {
 	BaseURL  string `json:"base_url"`
 	SSHURL   string `json:"ssh_url"`
 	TokenRef string `json:"token_ref"`
+	// WebURL (docs/59) is the GitLab web root of the entry ("" when none); the
+	// set_provider answer echoes it.
+	WebURL string `json:"web_url,omitempty"`
 }
 
 // OrphanRow is a GitLab project a failed create_project left behind. Values

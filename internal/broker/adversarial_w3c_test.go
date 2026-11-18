@@ -446,11 +446,11 @@ func TestSSRFProviderAddressesRefused(t *testing.T) {
 	}
 	signable := 0
 	set := func(id, base, ssh string) *OpError {
-		f := map[string]any{"kind": "gitlab", "base_url": base, "ssh_url": ssh, "token_ref": "gl-admin"}
+		f := map[string]any{"kind": "gitlab", "base_url": base, "ssh_url": ssh, "token_ref": "gl-admin", "web_url": ""}
 		if _, err := registrymsg.ChangeHash(registrymsg.ActionSetProvider, id, f); err != nil {
 			// not even signable (the shape rule refuses it): an honest signature over
 			// good fields with the hostile value swapped into the request
-			good := map[string]any{"kind": "gitlab", "base_url": "https://10.0.0.7", "ssh_url": "ssh://git@10.0.0.7", "token_ref": "gl-admin"}
+			good := map[string]any{"kind": "gitlab", "base_url": "https://10.0.0.7", "ssh_url": "ssh://git@10.0.0.7", "token_ref": "gl-admin", "web_url": ""}
 			a := w.signedArgs(w.alice, registrymsg.ActionSetProvider, id, good)
 			a["base_url"], a["ssh_url"] = base, ssh
 			_, e := w.do("set_provider", a)
@@ -1076,7 +1076,7 @@ func TestRegistryV2BrokenFailsClosedAndDoesNotWidenAIContext(t *testing.T) {
 		"auto merge on":          `{"version":2,"providers":[],"projects":[{"id":"a","path":"/x/a","kind":"k","ai_context":true,"provider":null,"gitlab":null,"auto_merge":{"enabled":true}}],"orphans":[],` + tail + `}`,
 		"orphan bad":             `{"version":2,"providers":[],"projects":[],"orphans":[{"provider":"gl","project":"../x","project_id":null,"step":"project","at":"2026-11-11T00:00:00Z"}],` + tail + `}`,
 		"project id no provider": `{"version":2,"providers":[],"projects":[{"id":"a","path":"/x/a","kind":"k","ai_context":true,"provider":null,"gitlab":{"project":"g/a","project_id":5},"auto_merge":{"enabled":false}}],"orphans":[],` + tail + `}`,
-		"version 8":              `{"version":8,"providers":[],"projects":[],"orphans":[],` + tail + `}`,
+		"version 9":              `{"version":9,"providers":[],"projects":[],"orphans":[],` + tail + `}`,
 		"trailing data":          `{"version":2,"providers":[],"projects":[],"orphans":[],` + tail + `}{"x":1}`,
 	}
 	oa := newFakeHTTP(t, okHandler(goodPlan, 10, 10))

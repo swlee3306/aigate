@@ -16,7 +16,12 @@ func TestWebFixturesW3e(t *testing.T) {
 	gh := ProviderView{ID: "gh", Kind: "github", BaseURL: "https://api.github.com", SSHURL: "ssh://git@github.com", TokenRef: "github-main", InUse: &no}
 	ghUsed := gh
 	ghUsed.InUse = &yes
-	checkFixture(t, "providers-w3e.json", map[string]any{"providers": []ProviderView{gl, gh}})
+	// docs/59: the list carries each provider's web root members (GitHub has none)
+	strp := func(s string) *string { return &s }
+	glList, ghList := gl, gh
+	glList.WebURL, glList.WebURLEffective, glList.WebURLSource = strp(""), strp("http://192.168.0.100:18082"), "config"
+	ghList.WebURL, ghList.WebURLEffective, ghList.WebURLSource = strp(""), strp(""), "default"
+	checkFixture(t, "providers-w3e.json", map[string]any{"providers": []ProviderView{glList, ghList}})
 	checkFixture(t, "provider-owners-github.json", map[string]any{"groups": []GroupView{
 		{Path: "SampleUser", Name: "SampleUser", Kind: "user"}, {Path: "acme-org", Name: "acme-org", Kind: "org"}}, "truncated": false})
 	ghID := gh.ID

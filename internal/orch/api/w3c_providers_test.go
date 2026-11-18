@@ -25,7 +25,7 @@ func TestProvidersListAndGroupsViaBroker(t *testing.T) {
 		t.Fatalf("%v %s", err, b)
 	}
 	p := got.Providers[0]
-	if ledgerKeys(p) != "base_url,id,in_use,kind,ssh_url,token_ref" || p["id"] != "gl" || p["token_ref"] != "gl-admin" || p["in_use"] != false {
+	if ledgerKeys(p) != "base_url,id,in_use,kind,ssh_url,token_ref,web_url,web_url_effective,web_url_source" || p["id"] != "gl" || p["token_ref"] != "gl-admin" || p["in_use"] != false {
 		t.Fatalf("provider row %v", p)
 	}
 	code, b = e.sockJSON(t, "GET", "/api/v1/providers/gl/groups", "")

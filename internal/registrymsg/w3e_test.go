@@ -10,7 +10,7 @@ import (
 )
 
 func githubProviderFields() map[string]any {
-	return map[string]any{"kind": "github", "base_url": "https://api.github.com", "ssh_url": "ssh://git@github.com", "token_ref": "github-main"}
+	return map[string]any{"kind": "github", "base_url": "https://api.github.com", "ssh_url": "ssh://git@github.com", "token_ref": "github-main", "web_url": ""}
 }
 
 func linkFields() map[string]any {
@@ -23,7 +23,7 @@ func attachFields() map[string]any {
 
 func TestGitHubProviderShape(t *testing.T) {
 	got, err := CanonicalChange(ActionSetProvider, "gh", githubProviderFields())
-	want := `{"action":"set_provider","fields":{"base_url":"https://api.github.com","kind":"github","ssh_url":"ssh://git@github.com","token_ref":"github-main"},"subject":"gh"}`
+	want := `{"action":"set_provider","fields":{"base_url":"https://api.github.com","kind":"github","ssh_url":"ssh://git@github.com","token_ref":"github-main","web_url":""},"subject":"gh"}`
 	if err != nil || string(got) != want {
 		t.Fatalf("golden github set_provider: %s %v", got, err)
 	}
@@ -280,7 +280,7 @@ func TestExistingActionsUnchangedByW3e(t *testing.T) {
 		fields          map[string]any
 		want            string
 	}{
-		{ActionSetProvider, "gl", providerFields(), `{"action":"set_provider","fields":{"base_url":"http://100.64.0.10:18082","kind":"gitlab","ssh_url":"ssh://git@100.64.0.10:22","token_ref":"gitlab-admin"},"subject":"gl"}`},
+		{ActionSetProvider, "gl", providerFields(), `{"action":"set_provider","fields":{"base_url":"http://100.64.0.10:18082","kind":"gitlab","ssh_url":"ssh://git@100.64.0.10:22","token_ref":"gitlab-admin","web_url":""},"subject":"gl"}`},
 		{ActionCreateGroup, "gl", groupFields(), `{"action":"create_group","fields":{"name":"team","parent_path":"","path":"team"},"subject":"gl"}`},
 		{ActionCreateProject, "my-app", projectFields(), `{"action":"create_project","fields":{"ai_context":false,"deploy_key_sha256":"` + hex64() + `","description":"한글 설명 ok","group_path":"team/sub","provider":"gl","publish":"read","template":"basic"},"subject":"my-app"}`},
 		{ActionDeleteProvider, "gl", nil, `{"action":"delete_provider","fields":{},"subject":"gl"}`},

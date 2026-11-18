@@ -238,6 +238,14 @@ func (w *wenv) signedArgs(who testSigner, action, subject string, fields map[str
 
 func (w *wenv) signedArgsWith(who testSigner, action, subject string, fields map[string]any, request string, issued time.Time, ns string) map[string]any {
 	w.t.Helper()
+	if _, has := fields["web_url"]; action == registrymsg.ActionSetProvider && !has {
+		// docs/59: set_provider signs web_url; a test that does not set one signs "" (none)
+		withWeb := map[string]any{"web_url": ""}
+		for k, v := range fields {
+			withWeb[k] = v
+		}
+		fields = withWeb
+	}
 	h, err := registrymsg.ChangeHash(action, subject, fields)
 	if err != nil {
 		w.t.Fatal(err)

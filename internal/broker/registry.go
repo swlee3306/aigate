@@ -26,12 +26,14 @@ import (
 //
 // Fail closed: only a truly missing file starts a fresh registry (and migrates
 // the legacy broker.json entries once). A file that is broken, unknown-keyed,
-// of a version other than 1 to 7, not owned by the broker account or not
+// of a version other than 1 to 8, not owned by the broker account or not
 // 0600 is never treated as "absent": the broker keeps running but every read
 // and write that depends on the registry answers registry_unavailable.
 //
-// Versions. The file is version 7 (docs/52: the registry may carry `groups`,
-// the records of the GitLab groups this tool created; absent means none).
+// Versions. The file is version 8 (docs/59: a GitLab provider may carry
+// web_url, the web root its web_url values are compared against; absent or ""
+// means none). Version 7 (docs/52) let the registry carry `groups`,
+// the records of the GitLab groups this tool created; absent means none.
 // Version 6 (docs/42) let a project carry the switches
 // pr, review_openai, review_claude and review_codex, booleans; absent means
 // on. Version 5 (W3h) let a remote carry key_sha256, the
@@ -40,30 +42,33 @@ import (
 // remote_deleted_at. Version 3
 // (W3e) added provider kinds gitlab and github, per-project remote:{path,id}
 // and orphan records. A valid version 1 (W3a/W3b), version 2 (W3c,
-// gitlab:{project,project_id} links), version 3, 4, 5 or 6 file is migrated
-// to 7 when it is opened: same content and meaning (v1-v3 rows get their
+// gitlab:{project,project_id} links), version 3, 4, 5, 6 or 7 file is migrated
+// to 8 when it is opened: same content and meaning (v1-v3 rows get their
 // origin; v4 rows are kept as they are, with no key hash; v5 rows get no
 // switch fields, which means every switch is on; no file before v7 has group
-// records), rewritten
+// records; no file before v8 has a provider web_url), rewritten
 // atomically as 0600 (temp file, fsync, rename), after a byte-exact backup
 // registry.json.v<N>.bak that is never overwritten; if either write fails the
 // old file is untouched and the open is a start failure. An older broker
 // accepts only its own version and refuses unknown keys, so it treats a newer
 // file as broken (fail closed): rolling the broker back means restoring the
 // registry from that backup (W3g: registry.json.v4.bak; docs/42:
-// registry.json.v5.bak; docs/52: registry.json.v6.bak).
+// registry.json.v5.bak; docs/52: registry.json.v6.bak; docs/59:
+// registry.json.v7.bak).
 
 const (
 	// RegistryFileName and UsedRequestsFileName live in the state directory.
 	RegistryFileName     = "registry.json"
 	UsedRequestsFileName = "used-requests.json"
 
-	// registryVersion is what this code writes. registryVersionV6, V5, V4, V3,
-	// V2 and V1 are the older versions it still reads (and migrates).
-	// TestOldBrokerRefusesV7, TestOldBrokerRefusesV6, TestOldBrokerRefusesV5,
+	// registryVersion is what this code writes. registryVersionV7, V6, V5, V4,
+	// V3, V2 and V1 are the older versions it still reads (and migrates).
+	// TestOldBrokerRefusesV8, TestOldBrokerRefusesV7, TestOldBrokerRefusesV6, TestOldBrokerRefusesV5,
 	// TestOldBrokerRefusesV4, TestOldBrokerRefusesV3 and
 	// TestOldBrokerVersionRefusesV2 pin them.
-	registryVersion = 7
+	registryVersion = 8
+	// registryVersionV7 is the docs/52 file shape: providers have no web_url.
+	registryVersionV7 = 7
 	// registryVersionV6 is the docs/42 file shape: no group records.
 	registryVersionV6 = 6
 	// registryVersionV5 is the W3h file shape: projects have no switches.
@@ -103,7 +108,7 @@ const orphanTimeLayout = "2006-01-02T15:04:05Z"
 // broker.json (the old config knows no classes).
 const legacyKind = "legacy"
 
-// Registry is the D1 shape (version 7).
+// Registry is the D1 shape (version 8).
 type Registry struct {
 	Version         int           `json:"version"`
 	Providers       []Provider    `json:"providers"`
@@ -128,12 +133,39 @@ type CreatedGroup struct {
 
 // Provider is a configured Git provider: kind gitlab or github. TokenRef names
 // a token of the same kind in the token store; the token value is never here.
+//
+// WebURL (version 8, docs/59 U-D1) is optional and GitLab only: the web root
+// (registrymsg.ValidProviderWebURL) GitLab writes in its web_url values when
+// its external_url differs from BaseURL. It is only compared, never dialed or
+// resolved; requests go to BaseURL alone. "" (absent) means none.
 type Provider struct {
 	ID       string `json:"id"`
 	Kind     string `json:"kind"`
 	BaseURL  string `json:"base_url"`
 	SSHURL   string `json:"ssh_url"`
 	TokenRef string `json:"token_ref"`
+	WebURL   string `json:"web_url,omitempty"`
+}
+
+// providerV7 is a provider of a version 2 to 7 file: no web_url.
+type providerV7 struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	BaseURL  string `json:"base_url"`
+	SSHURL   string `json:"ssh_url"`
+	TokenRef string `json:"token_ref"`
+}
+
+// providersOf converts the providers of an older file (nil stays nil).
+func providersOf(old []providerV7) []Provider {
+	if old == nil {
+		return nil
+	}
+	out := make([]Provider, 0, len(old))
+	for _, p := range old {
+		out = append(out, Provider{ID: p.ID, Kind: p.Kind, BaseURL: p.BaseURL, SSHURL: p.SSHURL, TokenRef: p.TokenRef})
+	}
+	return out
 }
 
 // Orphan records a GitLab project that a failed create_project left behind
@@ -645,11 +677,22 @@ func (g *remoteLinkV4) toRemote() *RemoteLink {
 	return r
 }
 
-// registryV6 is the exact version 6 file shape (docs/42): the current shape
+// registryV7 is the exact version 7 file shape (docs/52): the current shape
+// without the providers' web_url.
+type registryV7 struct {
+	Version         int            `json:"version"`
+	Providers       []providerV7   `json:"providers"`
+	Projects        []Project      `json:"projects"`
+	AutoMergeGlobal AutoMergeGlob  `json:"auto_merge_global"`
+	Orphans         []Orphan       `json:"orphans"`
+	Groups          []CreatedGroup `json:"groups,omitempty"`
+}
+
+// registryV6 is the exact version 6 file shape (docs/42): the version 7 shape
 // without the group records.
 type registryV6 struct {
 	Version         int           `json:"version"`
-	Providers       []Provider    `json:"providers"`
+	Providers       []providerV7  `json:"providers"`
 	Projects        []Project     `json:"projects"`
 	AutoMergeGlobal AutoMergeGlob `json:"auto_merge_global"`
 	Orphans         []Orphan      `json:"orphans"`
@@ -659,7 +702,7 @@ type registryV6 struct {
 // without the project switches.
 type registryV5 struct {
 	Version         int           `json:"version"`
-	Providers       []Provider    `json:"providers"`
+	Providers       []providerV7  `json:"providers"`
 	Projects        []projectV5   `json:"projects"`
 	AutoMergeGlobal AutoMergeGlob `json:"auto_merge_global"`
 	Orphans         []Orphan      `json:"orphans"`
@@ -681,7 +724,7 @@ type projectV5 struct {
 // without the remote's key_sha256.
 type registryV4 struct {
 	Version         int           `json:"version"`
-	Providers       []Provider    `json:"providers"`
+	Providers       []providerV7  `json:"providers"`
 	Projects        []projectV4   `json:"projects"`
 	AutoMergeGlobal AutoMergeGlob `json:"auto_merge_global"`
 	Orphans         []Orphan      `json:"orphans"`
@@ -703,7 +746,7 @@ type projectV4 struct {
 // without the project origin and remote_deleted_at.
 type registryV3 struct {
 	Version         int           `json:"version"`
-	Providers       []Provider    `json:"providers"`
+	Providers       []providerV7  `json:"providers"`
 	Projects        []projectV3   `json:"projects"`
 	AutoMergeGlobal AutoMergeGlob `json:"auto_merge_global"`
 	Orphans         []Orphan      `json:"orphans"`
@@ -742,7 +785,7 @@ type projectV1 struct {
 // kind gitlab only.
 type registryV2 struct {
 	Version         int           `json:"version"`
-	Providers       []Provider    `json:"providers"`
+	Providers       []providerV7  `json:"providers"`
 	Projects        []projectV2   `json:"projects"`
 	AutoMergeGlobal AutoMergeGlob `json:"auto_merge_global"`
 	Orphans         []Orphan      `json:"orphans"`
@@ -759,7 +802,7 @@ type projectV2 struct {
 }
 
 // topLevelVersion is the raw version token of a file parseRegistry accepted
-// ("1" to "6" when it is being migrated).
+// ("1" to "7" when it is being migrated).
 func topLevelVersion(data []byte) string {
 	head, _ := topLevelKeys(data)
 	return string(head["version"])
@@ -770,7 +813,7 @@ func topLevelVersion(data []byte) string {
 // is never replaced, fsynced (file and directory). An existing backup is not an
 // error.
 func writeBackupOnce(path string, data []byte, version string) error {
-	if version != "1" && version != "2" && version != "3" && version != "4" && version != "5" && version != "6" {
+	if version != "1" && version != "2" && version != "3" && version != "4" && version != "5" && version != "6" && version != "7" {
 		return errors.New("unexpected version")
 	}
 	bak := path + ".v" + version + ".bak"
@@ -843,13 +886,13 @@ func topLevelKeys(data []byte) (map[string]json.RawMessage, bool) {
 	return out, true
 }
 
-// parseRegistry decodes and validates a registry file. Only versions 1 to 7
+// parseRegistry decodes and validates a registry file. Only versions 1 to 8
 // are known; all are decoded strictly, each in its own shape (unknown keys,
 // trailing data and wrong types are refused; a key_sha256 in a version 3 or 4
-// file, a switch in a version 1-5 file and groups in a version 1-6 file are
-// unknown keys). migrated reports
-// that data was a valid version 1 to 6 file that was converted to the
-// version 7 shape in memory (content and meaning unchanged; each project of a
+// file, a switch in a version 1-5 file, groups in a version 1-6 file and a
+// provider web_url in a version 1-7 file are unknown keys). migrated reports
+// that data was a valid version 1 to 7 file that was converted to the
+// version 8 shape in memory (content and meaning unchanged; each project of a
 // version 1-3 file gets the origin legacy when its kind is legacy and unknown
 // otherwise; version 4 rows are kept as they are, without a key hash; no row
 // gets a switch field, so every switch reads as on): the caller rewrites it.
@@ -869,10 +912,28 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 	}
 	needOrigin := false // versions 1-3 have no project origin
 	switch string(head["version"]) {
-	case "7":
-		if !strict(&r) || r.Version != registryVersion || !switchKeysStrict(head["projects"]) || !groupsStrict(head["groups"]) {
+	case "8":
+		if !strict(&r) || r.Version != registryVersion || !switchKeysStrict(head["projects"]) || !groupsStrict(head["groups"]) ||
+			!webURLKeysStrict(head["providers"]) {
 			return Registry{}, false, ErrRegistryBroken
 		}
+		if r.Providers == nil {
+			r.Providers = []Provider{}
+		}
+		if r.Projects == nil {
+			r.Projects = []Project{}
+		}
+		if r.Orphans == nil {
+			r.Orphans = []Orphan{}
+		}
+	case "7":
+		var v7 registryV7
+		if !strict(&v7) || v7.Version != registryVersionV7 || !switchKeysStrict(head["projects"]) || !groupsStrict(head["groups"]) {
+			return Registry{}, false, ErrRegistryBroken
+		}
+		r = Registry{Version: registryVersion, Providers: providersOf(v7.Providers), Projects: v7.Projects, AutoMergeGlobal: v7.AutoMergeGlobal,
+			Orphans: v7.Orphans, Groups: v7.Groups}
+		migrated = true
 		if r.Providers == nil {
 			r.Providers = []Provider{}
 		}
@@ -887,7 +948,7 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 		if !strict(&v6) || v6.Version != registryVersionV6 || !switchKeysStrict(head["projects"]) {
 			return Registry{}, false, ErrRegistryBroken
 		}
-		r = Registry{Version: registryVersion, Providers: v6.Providers, Projects: v6.Projects, AutoMergeGlobal: v6.AutoMergeGlobal, Orphans: v6.Orphans}
+		r = Registry{Version: registryVersion, Providers: providersOf(v6.Providers), Projects: v6.Projects, AutoMergeGlobal: v6.AutoMergeGlobal, Orphans: v6.Orphans}
 		migrated = true
 		if r.Providers == nil {
 			r.Providers = []Provider{}
@@ -903,7 +964,7 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 		if !strict(&v5) || v5.Version != registryVersionV5 {
 			return Registry{}, false, ErrRegistryBroken
 		}
-		r = Registry{Version: registryVersion, Providers: v5.Providers, AutoMergeGlobal: v5.AutoMergeGlobal, Orphans: v5.Orphans}
+		r = Registry{Version: registryVersion, Providers: providersOf(v5.Providers), AutoMergeGlobal: v5.AutoMergeGlobal, Orphans: v5.Orphans}
 		r.Projects = []Project{}
 		for _, p := range v5.Projects {
 			r.Projects = append(r.Projects, Project{ID: p.ID, Path: p.Path, Kind: p.Kind, AIContext: p.AIContext, Provider: p.Provider,
@@ -921,7 +982,7 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 		if !strict(&v4) || v4.Version != registryVersionV4 {
 			return Registry{}, false, ErrRegistryBroken
 		}
-		r = Registry{Version: registryVersion, Providers: v4.Providers, AutoMergeGlobal: v4.AutoMergeGlobal, Orphans: v4.Orphans}
+		r = Registry{Version: registryVersion, Providers: providersOf(v4.Providers), AutoMergeGlobal: v4.AutoMergeGlobal, Orphans: v4.Orphans}
 		r.Projects = []Project{}
 		for _, p := range v4.Projects {
 			r.Projects = append(r.Projects, Project{ID: p.ID, Path: p.Path, Kind: p.Kind, AIContext: p.AIContext, Provider: p.Provider,
@@ -942,7 +1003,7 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 		if !strict(&v3) || v3.Version != registryVersionV3 {
 			return Registry{}, false, ErrRegistryBroken
 		}
-		r = Registry{Version: registryVersion, Providers: v3.Providers, AutoMergeGlobal: v3.AutoMergeGlobal, Orphans: v3.Orphans}
+		r = Registry{Version: registryVersion, Providers: providersOf(v3.Providers), AutoMergeGlobal: v3.AutoMergeGlobal, Orphans: v3.Orphans}
 		r.Projects = []Project{}
 		for _, p := range v3.Projects {
 			r.Projects = append(r.Projects, Project{ID: p.ID, Path: p.Path, Kind: p.Kind, AIContext: p.AIContext, Provider: p.Provider,
@@ -960,7 +1021,7 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 		if !strict(&v2) || v2.Version != registryVersionV2 {
 			return Registry{}, false, ErrRegistryBroken
 		}
-		r = Registry{Version: registryVersion, Providers: v2.Providers, AutoMergeGlobal: v2.AutoMergeGlobal, Orphans: v2.Orphans}
+		r = Registry{Version: registryVersion, Providers: providersOf(v2.Providers), AutoMergeGlobal: v2.AutoMergeGlobal, Orphans: v2.Orphans}
 		for _, p := range v2.Providers {
 			if p.Kind != "gitlab" { // the only kind a version 2 file can hold
 				return Registry{}, false, ErrRegistryBroken
@@ -1036,7 +1097,7 @@ func validateRegistry(r *Registry) error {
 	providers := map[string]bool{}
 	for _, p := range r.Providers {
 		if !registrymsg.ValidProviderID(p.ID) || !registrymsg.ValidProviderKind(p.Kind) || !registrymsg.ValidBaseURL(p.BaseURL) ||
-			!registrymsg.ValidSSHURL(p.SSHURL) || !registrymsg.ValidTokenRef(p.TokenRef) || providers[p.ID] {
+			!registrymsg.ValidSSHURL(p.SSHURL) || !registrymsg.ValidTokenRef(p.TokenRef) || providers[p.ID] || !validProviderWebURL(p) {
 			return errRegProvider
 		}
 		providers[p.ID] = true
@@ -1166,6 +1227,49 @@ func validateGroups(r *Registry) error {
 		ids[idKey], paths[pathKey] = true, true
 	}
 	return nil
+}
+
+// validProviderWebURL: a provider's web_url (docs/59) is "" or, for a GitLab
+// provider only, a web root.
+func validProviderWebURL(p Provider) bool {
+	return p.WebURL == "" || (p.Kind == "gitlab" && registrymsg.ValidProviderWebURL(p.WebURL))
+}
+
+// webURLKeysStrict checks the raw "providers" array of a version 8 file: the
+// web_url key must be spelled exactly (the struct decoder would also match
+// "WEB_URL"), appear at most once in its row (the decoder keeps the last one)
+// and not be null.
+func webURLKeysStrict(raw json.RawMessage) bool {
+	var rows []json.RawMessage
+	if json.Unmarshal(raw, &rows) != nil {
+		return false
+	}
+	for _, row := range rows {
+		dec := json.NewDecoder(bytes.NewReader(row))
+		if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+			return false
+		}
+		seen := false
+		for dec.More() {
+			kt, err := dec.Token()
+			k, isStr := kt.(string)
+			if err != nil || !isStr {
+				return false
+			}
+			var v json.RawMessage
+			if dec.Decode(&v) != nil {
+				return false
+			}
+			if !strings.EqualFold(k, "web_url") {
+				continue
+			}
+			if k != "web_url" || seen || bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+				return false
+			}
+			seen = true
+		}
+	}
+	return true
 }
 
 // groupsStrict: the top-level "groups" of a version 7 file, when present, is

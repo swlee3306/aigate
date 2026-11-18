@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -334,6 +335,33 @@ func ValidBaseURL(s string) bool {
 		rest, ok = strings.CutPrefix(s, "https://")
 	}
 	return ok && validAuthority(rest)
+}
+
+// ValidProviderWebURL reports whether s is a GitLab provider's web root
+// (docs/59 U-D2): "" (no value) or exactly "http(s)://host[:port]" in
+// printable ASCII of at most 200 bytes, with no path, trailing '/', query,
+// fragment or user information (the string must be what scheme and host
+// rebuild). It is the rule of broker.json's gitlab_web_urls values (docs/49),
+// kept here so both use one rule. The value is only compared, exactly as
+// written: it is never dialed, resolved or checked against the address policy,
+// so unlike ValidBaseURL it neither folds nor judges the host.
+func ValidProviderWebURL(s string) bool {
+	if s == "" {
+		return true
+	}
+	if len(s) > maxURLBytes {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x21 || s[i] > 0x7e {
+			return false
+		}
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Scheme+"://"+u.Host != s {
+		return false
+	}
+	return !strings.HasSuffix(u.Host, ":")
 }
 
 // ValidSSHURL reports whether s has the shape ssh://git@host[:port] and

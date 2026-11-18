@@ -637,7 +637,13 @@ func TestWebFixturesW3c(t *testing.T) {
 	gl := ProviderView{ID: "gl", Kind: "gitlab", BaseURL: "http://gitlab.example:18082", SSHURL: "ssh://git@gitlab.example", TokenRef: "gl-admin"}
 	glUsed, glFree := gl, gl
 	glUsed.InUse, glFree.InUse = &yes, &no
-	checkFixture(t, "providers.json", map[string]any{"providers": []ProviderView{glUsed, {ID: "gl2", Kind: "gitlab", BaseURL: "https://git.example", SSHURL: "ssh://git@git.example:2222", TokenRef: "gl2-admin", InUse: &no}}})
+	// docs/59: the list carries each provider's web root members
+	strp := func(s string) *string { return &s }
+	glList := glUsed
+	glList.WebURL, glList.WebURLEffective, glList.WebURLSource = strp(""), strp(gl.BaseURL), "default"
+	gl2List := ProviderView{ID: "gl2", Kind: "gitlab", BaseURL: "https://git.example", SSHURL: "ssh://git@git.example:2222", TokenRef: "gl2-admin", InUse: &no,
+		WebURL: strp("http://192.168.0.100:18082"), WebURLEffective: strp("http://192.168.0.100:18082"), WebURLSource: "provider"}
+	checkFixture(t, "providers.json", map[string]any{"providers": []ProviderView{glList, gl2List}})
 	checkFixture(t, "provider-groups.json", map[string]any{"groups": []GroupView{{Path: "team", Name: "team"}, {Path: "team/sub", Name: "sub"}}, "truncated": false})
 	checkFixture(t, "providers-registry-w3c.json", map[string]any{
 		"projects": []ProjectView{{ID: "app-one", Path: "/home/orch/repos/app-one", Kind: "registered", Provider: &gl.ID,

@@ -75,7 +75,7 @@ func TestW3cApplyRecomputesChangeAndRefusesMismatch(t *testing.T) {
 
 func TestApplyForwardsDeployKeyAndSignature(t *testing.T) {
 	wantKeys := map[string]string{
-		"set_provider":    "base_url,change,id,issued,kind,request,signature,ssh_url,token_ref",
+		"set_provider":    "base_url,change,id,issued,kind,request,signature,ssh_url,token_ref,web_url",
 		"delete_provider": "change,id,issued,request,signature",
 		"create_group":    "change,id,issued,name,parent_path,path,request,signature",
 		"create_project":  "ai_context,change,deploy_key,deploy_key_sha256,description,group_path,id,issued,provider,publish,request,signature,template",

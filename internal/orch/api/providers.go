@@ -74,14 +74,57 @@ var (
 
 // ProviderView is a provider as the console receives it. InUse is set in
 // lists (whether a project references the provider) and absent from the
-// result of a write.
+// result of a write. The web root members (docs/59 U-D5) are set only by
+// GET /api/v1/providers, and only when the broker reports them: web_url (the
+// provider's own value, "" when none), web_url_effective (the root GitLab's
+// web_url values are compared against, "" for GitHub) and web_url_source
+// (provider, config or default).
 type ProviderView struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	BaseURL  string `json:"base_url"`
-	SSHURL   string `json:"ssh_url"`
-	TokenRef string `json:"token_ref"`
-	InUse    *bool  `json:"in_use,omitempty"`
+	ID              string  `json:"id"`
+	Kind            string  `json:"kind"`
+	BaseURL         string  `json:"base_url"`
+	SSHURL          string  `json:"ssh_url"`
+	TokenRef        string  `json:"token_ref"`
+	InUse           *bool   `json:"in_use,omitempty"`
+	WebURL          *string `json:"web_url,omitempty"`
+	WebURLEffective *string `json:"web_url_effective,omitempty"`
+	WebURLSource    string  `json:"web_url_source,omitempty"`
+}
+
+// withWebRoot re-bounds the web root members of a providers row onto v. A
+// broker that predates them sends none (v is left without them); otherwise all
+// three must be present and agree with each other: GitHub has none, a GitLab
+// provider's root is its own value (provider), broker.json's (config, only
+// without its own value) or its base URL (default).
+func withWebRoot(v *ProviderView, p broker.ProviderListRow) bool {
+	if p.WebURL == nil && p.WebURLEffective == nil && p.WebURLSource == nil {
+		return true
+	}
+	if p.WebURL == nil || p.WebURLEffective == nil || p.WebURLSource == nil {
+		return false
+	}
+	web, eff, src := *p.WebURL, *p.WebURLEffective, *p.WebURLSource
+	if !registrymsg.ValidProviderWebURL(web) || !registrymsg.ValidProviderWebURL(eff) {
+		return false
+	}
+	ok := false
+	if v.Kind == "github" {
+		ok = web == "" && eff == "" && src == "default"
+	} else {
+		switch src {
+		case "provider":
+			ok = web != "" && eff == web
+		case "config":
+			ok = web == "" && eff != ""
+		case "default":
+			ok = web == "" && eff == v.BaseURL
+		}
+	}
+	if !ok {
+		return false
+	}
+	v.WebURL, v.WebURLEffective, v.WebURLSource = &web, &eff, src
+	return true
 }
 
 // providerView re-bounds a provider the broker reported; false when it is not
@@ -298,7 +341,7 @@ func (h *handler) providersList(w http.ResponseWriter, r *http.Request) {
 	out := make([]ProviderView, 0, len(pl.Providers))
 	for _, p := range pl.Providers {
 		v, ok := providerView(p.ID, p.Kind, p.BaseURL, p.SSHURL, p.TokenRef)
-		if !ok {
+		if !ok || !withWebRoot(&v, p) {
 			writeErr(w, errProjBrokerBad)
 			return
 		}
@@ -386,6 +429,17 @@ func parseW3cChange(rawAction, rawSubject, rawFields json.RawMessage, allowed []
 	fields, err := registrymsg.ParseFields(rawFields)
 	if err != nil {
 		return registryChange{}, errProjBadBody
+	}
+	// docs/59 (U-D5): web_url is optional in a set_provider body and "" (no
+	// web root) when absent; propose and apply fill it the same way, so the
+	// signed fields always carry it. A GitHub provider has no web root.
+	if action == registrymsg.ActionSetProvider {
+		if _, has := fields["web_url"]; !has {
+			fields["web_url"] = ""
+		}
+		if kind, _ := fields["kind"].(string); kind == "github" && fields["web_url"] != "" {
+			return registryChange{}, errProjBadBody
+		}
 	}
 	for _, v := range fields {
 		if s, isStr := v.(string); isStr && (hostileText(s) || len(s) > maxPathBytes) {
@@ -824,7 +878,8 @@ func (h *handler) providerResult(c registryChange, res json.RawMessage) (any, er
 			return nil, unknown
 		}
 		v, ok := providerView(p.ID, p.Kind, p.BaseURL, p.SSHURL, p.TokenRef)
-		if !ok || v.ID != c.Subject || v.BaseURL != str("base_url") || v.SSHURL != str("ssh_url") || v.TokenRef != str("token_ref") {
+		if !ok || v.ID != c.Subject || v.BaseURL != str("base_url") || v.SSHURL != str("ssh_url") || v.TokenRef != str("token_ref") ||
+			p.WebURL != str("web_url") {
 			return nil, unknown
 		}
 		return map[string]any{"provider": v}, nil

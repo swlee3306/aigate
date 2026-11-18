@@ -465,9 +465,9 @@ func TestGitHubProviderAddressesRefused(t *testing.T) {
 	}
 	signable := 0
 	set := func(id, base, ssh string) *OpError {
-		f := map[string]any{"kind": "github", "base_url": base, "ssh_url": ssh, "token_ref": "gh-tok"}
+		f := map[string]any{"kind": "github", "base_url": base, "ssh_url": ssh, "token_ref": "gh-tok", "web_url": ""}
 		if _, err := registrymsg.ChangeHash(registrymsg.ActionSetProvider, id, f); err != nil {
-			good := map[string]any{"kind": "github", "base_url": "https://api.github.com", "ssh_url": "ssh://git@github.com", "token_ref": "gh-tok"}
+			good := map[string]any{"kind": "github", "base_url": "https://api.github.com", "ssh_url": "ssh://git@github.com", "token_ref": "gh-tok", "web_url": ""}
 			a := w.signedArgs(w.alice, registrymsg.ActionSetProvider, id, good)
 			a["base_url"], a["ssh_url"] = base, ssh
 			if _, e := w.do("set_provider", a); e == nil {
@@ -1338,7 +1338,7 @@ func TestRegistryV3BrokenFailsClosedAndDoesNotWidenAIContext(t *testing.T) {
 		"remote id no provider":   `{"version":3,"providers":[],"projects":[` + proj("/x/a", true, `null`, `{"path":"o/r","id":5}`) + `],"orphans":[],` + v3Tail + `}`,
 		"remote bad path":         `{"version":3,"providers":[` + ghp + `],"projects":[` + proj("/x/a", true, `"gh"`, `{"path":"o/r.git","id":5}`) + `],"orphans":[],` + v3Tail + `}`,
 		"remote traversal":        `{"version":3,"providers":[` + ghp + `],"projects":[` + proj("/x/a", true, `"gh"`, `{"path":"o/../r","id":5}`) + `],"orphans":[],` + v3Tail + `}`,
-		"version 8":               `{"version":8,"providers":[],"projects":[],"orphans":[],` + v3Tail + `}`,
+		"version 9":               `{"version":9,"providers":[],"projects":[],"orphans":[],` + v3Tail + `}`,
 		"trailing data":           `{"version":3,"providers":[],"projects":[],"orphans":[],` + v3Tail + `}{"x":1}`,
 	}
 	oa := newFakeHTTP(t, okHandler(goodPlan, 10, 10))

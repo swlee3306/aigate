@@ -12,9 +12,12 @@ import (
 // these after the signature and the one-time request ID have been handled.
 
 // providerShape checks one provider entry: id, kind, token_ref, base_url and
-// ssh_url shapes plus the address rules (no loopback, link-local, ...).
+// ssh_url shapes plus the address rules (no loopback, link-local, ...), and
+// web_url (docs/59): "" or, for GitLab only, a web root. The web root is a
+// comparison string: no address rule applies to it and it is never resolved.
 func providerShape(p Provider, allow ipPolicy, strictHTTP bool) error {
-	if !registrymsg.ValidProviderID(p.ID) || !registrymsg.ValidProviderKind(p.Kind) || !registrymsg.ValidTokenRef(p.TokenRef) {
+	if !registrymsg.ValidProviderID(p.ID) || !registrymsg.ValidProviderKind(p.Kind) || !registrymsg.ValidTokenRef(p.TokenRef) ||
+		!validProviderWebURL(p) {
 		return ErrBadInput
 	}
 	base := validateProviderURL
@@ -103,17 +106,43 @@ func (s *Server) GitLabAPIFor(providerID string) (*GitLabAPI, error) {
 	return s.gitLabAPIForEntry(p)
 }
 
+// Where a GitLab provider's comparison root comes from (the providers read's
+// web_url_source, docs/59 U-D5).
+const (
+	webRootProvider = "provider" // the provider entry's signed web_url
+	webRootConfig   = "config"   // broker.json's gitlab_web_urls (docs/49)
+	webRootDefault  = "default"  // the base URL
+)
+
+// gitLabWebRoot is the root a GitLab provider's web_url values are compared
+// against, and its source: the provider entry's web_url (docs/59), else
+// broker.json's gitlab_web_urls for this provider id (docs/49), else the base
+// URL. A GitHub provider has none here ("", default): its own client checks
+// its html_url values. The root is only compared, never dialed or resolved.
+func (s *Server) gitLabWebRoot(p Provider) (root, source string) {
+	if p.Kind != "gitlab" {
+		return "", webRootDefault
+	}
+	if p.WebURL != "" {
+		return p.WebURL, webRootProvider
+	}
+	if wb, ok := s.Config.GitLabWebURLs[p.ID]; ok {
+		return wb, webRootConfig
+	}
+	return p.BaseURL, webRootDefault
+}
+
 // gitLabAPIForEntry is the one place the server builds a GitLab client: the
-// web root of broker.json's gitlab_web_urls for this provider id (docs/49),
-// when present, replaces the base URL in the web_url comparisons. Requests
-// still go only to the base URL; the pinned value is never dialed or resolved.
+// comparison root of gitLabWebRoot replaces the base URL in the web_url
+// comparisons. Requests still go only to the base URL; the web root is never
+// dialed or resolved.
 func (s *Server) gitLabAPIForEntry(p Provider) (*GitLabAPI, error) {
 	a, err := newGitLabAPI(p, s.Tokens, s.apiSeams)
 	if err != nil {
 		return nil, err
 	}
-	if wb, ok := s.Config.GitLabWebURLs[p.ID]; ok {
-		a.webBase = wb
+	if root, _ := s.gitLabWebRoot(p); root != "" { // "" only for a non-GitLab entry: keep the base
+		a.webBase = root
 	}
 	return a, nil
 }

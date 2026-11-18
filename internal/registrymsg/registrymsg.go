@@ -120,7 +120,9 @@ var schema = map[string]map[string]fieldKind{
 	ActionDeleteToken:     {},
 	// W3c (D2). Subjects: provider id for the first three, new project name
 	// for create_project.
-	ActionSetProvider:    {"kind": kindString, "base_url": kindString, "ssh_url": kindString, "token_ref": kindString},
+	// docs/59 (U-D3): set_provider also signs web_url, the GitLab web root
+	// ("" = none; ValidProviderWebURL). Required like the others.
+	ActionSetProvider:    {"kind": kindString, "base_url": kindString, "ssh_url": kindString, "token_ref": kindString, "web_url": kindString},
 	ActionDeleteProvider: {},
 	ActionCreateGroup:    {"name": kindString, "path": kindString, "parent_path": kindString},
 	ActionCreateProject: {"provider": kindString, "group_path": kindString, "template": kindString, "description": kindString,
@@ -164,10 +166,12 @@ var optionalFields = map[string]map[string]fieldKind{
 }
 
 // emptyOK lists the only string fields that may be "": a token's expires (no
-// expiry), a group's parent_path (top level) and a project's description.
-// Every other string field of every action must be non-empty.
+// expiry), a group's parent_path (top level), a project's description and a
+// provider's web_url (no web root, docs/59). Every other string field of every
+// action must be non-empty.
 var emptyOK = map[string]map[string]bool{
 	ActionSetToken:      {"expires": true},
+	ActionSetProvider:   {"web_url": true},
 	ActionCreateGroup:   {"parent_path": true},
 	ActionCreateProject: {"description": true},
 }
@@ -209,6 +213,8 @@ func validateNewField(action, name, s string) error {
 		ok = ValidSSHURL(s)
 	case ActionSetProvider + ".token_ref":
 		ok = tokenRefRE.MatchString(s)
+	case ActionSetProvider + ".web_url":
+		ok = ValidProviderWebURL(s)
 	case ActionCreateGroup + ".name", ActionCreateGroup + ".path":
 		ok = ValidName(s)
 	case ActionCreateGroup + ".parent_path":

@@ -155,13 +155,22 @@ func (b *w3cBroker) serve(c net.Conn) {
 				r[k] = v
 			}
 			r["in_use"] = false
+			// docs/59: the broker's web root members (no config pins here)
+			web, _ := p["web_url"].(string)
+			r["web_url"], r["web_url_effective"], r["web_url_source"] = web, "", "default"
+			if p["kind"] == "gitlab" {
+				r["web_url_effective"] = p["base_url"]
+				if web != "" {
+					r["web_url_effective"], r["web_url_source"] = web, "provider"
+				}
+			}
 			rows = append(rows, r)
 		}
 		ok(map[string]any{"providers": rows})
 	case "list_groups":
 		ok(map[string]any{"groups": []map[string]any{{"path": "team", "name": "team"}, {"path": "team/sub", "name": "sub"}}, "truncated": false})
 	case "set_provider":
-		ok(map[string]any{"id": a["id"], "kind": a["kind"], "base_url": a["base_url"], "ssh_url": a["ssh_url"], "token_ref": a["token_ref"]})
+		ok(map[string]any{"id": a["id"], "kind": a["kind"], "base_url": a["base_url"], "ssh_url": a["ssh_url"], "token_ref": a["token_ref"], "web_url": a["web_url"]})
 	case "delete_provider":
 		ok(map[string]any{"id": a["id"], "deleted": true})
 	case "create_group":
@@ -390,7 +399,7 @@ func (e *w3cEnv) apply(t *testing.T, p w3cProposal) (int, []byte) {
 func (e *w3cEnv) fieldsFor(action string) (subject string, fields map[string]any) {
 	switch action {
 	case "set_provider":
-		return "gl", map[string]any{"kind": "gitlab", "base_url": "http://gitlab.example:18082", "ssh_url": "ssh://git@gitlab.example", "token_ref": "gl-admin"}
+		return "gl", map[string]any{"kind": "gitlab", "base_url": "http://gitlab.example:18082", "ssh_url": "ssh://git@gitlab.example", "token_ref": "gl-admin", "web_url": ""}
 	case "delete_provider":
 		return "gl", map[string]any{}
 	case "create_group":
