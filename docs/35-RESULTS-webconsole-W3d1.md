@@ -1401,3 +1401,9 @@ broker `set_provider` 응답: `{"id","kind","base_url","ssh_url","token_ref","we
 **게이트**: `node --test "internal/orch/web/test/*.test.js"` 494개 통과(475 + 19), `go test ./internal/orch/web ./internal/orch/api -count=1 -race` 통과, `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...` 통과.
 
 **캡처** (`/Users/sampleuser/.claude/jobs/7017a766/tmp/ia2-shots/`, ego-browser, 감소 모션 켬): 다섯 상태 × 1280·1024·390, 그리고 calm 펼친 화면. `getBoundingClientRect`: 모두 가로 스크롤 없음, 위 카드와 개요 카드의 좌우 끝 일치(1280: 244–1253, 1024: 92–997, 390: 12–378), 체크리스트 줄 왼쪽 끝 일치, 잘림 0(화면 읽기용 `.sr` 제외), 개요 흐름·상태별 건수 모두 있음, 홈 안의 애니메이션 0. `#/overview`로 들어가면 주소가 `#/home`, 메뉴 강조 `home`. 390에서 체크리스트 줄의 글이 표시 기호 옆에서 밀려 내려가던 것을 고침(글은 기호 옆, 버튼은 그 아래).
+
+### 서버 반영: 홈(IA 1~2단계) + 제공자 웹 주소 필드(등록부 v8) + expo 템플릿 (2026-11-19 01:27 KST)
+main(`c500a15`)을 broker와 orchd에 반영(사용자 승인 "반영"). 비종료 작업 0개 확인(done 59·failed 14·cancelled 1). 사전 `-check`는 새 broker 바이너리를 서비스 사용자 `orch-broker`로 실행해 통과(경고 1: `context_repos`·`gitlab.projects` 무시, 기존과 같음). broker `7ffb3dc5…` → `a618c5de…`, orchd `578df840…` → `c6a76e26…`(로컬 빌드 해시와 서버 설치본 일치). 등록부 v7 → **v8**(providers 2·projects 5·groups 0 그대로, `registry.json.v7.bak` 생성, 백업 `registry.json.before`와 sha256 동일), 정책 해시 `2a98350f…` 불변, `broker.json` 불변. 백업 `/root/backup-ia2/`(`orch-broker.before`, `orchd.before`, `registry.json.before`, `broker.json.before`, `policy.yml.before`).
+**확인(읽기 전용)**: broker·orchd active, 시작 로그 오류 없음, broker op 정상(`ok`), 콘솔 `/views/providers.js`가 `web_url` 15곳과 `TEMPLATES … 'expo'`를 가짐, 로그인된 브라우저에서 홈은 "시작하기를 마쳤습니다 / 해야 할 일 없음 / 작업 74건 중 59건 완료, 14건 실패", 제공자 표는 `example-group-gitlab`에 `웹 주소: http://192.168.0.100:18082 (서버 설정 파일)`.
+**되돌리기**: 21·22장대로 orchd 정지 → broker 정지 → 현재 등록부 사본 → `registry.json.v7.bak` 복원 + 백업 두 바이너리 복원 → `-check`(orch-broker 계정) → broker, orchd 시작.
+**못 본 것**: 웹 주소 값을 제공자 설정으로 옮기는 서명 흐름(사용자가 `example-group-gitlab` 수정에서 서명), 실제 expo 프로젝트 생성과 게이트(시험 저장소 필요, 별도 승인), `.github/workflows` 커밋 권한.
