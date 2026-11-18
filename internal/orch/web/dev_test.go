@@ -1211,10 +1211,17 @@ func TestDevServer(t *testing.T) {
 	// path otherwise) and fixed preview lines, so the browser's own check accepts it. The apply verifies NO
 	// signature (a look at the screens): it drops the group and answers "requested". The old created-groups
 	// routes stay as aliases of the same handlers. Select with /dev-set-groups?list=ok|fail&apply=ok|<code>.
+	// docs/55: a group is deleted WITH its contents. describe lists them (`projects`: project paths,
+	// `subgroups`: direct subgroup paths, `inventory_incomplete`) when ok and not capped; the propose signs the
+	// live counts as expected_projects/expected_subgroups (echoed in `fields` and on the `group` row) and asks
+	// for the whole path when the group is not empty; capped -> group_too_large. /dev-set-groups?drift=1 makes
+	// the NEXT propose count one project more than describe said (the page's "content changed" stop).
 	type devGroup struct {
 		Path, Name, State         string
 		ID, Registered, Proj, Sub int
 		Tool, Capped              bool
+		Projects                  []string // the project paths describe lists (generated from Proj when nil)
+		Incomplete                bool     // describe says inventory_incomplete
 	}
 	devAll := map[string][]devGroup{
 		"gl": {
@@ -1234,7 +1241,11 @@ func TestDevServer(t *testing.T) {
 			{Path: "platform/web", Name: "web", ID: 53, Registered: 1, Proj: 1, State: "ok"},
 			{Path: "legacy-archive", Name: "legacy-archive", ID: 54, State: "ok"},
 			{Path: "docs-group", Name: "docs-group", ID: 55, State: "ok"},
-			{Path: "qa", Name: "<img src=x onerror=alert(1)> 이상한 이름 SERVER-WORDS", ID: 56, State: "ok"},
+			// a project path that is not a path at all (the page leaves it out and says the list is incomplete)
+			{Path: "qa", Name: "<img src=x onerror=alert(1)> 이상한 이름 SERVER-WORDS", ID: 56, Proj: 2, State: "ok", Incomplete: true,
+				Projects: []string{"qa/smoke-tests", "qa/<img src=x onerror=alert(1)> SERVER-WORDS"}},
+			// 25 projects (some in its subgroups) and 2 subgroups: the delete panel shows 20, then 외 5개
+			{Path: "archive-2024", Name: "archive-2024", ID: 66, Proj: 25, Sub: 2, State: "ok"},
 			{Path: "sandbox", Name: "sandbox", ID: 57, Tool: true, Sub: 2, State: "ok"},
 			{Path: "sandbox/exp-01", Name: "exp-01", ID: 58, Tool: true, State: "ok"},
 			{Path: "sandbox/exp-02", Name: "exp-02", ID: 59, Tool: true, State: "ok"},
@@ -1249,8 +1260,8 @@ func TestDevServer(t *testing.T) {
 			{Path: "docs/archive", Name: "archive", ID: 8, State: "ok"},
 		},
 	}
-	groupsList, groupsApply := "ok", "ok"
-	groupStatus := map[string]int{"not_created_by_tool": 409, "remote_changed": 409, "provider_unreachable": 502, "group_not_empty": 409, "confirm_mismatch": 400,
+	groupsList, groupsApply, groupsDrift := "ok", "ok", false
+	groupStatus := map[string]int{"group_changed": 409, "group_too_large": 409, "not_created_by_tool": 409, "remote_changed": 409, "provider_unreachable": 502, "group_not_empty": 409, "confirm_mismatch": 400,
 		"group_in_use": 409, "change_mismatch": 400, "not_signed": 400, "bad_request": 400, "delete_group_partial": 504, "outcome_unknown": 504, "remove_refused": 502,
 		"provider_rate_limited": 429, "delete_rate_limited": 429, "busy": 409, "project_rate_limited": 429, "bad_signature": 403, "stale_signature": 403}
 	findGroup := func(provider, path string) (devGroup, bool) {
@@ -1289,12 +1300,49 @@ func TestDevServer(t *testing.T) {
 		b, _ := stdjson.Marshal(map[string]any{"provider": id, "groups": out, "truncated": false})
 		serve(w, b)
 	})
-	describe := func(g devGroup) map[string]any {
+	// contents: the paths describe lists for an ok, not capped group (the real direct subgroups first, then
+	// made-up ones up to Sub; projects as given or made up to Proj, a few of them inside the first subgroup)
+	contents := func(provider string, g devGroup) ([]string, []string) {
+		subs := []string{}
+		depth := strings.Count(g.Path, "/") + 1
+		for _, c := range devAll[provider] {
+			if strings.HasPrefix(c.Path, g.Path+"/") && strings.Count(c.Path, "/")+1 == depth+1 && len(subs) < g.Sub {
+				subs = append(subs, c.Path)
+			}
+		}
+		for i := len(subs); i < g.Sub; i++ {
+			subs = append(subs, g.Path+"/sub-"+strconv.Itoa(i+1))
+		}
+		projects := g.Projects
+		if projects == nil {
+			projects = []string{}
+			for i := 0; i < g.Proj; i++ {
+				at := g.Path
+				if len(subs) > 0 && i%5 == 4 {
+					at = subs[0]
+				}
+				n := strconv.Itoa(101 + i) // project-01, project-02, ...
+				projects = append(projects, at+"/project-"+n[1:])
+			}
+		}
+		return projects, subs
+	}
+	describeIn := func(provider string, g devGroup) map[string]any {
 		m := map[string]any{"path": g.Path, "name": g.Name, "id": g.ID, "state": g.State, "tool_created": g.Tool, "registered_projects": g.Registered,
 			"project_count": g.Proj, "subgroup_count": g.Sub, "capped": g.Capped}
 		if g.State != "ok" {
 			m["name"], m["project_count"], m["subgroup_count"], m["capped"] = "", 0, 0, false
+		} else if !g.Capped {
+			m["projects"], m["subgroups"] = contents(provider, g)
+			m["inventory_incomplete"] = g.Incomplete
 		}
+		return m
+	}
+	describe := func(g devGroup) map[string]any {
+		m := describeIn("", g)
+		delete(m, "projects")
+		delete(m, "subgroups")
+		delete(m, "inventory_incomplete")
 		return m
 	}
 	mux.HandleFunc("GET /api/v1/providers/{id}/groups/describe", func(w http.ResponseWriter, r *http.Request) {
@@ -1314,7 +1362,7 @@ func TestDevServer(t *testing.T) {
 		if !ok {
 			g = devGroup{Path: path, State: "missing"}
 		}
-		b, _ := stdjson.Marshal(describe(g))
+		b, _ := stdjson.Marshal(describeIn(id, g))
 		serve(w, b)
 	})
 	type groupDelBody struct {
@@ -1338,13 +1386,21 @@ func TestDevServer(t *testing.T) {
 		case g.Registered > 0:
 			devErr(w, 409, "group_in_use")
 			return
-		case g.Proj > 0 || g.Sub > 0 || g.Capped:
-			devErr(w, 409, "group_not_empty")
+		case g.Capped || g.Proj > 99 || g.Sub > 99:
+			devErr(w, 409, "group_too_large")
 			return
 		}
+		// the live counts (one project more after /dev-set-groups?drift=1, once)
+		proj, sub := g.Proj, g.Sub
+		w3cMu.Lock()
+		if groupsDrift {
+			proj++
+			groupsDrift = false
+		}
+		w3cMu.Unlock()
 		last := in.Path[strings.LastIndex(in.Path, "/")+1:]
 		want := in.Path
-		if g.Tool {
+		if g.Tool && proj+sub == 0 {
 			want = last
 		}
 		if in.ConfirmName != want {
@@ -1352,17 +1408,22 @@ func TestDevServer(t *testing.T) {
 			return
 		}
 		gid := strconv.Itoa(g.ID)
-		fields := map[string]any{"group_path": in.Path, "group_id": gid, "confirm_name": in.ConfirmName}
-		change, err := registrymsg.ChangeHash(registrymsg.ActionDeleteGroup, id, fields)
+		fields := map[string]any{"group_path": in.Path, "group_id": gid, "confirm_name": in.ConfirmName,
+			"expected_projects": strconv.Itoa(proj), "expected_subgroups": strconv.Itoa(sub)}
+		change, err := devGroupDelChange(id, fields)
 		if err != nil {
 			devErr(w, 400, "bad_request")
 			return
 		}
 		issued := time.Now().UTC().Truncate(time.Second)
 		msg := signing.RegistryMessage{Action: registrymsg.ActionDeleteGroup, Subject: id, Change: change, Request: registrymsg.NewRequestID(), Issued: issued}
-		who := "이 도구가 만든 그룹이고, 지금 프로젝트 0개·하위 그룹 0개로 비어 있습니다. 그룹 이름 '" + last + "'을 직접 입력해 확인했습니다"
-		if !g.Tool {
-			who = "[중요] 이 도구가 만들지 않은 그룹입니다. 지금 프로젝트 0개·하위 그룹 0개로 비어 있습니다. 전체 경로 '" + in.Path + "'를 직접 입력해 확인했습니다"
+		counts := "지금 프로젝트 " + strconv.Itoa(proj) + "개·하위 그룹 " + strconv.Itoa(sub) + "개"
+		who := "이 도구가 만든 그룹이고, " + counts + "로 비어 있습니다. 그룹 이름 '" + last + "'을 직접 입력해 확인했습니다"
+		switch {
+		case proj+sub > 0:
+			who = "[중요] 그룹 안의 " + counts + "도 함께 삭제됩니다. 전체 경로 '" + in.Path + "'를 직접 입력해 확인했습니다"
+		case !g.Tool:
+			who = "[중요] 이 도구가 만들지 않은 그룹입니다. " + counts + "로 비어 있습니다. 전체 경로 '" + in.Path + "'를 직접 입력해 확인했습니다"
 		}
 		pv := []string{
 			"[중요] 제공자 '" + id + "'의 GitLab 그룹 '" + in.Path + "'(id " + gid + ")를 삭제합니다. 되돌릴 수 없습니다(GitLab 설정에 따라 복구 가능 기간이 있을 수 있으나 이 도구는 복구하지 않습니다)",
@@ -1370,8 +1431,10 @@ func TestDevServer(t *testing.T) {
 			"결과를 알 수 없으면 아무것도 더 하지 않고 자동으로 다시 시도하지 않습니다",
 			"서명하면 이 변경이 바로 적용됩니다. 이 서명은 5분 안에 한 번만 쓸 수 있습니다",
 		}
+		row := describe(g)
+		row["project_count"], row["subgroup_count"] = proj, sub
 		b, _ := stdjson.Marshal(map[string]any{"action": registrymsg.ActionDeleteGroup, "subject": id, "fields": fields, "message": msg.Text(), "change": change,
-			"request": msg.Request, "issued": issued.Format("2006-01-02T15:04:05Z"), "preview": pv, "tool_created": g.Tool, "group": describe(g)})
+			"request": msg.Request, "issued": issued.Format("2006-01-02T15:04:05Z"), "preview": pv, "tool_created": g.Tool, "group": row})
 		serve(w, b)
 	}
 	groupApply := func(w http.ResponseWriter, r *http.Request) {
@@ -1389,10 +1452,17 @@ func TestDevServer(t *testing.T) {
 			return
 		}
 		rows := devAll[id]
-		for i, g := range rows {
+		for _, g := range rows {
 			if g.Path == in.Path {
-				devAll[id] = append(rows[:i:i], rows[i+1:]...)
-				b, _ := stdjson.Marshal(map[string]any{"provider": id, "group": in.Path, "state": "requested"})
+				// the group goes with everything under it
+				kept := []devGroup{}
+				for _, c := range rows {
+					if c.Path != in.Path && !strings.HasPrefix(c.Path, in.Path+"/") {
+						kept = append(kept, c)
+					}
+				}
+				devAll[id] = kept
+				b, _ := stdjson.Marshal(map[string]any{"provider": id, "group": in.Path, "state": "requested", "deleted_projects": g.Proj, "deleted_subgroups": g.Sub})
 				serve(w, b)
 				return
 			}
@@ -1646,6 +1716,9 @@ func TestDevServer(t *testing.T) {
 				if v := r.URL.Query().Get("apply"); v != "" {
 					groupsApply = v
 				}
+				if r.URL.Query().Get("drift") == "1" {
+					groupsDrift = true
+				}
 				w3cMu.Unlock()
 				_, _ = w.Write([]byte("ok"))
 				return
@@ -1716,4 +1789,34 @@ func devDetachable(p map[string]any) bool {
 	remote, _ := p["gitlab"].(map[string]any)
 	_, gone := p["remote_deleted_at"]
 	return p["provider"] != nil && remote != nil && remote["project_id"] != nil && !gone
+}
+
+// devGroupDelChange: the change hash of a docs/55 delete_group (five string fields). registrymsg.ChangeHash
+// is used once it knows expected_projects/expected_subgroups (the Go branch impl/groupdel-all-go); until
+// then the same canonical form is built here: sorted keys, no whitespace, no HTML escaping, the
+// SHA-256 in lowercase hex (the values are checked paths, ids and digits).
+func devGroupDelChange(subject string, fields map[string]any) (string, error) {
+	if h, err := registrymsg.ChangeHash(registrymsg.ActionDeleteGroup, subject, fields); err == nil {
+		return h, nil
+	}
+	str := func(v string) string {
+		var b bytes.Buffer
+		enc := stdjson.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(v)
+		return strings.TrimSuffix(b.String(), "\n")
+	}
+	names := make([]string, 0, len(fields))
+	for k := range fields {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, k := range names {
+		v, _ := fields[k].(string)
+		parts = append(parts, str(k)+":"+str(v))
+	}
+	c := `{"action":` + str(registrymsg.ActionDeleteGroup) + `,"fields":{` + strings.Join(parts, ",") + `},"subject":` + str(subject) + `}`
+	sum := sha256.Sum256([]byte(c))
+	return hex.EncodeToString(sum[:]), nil
 }
