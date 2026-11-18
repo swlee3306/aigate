@@ -2135,10 +2135,11 @@ export function providersView(ctx) {
     const want = groupConfirmText(row);
     const full = groupHasContents(row);
     const sending = gflow.phase === 'sending';
+    const changedStop = gflow.phase === 'confirm' && gflow.problems.includes('counts');
     let status = null;
     if (gflow.phase === 'proposing') status = el('p', { class: 'note', role: 'status' }, '서버에 삭제 내용을 확인하는 중…');
     else if (sending) status = el('p', { class: 'note', role: 'status' }, TEXT.sending);
-    else if (gflow.phase === 'confirm' && gflow.problems.includes('counts')) {
+    else if (changedStop) {
       status = el('div', { class: ['ui-actions', 'ui-gdel-changed'] }, [
         el('p', { class: ['note', 'err'], role: 'alert', 'data-warn': 'changed' }, GROUP_DEL_CHANGED),
         el('button', { type: 'button', class: 'btn', 'data-focus-key': 'cg-reread', on: { click: rereadAfterChange } }, '목록 다시 읽기'),
@@ -2171,7 +2172,8 @@ export function providersView(ctx) {
       note ? noteNode(note) : null,
       el('div', { class: 'ui-actions' }, [
         el('button', {
-          type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'cg-sign', disabled: !gd.ok || gflow.busy || sending, on: { click: () => submitGroupDelete() },
+          // after the content-changed stop the only way on is 목록 다시 읽기 (or 취소): what was shown is out of date
+          type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'cg-sign', disabled: !gd.ok || gflow.busy || sending || changedStop, on: { click: () => submitGroupDelete() },
         }, '패스키로 승인'),
         el('button', { type: 'button', class: 'btn', 'data-focus-key': 'cg-cancel', disabled: sending, on: { click: cancelGroupDelete } }, '취소'),
       ]),

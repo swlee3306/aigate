@@ -1040,6 +1040,7 @@ test('TestGroupDeleteStopsWhenTheCountsChanged', async () => {
     // nothing signed, nothing applied
     assert.deepEqual(ctx.events, ['overview', 'describe', 'propose'], name);
     assert.equal(ctx.auth.gets.length, 0, name);
+    assert.ok(signBtn(ctx).hasAttribute('disabled'), name + ': no second try from what is out of date');
     ctx.leave();
   }
   // 목록 다시 읽기: the panel closes, the groups open and read again; the old count is gone
