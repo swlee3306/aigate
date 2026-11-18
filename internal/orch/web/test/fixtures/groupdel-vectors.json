@@ -35,6 +35,30 @@
       },
       "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"d4\",\"group_id\":\"999999999999999\",\"group_path\":\"a1/b2/c3/d4\"},\"subject\":\"corp-gitlab\"}",
       "change": "2a284f497bda0b08e5a5ee91be5accaafd13929202177723171d195dc4dfae9c"
+    },
+    {
+      "name": "full path confirm",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/sub",
+        "group_id": "9",
+        "group_path": "team/sub"
+      },
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"team/sub\",\"group_id\":\"9\",\"group_path\":\"team/sub\"},\"subject\":\"gl\"}",
+      "change": "5af40a9cf6a68a2cc6e575096d027d4fe03f89cbd31f043fc3a6d3b911124c17"
+    },
+    {
+      "name": "full path confirm, four deep",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "a1/b2/c3/d4",
+        "group_id": "12",
+        "group_path": "a1/b2/c3/d4"
+      },
+      "canonical": "{\"action\":\"delete_group\",\"fields\":{\"confirm_name\":\"a1/b2/c3/d4\",\"group_id\":\"12\",\"group_path\":\"a1/b2/c3/d4\"},\"subject\":\"gl\"}",
+      "change": "f3f627e7f949adc3c2d49c5f8104360e5c4060d925a80035369399f242d68358"
     }
   ],
   "messages": [
@@ -59,6 +83,22 @@
       "text": "aigate-registry-v1\naction: delete_group\nsubject: corp-gitlab\nchange: 2a284f497bda0b08e5a5ee91be5accaafd13929202177723171d195dc4dfae9c\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
       "digest": "6a705768d425bab73a9cc7b00aa2cb347cf6f6ddf0bed8bdab609c67b72cbe81",
       "change": "2a284f497bda0b08e5a5ee91be5accaafd13929202177723171d195dc4dfae9c",
+      "request": "00112233445566778899aabbccddeeff",
+      "issued": "2026-11-18T10:04:05Z"
+    },
+    {
+      "name": "full path confirm",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: 5af40a9cf6a68a2cc6e575096d027d4fe03f89cbd31f043fc3a6d3b911124c17\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "8a796373ef3a61387709d2776d30cc8b5e3cf06f7037212d19d6bc165d0dbb09",
+      "change": "5af40a9cf6a68a2cc6e575096d027d4fe03f89cbd31f043fc3a6d3b911124c17",
+      "request": "00112233445566778899aabbccddeeff",
+      "issued": "2026-11-18T10:04:05Z"
+    },
+    {
+      "name": "full path confirm, four deep",
+      "text": "aigate-registry-v1\naction: delete_group\nsubject: gl\nchange: f3f627e7f949adc3c2d49c5f8104360e5c4060d925a80035369399f242d68358\nrequest: 00112233445566778899aabbccddeeff\nissued: 2026-11-18T10:04:05Z\n",
+      "digest": "e480ce631c399c309f13572b39ccec1cd6c93a5e920e2c37bf7d8bc63ffc1c47",
+      "change": "f3f627e7f949adc3c2d49c5f8104360e5c4060d925a80035369399f242d68358",
       "request": "00112233445566778899aabbccddeeff",
       "issued": "2026-11-18T10:04:05Z"
     }
@@ -125,11 +165,61 @@
       }
     },
     {
-      "name": "confirm with slash",
+      "name": "confirm trailing slash",
       "action": "delete_group",
       "subject": "gl",
       "fields": {
-        "confirm_name": "team/sub",
+        "confirm_name": "team/sub/",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "confirm leading slash",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "/team/sub",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "confirm double slash",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team//sub",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "confirm path upper",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "Team/sub",
+        "group_id": "9",
+        "group_path": "team/sub"
+      }
+    },
+    {
+      "name": "confirm five segments",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "a1/b2/c3/d4/e5",
+        "group_id": "9",
+        "group_path": "a1/b2/c3/d4"
+      }
+    },
+    {
+      "name": "confirm dotdot",
+      "action": "delete_group",
+      "subject": "gl",
+      "fields": {
+        "confirm_name": "team/../sub",
         "group_id": "9",
         "group_path": "team/sub"
       }

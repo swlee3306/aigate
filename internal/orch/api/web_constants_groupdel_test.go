@@ -67,7 +67,10 @@ func checkGroupDelConstants(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range []string{`"GET "+v1Prefix+"/providers/{id}/created-groups"`, `"POST "+v1Prefix+"/providers/{id}/created-groups/delete/propose"`,
-		`"POST "+v1Prefix+"/providers/{id}/created-groups/delete/apply"`} {
+		`"POST "+v1Prefix+"/providers/{id}/created-groups/delete/apply"`,
+		// docs/53: the groups panel
+		`"GET "+v1Prefix+"/providers/{id}/groups/overview"`, `"GET "+v1Prefix+"/providers/{id}/groups/describe"`,
+		`"POST "+v1Prefix+"/providers/{id}/groups/delete/propose"`, `"POST "+v1Prefix+"/providers/{id}/groups/delete/apply"`} {
 		if !strings.Contains(string(v1), r) {
 			t.Errorf("v1.go has no route %s", r)
 		}
@@ -93,6 +96,9 @@ func TestWebFixturesGroupDelVectors(t *testing.T) {
 		{Name: "top level", Action: "delete_group", Subject: "gl", Fields: f("team", "7", "team")},
 		{Name: "nested", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "sub")},
 		{Name: "four deep, max id", Action: "delete_group", Subject: "corp-gitlab", Fields: f("a1/b2/c3/d4", "999999999999999", "d4")},
+		// docs/53: a group this tool did not create is confirmed by its full path
+		{Name: "full path confirm", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "team/sub")},
+		{Name: "full path confirm, four deep", Action: "delete_group", Subject: "gl", Fields: f("a1/b2/c3/d4", "12", "a1/b2/c3/d4")},
 	}
 	for i := range good {
 		c, err := registrymsg.CanonicalChange(good[i].Action, good[i].Subject, good[i].Fields)
@@ -109,7 +115,12 @@ func TestWebFixturesGroupDelVectors(t *testing.T) {
 		{Name: "path upper", Action: "delete_group", Subject: "gl", Fields: f("Team", "7", "team")},
 		{Name: "path five segments", Action: "delete_group", Subject: "gl", Fields: f("a1/b2/c3/d4/e5", "7", "e5")},
 		{Name: "path dotdot", Action: "delete_group", Subject: "gl", Fields: f("team/../x", "7", "x")},
-		{Name: "confirm with slash", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "team/sub")},
+		{Name: "confirm trailing slash", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "team/sub/")},
+		{Name: "confirm leading slash", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "/team/sub")},
+		{Name: "confirm double slash", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "team//sub")},
+		{Name: "confirm path upper", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "Team/sub")},
+		{Name: "confirm five segments", Action: "delete_group", Subject: "gl", Fields: f("a1/b2/c3/d4", "9", "a1/b2/c3/d4/e5")},
+		{Name: "confirm dotdot", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "team/../sub")},
 		{Name: "confirm empty", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "")},
 		{Name: "subject upper", Action: "delete_group", Subject: "GL", Fields: f("team", "7", "team")},
 		{Name: "extra field", Action: "delete_group", Subject: "gl", Fields: map[string]any{"group_path": "team", "group_id": "7", "confirm_name": "team", "also_local": true}},

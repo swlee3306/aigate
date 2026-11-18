@@ -777,9 +777,25 @@ func (a *GitLabAPI) Groups(ctx context.Context) ([]Group, error) {
 // the 5-page cap was reached with a full last page, or an entry was skipped
 // because its path does not fit our name rules.
 func (a *GitLabAPI) GroupsTruncated(ctx context.Context) (out []Group, truncated bool, err error) {
+	return a.groupPages(ctx, "40")
+}
+
+// AllGroups is GroupsTruncated without the access level filter: every group
+// the token can see (docs/53, the groups panel). It sends the same query
+// minus min_access_level (an allowed use of the same `GET groups` row).
+func (a *GitLabAPI) AllGroups(ctx context.Context) (out []Group, truncated bool, err error) {
+	return a.groupPages(ctx, "")
+}
+
+// groupPages reads the group list, pages of 100, at most 5 pages; minAccess
+// "" sends no min_access_level.
+func (a *GitLabAPI) groupPages(ctx context.Context, minAccess string) (out []Group, truncated bool, err error) {
 	for page := 1; page <= apiMaxPages; page++ {
-		q := url.Values{"min_access_level": {"40"}, "order_by": {"path"}, "sort": {"asc"},
+		q := url.Values{"order_by": {"path"}, "sort": {"asc"},
 			"per_page": {strconv.Itoa(apiPerPage)}, "page": {strconv.Itoa(page)}}
+		if minAccess != "" {
+			q.Set("min_access_level", minAccess)
+		}
 		raw, err := a.do(ctx, http.MethodGet, "/api/v4/groups", q, nil, http.StatusOK)
 		if err != nil {
 			return nil, false, err

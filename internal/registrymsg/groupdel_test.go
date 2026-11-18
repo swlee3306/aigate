@@ -46,6 +46,9 @@ func TestDeleteGroupSchema(t *testing.T) {
 	ok := []map[string]any{
 		{"group_path": "team", "group_id": "7", "confirm_name": "team"},
 		{"group_path": "a1/b2/c3/d4", "group_id": "999999999999999", "confirm_name": "d4"},
+		// docs/53: an unrecorded group is confirmed by its full path
+		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub"},
+		{"group_path": "a1/b2/c3/d4", "group_id": "7", "confirm_name": "a1/b2/c3/d4"},
 	}
 	for _, f := range ok {
 		if _, err := CanonicalChange(ActionDeleteGroup, "gl", f); err != nil {
@@ -63,7 +66,13 @@ func TestDeleteGroupSchema(t *testing.T) {
 		"id signed":          func(f map[string]any) { f["group_id"] = "-4" },
 		"id 16 digits":       func(f map[string]any) { f["group_id"] = "1234567890123456" },
 		"id number":          func(f map[string]any) { f["group_id"] = true },
-		"confirm slash":      func(f map[string]any) { f["confirm_name"] = "team/sub" },
+		"confirm slash end":  func(f map[string]any) { f["confirm_name"] = "team/sub/" },
+		"confirm slash lead": func(f map[string]any) { f["confirm_name"] = "/team/sub" },
+		"confirm slash dup":  func(f map[string]any) { f["confirm_name"] = "team//sub" },
+		"confirm path upper": func(f map[string]any) { f["confirm_name"] = "Team/sub" },
+		"confirm five":       func(f map[string]any) { f["confirm_name"] = "a1/b2/c3/d4/e5" },
+		"confirm dotdot":     func(f map[string]any) { f["confirm_name"] = "team/../sub" },
+		"confirm space":      func(f map[string]any) { f["confirm_name"] = "team/ sub" },
 		"confirm upper":      func(f map[string]any) { f["confirm_name"] = "Sub" },
 		"confirm one char":   func(f map[string]any) { f["confirm_name"] = "s" },
 		"confirm empty":      func(f map[string]any) { f["confirm_name"] = "" },

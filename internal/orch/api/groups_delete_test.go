@@ -21,6 +21,18 @@ type gdEnv struct {
 	mu    sync.Mutex
 	rows  []map[string]any
 	reply string
+	// docs/53: describe_group answers desc[path] when set; otherwise a row of
+	// rows (tool_created) or, without one, a missing group without a record.
+	desc map[string]map[string]any
+	// docs/53: the list_provider_groups reply groups and truncated flag
+	all       []map[string]any
+	truncated bool
+}
+
+// gdDesc is the describe_group reply of a list_created_groups row.
+func gdDesc(row map[string]any, toolCreated bool) map[string]any {
+	return map[string]any{"path": row["path"], "name": row["name"], "id": row["id"], "state": row["state"], "tool_created": toolCreated,
+		"registered_projects": 0, "project_count": row["project_count"], "subgroup_count": row["subgroup_count"], "capped": row["capped"]}
 }
 
 func gdRow(path string, id int64, state string, np, ns int, capped bool) map[string]any {
@@ -34,7 +46,7 @@ func gdRow(path string, id int64, state string, np, ns int, capped bool) map[str
 
 func newGDEnv(t *testing.T) *gdEnv {
 	t.Helper()
-	g := &gdEnv{w3cEnv: newW3cEnv(t)}
+	g := &gdEnv{w3cEnv: newW3cEnv(t), desc: map[string]map[string]any{}}
 	g.rows = []map[string]any{gdRow("team/sub", 9, "ok", 0, 0, false)}
 	g.wb.setReply(func(op string, a json.RawMessage) string {
 		g.mu.Lock()
@@ -45,6 +57,20 @@ func newGDEnv(t *testing.T) *gdEnv {
 		switch op {
 		case "list_created_groups":
 			return ok(map[string]any{"provider": m["provider"], "groups": g.rows})
+		case "describe_group":
+			path, _ := m["path"].(string)
+			if d, has := g.desc[path]; has {
+				return ok(d)
+			}
+			for _, r := range g.rows {
+				if r["path"] == path {
+					return ok(gdDesc(r, true))
+				}
+			}
+			return ok(map[string]any{"path": path, "name": "", "id": 0, "state": "missing", "tool_created": false, "registered_projects": 0,
+				"project_count": 0, "subgroup_count": 0, "capped": false})
+		case "list_provider_groups":
+			return ok(map[string]any{"provider": m["provider"], "groups": g.all, "truncated": g.truncated})
 		case "delete_group":
 			if g.reply != "" {
 				return g.reply
@@ -235,7 +261,7 @@ func TestGroupDeleteRefusedBeforeSigning(t *testing.T) {
 		status        int
 		code          string
 	}{
-		"no record":        {nil, "team/sub", "sub", "", 409, "not_created_by_tool"},
+		"no group":         {nil, "team/sub", "sub", "", 404, "not_found"}, // docs/53: no record is no refusal; GitLab has no such group
 		"missing":          {[]map[string]any{gdRow("team/sub", 9, "missing", 0, 0, false)}, "team/sub", "sub", "", 409, "remote_changed"},
 		"changed":          {[]map[string]any{gdRow("team/sub", 9, "changed", 0, 0, false)}, "team/sub", "sub", "", 409, "remote_changed"},
 		"unknown":          {[]map[string]any{gdRow("team/sub", 9, "unknown", 0, 0, false)}, "team/sub", "sub", "", 502, "provider_unreachable"},
@@ -372,8 +398,8 @@ func TestGroupDeleteBrokerCodes(t *testing.T) {
 		if op == "delete_group" {
 			return "DROP"
 		}
-		b, _ := json.Marshal(map[string]any{"ok": true, "result": map[string]any{"provider": "gl", "groups": []any{gdRow("team/sub", 9, "ok", 0, 0, false)}}})
-		if op == "list_created_groups" {
+		b, _ := json.Marshal(map[string]any{"ok": true, "result": gdDesc(gdRow("team/sub", 9, "ok", 0, 0, false), true)})
+		if op == "describe_group" { // docs/53: propose and apply read describe_group
 			return string(b)
 		}
 		return ""

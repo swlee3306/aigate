@@ -134,3 +134,35 @@ func TestCreatedGroupOps(t *testing.T) {
 		t.Fatalf("%+v", oerr)
 	}
 }
+
+// docs/53: the groups panel reads. The client waits a little longer than the
+// broker, sends exactly the documented args and decodes the replies as they
+// are (the API layer validates them).
+func TestGroupPanelOps(t *testing.T) {
+	if defaultTimeouts[OpListProviderGroups] <= 60*time.Second || defaultTimeouts[OpDescribeGroup] <= 30*time.Second {
+		t.Fatalf("timeouts %v %v", defaultTimeouts[OpListProviderGroups], defaultTimeouts[OpDescribeGroup])
+	}
+	got := make(chan string, 1)
+	sock := serve(t, func(c net.Conn, line string) {
+		got <- strings.TrimSpace(line)
+		c.Write([]byte(`{"ok":true,"result":{"provider":"gl","groups":[{"path":"team/sub","id":9,"name":"sub","tool_created":true,"registered_projects":2}],"truncated":true}}` + "\n"))
+	})
+	l, oerr := (&Client{Socket: sock}).ProviderGroups(context.Background(), "gl")
+	if oerr != nil || l.Provider != "gl" || len(l.Groups) != 1 || l.Groups[0].ID != 9 || !l.Groups[0].ToolCreated || l.Groups[0].RegisteredProjects != 2 || !l.Truncated {
+		t.Fatalf("%+v %v", l, oerr)
+	}
+	if g := <-got; g != `{"v":1,"op":"list_provider_groups","args":{"provider":"gl"}}` {
+		t.Fatalf("request %s", g)
+	}
+	sock = serve(t, func(c net.Conn, line string) {
+		got <- strings.TrimSpace(line)
+		c.Write([]byte(`{"ok":true,"result":{"path":"team/sub","name":"sub","id":9,"state":"ok","tool_created":false,"registered_projects":0,"project_count":1,"subgroup_count":2,"capped":true}}` + "\n"))
+	})
+	d, oerr := (&Client{Socket: sock}).DescribeGroup(context.Background(), "gl", "team/sub")
+	if oerr != nil || d.Path != "team/sub" || d.ID != 9 || d.State != "ok" || d.ToolCreated || d.ProjectCount != 1 || d.SubgroupCount != 2 || !d.Capped {
+		t.Fatalf("%+v %v", d, oerr)
+	}
+	if g := <-got; g != `{"v":1,"op":"describe_group","args":{"path":"team/sub","provider":"gl"}}` {
+		t.Fatalf("request %s", g)
+	}
+}

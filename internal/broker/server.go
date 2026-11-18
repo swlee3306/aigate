@@ -215,6 +215,11 @@ var defaultOpTimeouts = map[string]time.Duration{
 	// `timeout` reply means the outcome is UNKNOWN (re-read the list first).
 	"list_created_groups": 60 * time.Second,
 	"delete_group":        45 * time.Second,
+
+	// docs/53. list_provider_groups reads at most five pages of the group
+	// list; describe_group reads one group and one page of its three lists.
+	"list_provider_groups": 60 * time.Second,
+	"describe_group":       30 * time.Second,
 }
 
 // State is the broker's mutable limit state.
@@ -434,6 +439,9 @@ func New(cfg Config, o Options) (*Server, error) {
 		// docs/52: the GitLab groups this tool created (group_ops.go).
 		"list_created_groups": s.listCreatedGroupsHandler,
 		"delete_group":        s.deleteGroupHandler,
+		// docs/53: the groups panel (reads only).
+		"list_provider_groups": s.listProviderGroupsHandler,
+		"describe_group":       s.describeGroupHandler,
 	}
 	return s, nil
 }

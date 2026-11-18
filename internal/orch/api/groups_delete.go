@@ -26,10 +26,20 @@ import (
 //	POST /api/v1/providers/{id}/created-groups/delete/propose  {path, confirm_name}
 //	POST /api/v1/providers/{id}/created-groups/delete/apply    {path, confirm_name, change, request, issued, signature}
 //
-// The signed fields are recomputed by the server from the broker's records
-// (group_path, group_id) and the typed name: a group that is not recorded,
-// not ok, not empty, or holds a registered project, and a typed name that is
-// not the path's last segment, are refused before anything is signed (and
+// docs/53 (the groups panel) adds two reads and generalizes the delete to any
+// empty group; the created-groups/delete/* routes stay as aliases of the same
+// handlers:
+//
+//	GET  /api/v1/providers/{id}/groups/overview         the broker's list_provider_groups (read tier)
+//	GET  /api/v1/providers/{id}/groups/describe?path=   the broker's describe_group (read tier)
+//	POST /api/v1/providers/{id}/groups/delete/propose   {path, confirm_name}
+//	POST /api/v1/providers/{id}/groups/delete/apply     {path, confirm_name, change, request, issued, signature}
+//
+// The signed fields are recomputed by the server from the broker's live read
+// of the group (describe_group: group_path, group_id) and the typed name: a
+// group that is not ok, not empty, or holds a registered project, and a typed
+// name that is not the record's last segment (a group this tool created) or
+// the full path (any other group), are refused before anything is signed (and
 // again at apply, before anything is sent).
 
 // DeleteGroupPerActorHour caps delete_group applies per actor (G-D7; the
@@ -50,7 +60,17 @@ var (
 	errGroupDeleteLimited   = apiErr(http.StatusTooManyRequests, "delete_rate_limited", "서버 전체의 그룹 삭제 횟수 한도(시간당)에 도달했습니다. 나중에 다시 시도하세요. 변경 없음")
 	errGroupBusy            = apiErr(http.StatusConflict, "busy", "같은 그룹에 대한 다른 변경이 진행 중입니다. 잠시 후 다시 시도하세요. 변경 없음")
 	errGroupRefused         = apiErr(http.StatusBadGateway, "remove_refused", "GitLab이 그룹 삭제 요청을 받아들이지 않아 아무것도 지우지 않았습니다. 토큰 권한과 GitLab 설정을 확인하세요")
-	errGroupNotGitLab       = apiErr(http.StatusBadRequest, "not_supported_for_provider", "GitLab 제공자에서만 이 도구가 만든 그룹을 관리할 수 있습니다. 변경 없음")
+	errGroupNotGitLab       = apiErr(http.StatusBadRequest, "not_supported_for_provider", "GitLab 제공자에서만 그룹을 보고 관리할 수 있습니다. 변경 없음")
+	// docs/53: a group this tool did not create
+	errGroupConfirmPath = apiErr(http.StatusBadRequest, "confirm_mismatch", "입력한 값이 그룹의 전체 경로와 글자 그대로 같지 않습니다. 이 도구가 만들지 않은 그룹은 전체 경로(예: team/sub)를 입력해야 합니다. 변경 없음")
+	errGroupNotFound    = apiErr(http.StatusNotFound, "not_found", "GitLab에 그 경로의 그룹이 없습니다(이미 지워졌거나 경로가 바뀌었을 수 있음). 아무것도 지우지 않았습니다. 목록을 다시 읽으세요")
+)
+
+// docs/53: bounds of the panel's broker replies (five pages of 100 groups; a
+// count of registered projects no registry can exceed).
+const (
+	maxProviderGroupRows = 500
+	maxRegisteredInGroup = 100000
 )
 
 // CreatedGroupView is one record of a group this tool created, with its live
@@ -135,6 +155,134 @@ func (h *handler) createdGroups(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"provider": id, "groups": groups})
 }
 
+// ProviderGroupView is one row of GET .../groups/overview (docs/53).
+type ProviderGroupView struct {
+	Path               string `json:"path"`
+	Name               string `json:"name"`
+	ID                 int64  `json:"id"`
+	ToolCreated        bool   `json:"tool_created"`
+	RegisteredProjects int    `json:"registered_projects"`
+}
+
+// GroupDescView is GET .../groups/describe and the `group` of a delete
+// proposal (docs/53). name and the counts mean something only for ok.
+type GroupDescView struct {
+	Path               string `json:"path"`
+	Name               string `json:"name"`
+	ID                 int64  `json:"id"`
+	State              string `json:"state"`
+	ToolCreated        bool   `json:"tool_created"`
+	RegisteredProjects int    `json:"registered_projects"`
+	ProjectCount       int    `json:"project_count"`
+	SubgroupCount      int    `json:"subgroup_count"`
+	Capped             bool   `json:"capped"`
+}
+
+// groupDescView re-bounds a describe_group reply for path; false when it is
+// not a plausible one.
+func groupDescView(d broker.GroupDescription, path string) (GroupDescView, bool) {
+	switch d.State {
+	case "ok", "missing", "changed", "unknown":
+	default:
+		return GroupDescView{}, false
+	}
+	idOK := registrymsg.ValidRemoteID(strconv.FormatInt(d.ID, 10))
+	if d.Path != path || (!idOK && (d.ID != 0 || d.State == "ok")) || len(d.Name) > maxNameBytes || hostileText(d.Name) ||
+		d.ProjectCount < 0 || d.SubgroupCount < 0 || d.ProjectCount > 1000 || d.SubgroupCount > 1000 ||
+		d.RegisteredProjects < 0 || d.RegisteredProjects > maxRegisteredInGroup {
+		return GroupDescView{}, false
+	}
+	return GroupDescView(d), true
+}
+
+// groupReadError maps a broker failure of the panel's reads (one slot of the
+// actor's group-read bucket, given back when the broker provably did nothing).
+func (h *handler) groupReadError(actor string, slotAt time.Time, oerr *broker.OpError) error {
+	if oerr.Unsent || oerr.Code == "busy" || oerr.Code == "forbidden" {
+		h.groupsReadLimit.refund(actor, slotAt)
+	}
+	if oerr.Code == "not_supported_for_provider" {
+		return errGroupNotGitLab
+	}
+	return w3cBrokerError("", oerr, false)
+}
+
+// readGroupDescription asks the broker to read one group live.
+func (h *handler) readGroupDescription(ctx context.Context, actor, provider, path string) (GroupDescView, error) {
+	if h.broker == nil || h.broker.Socket == "" {
+		return GroupDescView{}, errBrokerUnavailable
+	}
+	slotAt := h.clock()
+	if !h.groupsReadLimit.take(actor, slotAt) {
+		return GroupDescView{}, errProjRateLimited
+	}
+	d, oerr := h.broker.DescribeGroup(ctx, provider, path)
+	if oerr != nil {
+		return GroupDescView{}, h.groupReadError(actor, slotAt, oerr)
+	}
+	v, ok := groupDescView(*d, path)
+	if !ok {
+		return GroupDescView{}, errProjBrokerBad
+	}
+	return v, nil
+}
+
+// groupsOverview is GET /api/v1/providers/{id}/groups/overview: every group
+// the provider's token can see (docs/53).
+func (h *handler) groupsOverview(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !registrymsg.ValidProviderID(id) {
+		writeErr(w, errProjBadBody)
+		return
+	}
+	if h.broker == nil || h.broker.Socket == "" {
+		writeErr(w, errBrokerUnavailable)
+		return
+	}
+	actor := store.ActorFrom(r.Context())
+	slotAt := h.clock()
+	if !h.groupsReadLimit.take(actor, slotAt) {
+		writeErr(w, errProjRateLimited)
+		return
+	}
+	l, oerr := h.broker.ProviderGroups(r.Context(), id)
+	if oerr != nil {
+		writeErr(w, h.groupReadError(actor, slotAt, oerr))
+		return
+	}
+	if l.Provider != id || len(l.Groups) > maxProviderGroupRows {
+		writeErr(w, errProjBrokerBad)
+		return
+	}
+	out := make([]ProviderGroupView, 0, len(l.Groups))
+	for _, g := range l.Groups {
+		if !registrymsg.ValidGroupPath(g.Path) || !registrymsg.ValidRemoteID(strconv.FormatInt(g.ID, 10)) || g.Name == "" || len(g.Name) > maxNameBytes ||
+			hostileText(g.Name) || g.RegisteredProjects < 0 || g.RegisteredProjects > maxRegisteredInGroup {
+			writeErr(w, errProjBrokerBad)
+			return
+		}
+		out = append(out, ProviderGroupView(g))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"provider": id, "groups": out, "truncated": l.Truncated})
+}
+
+// groupsDescribe is GET /api/v1/providers/{id}/groups/describe?path=: one
+// group read live (docs/53). The query is exactly one path, a group path.
+func (h *handler) groupsDescribe(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	q := r.URL.Query()
+	if !registrymsg.ValidProviderID(id) || len(q) != 1 || len(q["path"]) != 1 || !registrymsg.ValidGroupPath(q.Get("path")) {
+		writeErr(w, errProjBadBody)
+		return
+	}
+	v, err := h.readGroupDescription(r.Context(), store.ActorFrom(r.Context()), id, q.Get("path"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
 // groupDelRequest is the body of propose (no signature members) and apply.
 type groupDelRequest struct {
 	path, confirm string
@@ -169,64 +317,72 @@ func readGroupDelBody(w http.ResponseWriter, r *http.Request, apply bool) (group
 	if !ok1 || !ok2 || !registrymsg.ValidGroupPath(path) || hostileText(confirm) || len(confirm) > maxNameBytes {
 		return groupDelRequest{}, errProjBadBody
 	}
-	if !registrymsg.ValidName(confirm) {
+	if !registrymsg.ValidGroupPath(confirm) { // one segment or a full path (docs/53)
 		return groupDelRequest{}, errGroupConfirmMismatch
 	}
 	return groupDelRequest{path: path, confirm: confirm, top: top}, nil
 }
 
 // groupDelChecks is everything orchd can check before anything is signed or
-// sent: the record (live state ok, empty, not capped), the typed name, and no
-// registered project inside the group (the broker's rules; it still decides).
-// It returns the record and the signed fields.
-func (h *handler) groupDelChecks(ctx context.Context, actor, provider string, q groupDelRequest) (CreatedGroupView, map[string]any, error) {
-	groups, err := h.readCreatedGroups(ctx, actor, provider)
+// sent: the group read live (state ok, empty, not capped), the typed name (the
+// last segment of a group this tool created, else the full path, docs/53), and
+// no registered project inside the group (the broker's rules; it still
+// decides). It returns the group and the signed fields.
+func (h *handler) groupDelChecks(ctx context.Context, actor, provider string, q groupDelRequest) (GroupDescView, map[string]any, error) {
+	g, err := h.readGroupDescription(ctx, actor, provider, q.path)
 	if err != nil {
-		return CreatedGroupView{}, nil, err
-	}
-	var g *CreatedGroupView
-	for i := range groups {
-		if groups[i].Path == q.path {
-			g = &groups[i]
-		}
+		return GroupDescView{}, nil, err
 	}
 	switch {
-	case g == nil:
-		return CreatedGroupView{}, nil, errGroupNotTracked
+	case g.State == "missing" && !g.ToolCreated:
+		return GroupDescView{}, nil, errGroupNotFound
 	case g.State == "missing" || g.State == "changed":
-		return CreatedGroupView{}, nil, errGroupChanged
+		return GroupDescView{}, nil, errGroupChanged
 	case g.State != "ok":
-		return CreatedGroupView{}, nil, errGroupStateUnknown
+		return GroupDescView{}, nil, errGroupStateUnknown
 	case g.ProjectCount > 0 || g.SubgroupCount > 0 || g.Capped:
-		return CreatedGroupView{}, nil, errGroupNotEmpty
+		return GroupDescView{}, nil, errGroupNotEmpty
 	}
-	if q.confirm != g.Path[strings.LastIndexByte(g.Path, '/')+1:] {
-		return CreatedGroupView{}, nil, errGroupConfirmMismatch
+	if g.ToolCreated && q.confirm != g.Path[strings.LastIndexByte(g.Path, '/')+1:] {
+		return GroupDescView{}, nil, errGroupConfirmMismatch
+	}
+	if !g.ToolCreated && q.confirm != g.Path {
+		return GroupDescView{}, nil, errGroupConfirmPath
+	}
+	if g.RegisteredProjects > 0 {
+		return GroupDescView{}, nil, errGroupInUse
 	}
 	rv, err := h.readRegistry(ctx)
 	if err != nil {
-		return CreatedGroupView{}, nil, err
+		return GroupDescView{}, nil, err
 	}
 	for _, p := range rv.Projects {
-		if p.Remote != nil && strings.HasPrefix(strings.ToLower(p.Remote.Path), g.Path+"/") {
-			return CreatedGroupView{}, nil, errGroupInUse
+		if p.Remote != nil && strings.HasPrefix(strings.ToLower(p.Remote.Path), strings.ToLower(g.Path)+"/") {
+			return GroupDescView{}, nil, errGroupInUse
 		}
 	}
 	fields := map[string]any{"group_path": g.Path, "group_id": strconv.FormatInt(g.ID, 10), "confirm_name": q.confirm}
-	return *g, fields, nil
+	return g, fields, nil
 }
 
-func groupDelPreview(provider string, g CreatedGroupView) []string {
+func groupDelPreview(provider string, g GroupDescView) []string {
+	what := "이 도구가 만든 그룹이고, 지금 프로젝트 0개·하위 그룹 0개로 비어 있습니다. 그룹 이름 '" + g.Path[strings.LastIndexByte(g.Path, '/')+1:] + "'을 직접 입력해 확인했습니다"
+	after := "GitLab이 삭제를 받아들이면 이 도구의 그룹 기록도 지웁니다. 결과를 알 수 없으면 아무것도 더 하지 않고 자동으로 다시 시도하지 않습니다"
+	if !g.ToolCreated {
+		what = "이 도구가 만들지 않은 그룹입니다. 다른 사람이 만든 그룹일 수 있고 삭제하면 되돌릴 수 없습니다. 지금 프로젝트 0개·하위 그룹 0개로 비어 있습니다. 전체 경로 '" + g.Path + "'를 직접 입력해 확인했습니다"
+		after = "이 도구에는 이 그룹의 기록이 없어 등록부는 바뀌지 않습니다. 결과를 알 수 없으면 아무것도 더 하지 않고 자동으로 다시 시도하지 않습니다"
+	}
 	return []string{
 		"[중요] 제공자 '" + provider + "'의 GitLab 그룹 '" + g.Path + "'(id " + strconv.FormatInt(g.ID, 10) + ")를 삭제합니다. 되돌릴 수 없습니다(GitLab 설정에 따라 복구 가능 기간이 있을 수 있으나 이 도구는 복구하지 않습니다)",
-		"이 도구가 만든 그룹이고, 지금 프로젝트 0개·하위 그룹 0개로 비어 있습니다. 그룹 이름 '" + g.Path[strings.LastIndexByte(g.Path, '/')+1:] + "'을 직접 입력해 확인했습니다",
-		"GitLab이 삭제를 받아들이면 이 도구의 그룹 기록도 지웁니다. 결과를 알 수 없으면 아무것도 더 하지 않고 자동으로 다시 시도하지 않습니다",
+		what,
+		after,
 		deleteStamp,
 	}
 }
 
-// groupDeletePropose is POST .../created-groups/delete/propose. Nothing is
-// stored; the broker is only read.
+// groupDeletePropose is POST .../groups/delete/propose (and its alias
+// .../created-groups/delete/propose). Nothing is stored; the broker is only
+// read.
 func (h *handler) groupDeletePropose(w http.ResponseWriter, r *http.Request) {
 	provider := r.PathValue("id")
 	if !registrymsg.ValidProviderID(provider) {
@@ -261,15 +417,16 @@ func (h *handler) groupDeletePropose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"action":  registrymsg.ActionDeleteGroup,
-		"subject": provider,
-		"fields":  fields,
-		"message": text,
-		"change":  change,
-		"request": msg.Request,
-		"issued":  msg.Issued.Format(registryTimeFormat),
-		"preview": groupDelPreview(provider, g),
-		"group":   g,
+		"action":       registrymsg.ActionDeleteGroup,
+		"subject":      provider,
+		"fields":       fields,
+		"message":      text,
+		"change":       change,
+		"request":      msg.Request,
+		"issued":       msg.Issued.Format(registryTimeFormat),
+		"preview":      groupDelPreview(provider, g),
+		"group":        g,
+		"tool_created": g.ToolCreated,
 	})
 }
 
@@ -321,7 +478,8 @@ func groupDeleteBrokerError(e *broker.OpError) *httpError {
 	return he
 }
 
-// groupDeleteApply is POST .../created-groups/delete/apply. The server
+// groupDeleteApply is POST .../groups/delete/apply (and its alias
+// .../created-groups/delete/apply). The server
 // recomputes the signed fields as propose did; the signature must cover
 // exactly them. One attempt, never retried.
 func (h *handler) groupDeleteApply(w http.ResponseWriter, r *http.Request) {

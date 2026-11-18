@@ -284,8 +284,8 @@ func TestDeleteGroupShapeRefusalsBurnNoID(t *testing.T) {
 	a["change"] = ""
 	c.refusedNoBurnGL("delete_group", a, "change_mismatch")
 	a = c.delGroupArgs(nil)
-	a["group_id"] = "10" // the signer saw 9
-	c.refusedNoBurnGL("delete_group", a, "not_created_by_tool")
+	a["group_id"] = "10" // the signer saw 9; (team/sub, 10) has no record: the full path must be typed (docs/53)
+	c.refusedNoBurnGL("delete_group", a, "confirm_mismatch")
 	// strict args
 	for _, k := range []string{"group_path", "group_id", "confirm_name", "id", "request", "issued"} {
 		a := c.delGroupArgs(nil)
@@ -304,7 +304,7 @@ func TestDeleteGroupShapeRefusalsBurnNoID(t *testing.T) {
 		"path five":      func(f map[string]any) { f["group_path"] = "a1/b2/c3/d4/e5" },
 		"id zero":        func(f map[string]any) { f["group_id"] = "0" },
 		"id lead zero":   func(f map[string]any) { f["group_id"] = "09" },
-		"confirm path":   func(f map[string]any) { f["confirm_name"] = "team/sub" },
+		"confirm slash":  func(f map[string]any) { f["confirm_name"] = "team/sub/" },
 		"confirm upper":  func(f map[string]any) { f["confirm_name"] = "Sub" },
 		"confirm empty":  func(f map[string]any) { f["confirm_name"] = "" },
 		"path traversal": func(f map[string]any) { f["group_path"] = "team/../sub" },
@@ -318,17 +318,19 @@ func TestDeleteGroupShapeRefusalsBurnNoID(t *testing.T) {
 		t.Log(name)
 		c.refusedNoBurnGL("delete_group", a, "bad_request")
 	}
-	// no record of (provider, path, id): not created by this tool
+	// docs/53: no record of (provider, path, id) is no longer a refusal; the
+	// typed name must then be the full path (groupview_test.go has the rest)
 	for name, f := range map[string]map[string]any{
-		"unrecorded group":  delGroupFields("team", "7", "team"),
-		"record id differs": delGroupFields("team/sub", "10", "sub"),
-		"record path other": delGroupFields("team/other", "9", "other"),
+		"unrecorded, last segment typed": delGroupFields("team/other", "11", "other"),
+		"record id differs":              delGroupFields("team/sub", "10", "sub"),
+		"record path other":              delGroupFields("team/other", "9", "other"),
 	} {
 		t.Log(name)
-		c.refusedNoBurnGL("delete_group", c.signedArgs(c.alice, registrymsg.ActionDeleteGroup, "gl", f), "not_created_by_tool")
+		c.refusedNoBurnGL("delete_group", c.signedArgs(c.alice, registrymsg.ActionDeleteGroup, "gl", f), "confirm_mismatch")
 	}
-	// the typed name must be the recorded path's last segment, exactly
+	// the typed name must be the recorded path's last segment, exactly (not the full path)
 	c.refusedNoBurnGL("delete_group", c.delGroupArgs(func(f map[string]any) { f["confirm_name"] = "team" }), "confirm_mismatch")
+	c.refusedNoBurnGL("delete_group", c.delGroupArgs(func(f map[string]any) { f["confirm_name"] = "team/sub" }), "confirm_mismatch")
 	// a registered project's remote inside the group
 	for _, remote := range []string{"team/sub/app", "team/sub/deeper/app"} {
 		cc := newGroupDel(t)
@@ -470,7 +472,8 @@ func TestDeleteGroupSuccess(t *testing.T) {
 		t.Fatalf("records %+v", recs)
 	}
 	// once only: the request ID is spent, a second signature finds no record
-	c.wantCode("delete_group", c.delGroupArgs(nil), "not_created_by_tool")
+	// (docs/53: then the full path must be typed)
+	c.wantCode("delete_group", c.delGroupArgs(nil), "confirm_mismatch")
 	if c.groupDeletes() != 1 {
 		t.Fatal("second DELETE")
 	}

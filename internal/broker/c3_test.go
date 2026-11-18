@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -338,6 +339,26 @@ func (f *c3GL) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			fmt.Fprint(w, `[]`)
+			return
+		}
+		if r.URL.Query().Get("min_access_level") == "" {
+			// docs/53: every group the token can see, ordered like GitLab's
+			// order_by=path (the last segment), not by full path
+			full := make([]string, 0, len(f.groups))
+			for gp := range f.groups {
+				full = append(full, gp)
+			}
+			seg := func(s string) string { return s[strings.LastIndex(s, "/")+1:] }
+			sort.Slice(full, func(i, j int) bool {
+				return seg(full[i]) < seg(full[j]) || seg(full[i]) == seg(full[j]) && full[i] < full[j]
+			})
+			var parts []string
+			if r.URL.Query().Get("page") == "1" {
+				for _, gp := range full {
+					parts = append(parts, fmt.Sprintf(`{"id":%d,"name":%q,"path":%q,"full_path":%q,"description":"%s"}`, f.groups[gp], seg(gp), seg(gp), gp, c3Canary))
+				}
+			}
+			fmt.Fprint(w, "["+strings.Join(parts, ",")+"]")
 			return
 		}
 		fmt.Fprint(w, `[{"id":7,"name":"team","path":"team","full_path":"team"},{"id":9,"name":"sub","path":"sub","full_path":"team/sub"}]`)
