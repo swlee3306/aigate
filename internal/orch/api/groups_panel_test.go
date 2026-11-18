@@ -259,7 +259,8 @@ func TestGroupDeleteUnrecorded(t *testing.T) {
 		}
 		var p w3cProposal
 		json.Unmarshal(b, &p)
-		want := map[string]any{"group_path": "team/free", "group_id": "12", "confirm_name": "team/free", "expected_projects": "0", "expected_subgroups": "0"}
+		want := map[string]any{"group_path": "team/free", "group_id": "12", "confirm_name": "team/free", "expected_projects": "0", "expected_subgroups": "0",
+			"expected_registered": "0", "registered_sha256": registrymsg.RegisteredSHA256(nil)}
 		if p.Action != "delete_group" || p.Subject != "gl" || jsonBody(p.Fields) != jsonBody(want) {
 			t.Fatalf("proposal %+v", p)
 		}
@@ -290,7 +291,7 @@ func TestGroupDeleteUnrecorded(t *testing.T) {
 		calls := g.deletes()
 		var args map[string]any
 		if len(calls) != 1 || json.Unmarshal(calls[0].Args, &args) != nil || args["group_path"] != "team/free" || args["group_id"] != "12" ||
-			args["confirm_name"] != "team/free" || len(args) != 10 {
+			args["confirm_name"] != "team/free" || len(args) != 12 {
 			t.Fatalf("broker calls %+v", calls)
 		}
 		// the group was read with describe_group, never with the record list

@@ -316,6 +316,17 @@ type GroupDescription struct {
 	Projects            *[]string `json:"projects,omitempty"`
 	Subgroups           *[]string `json:"subgroups,omitempty"`
 	InventoryIncomplete *bool     `json:"inventory_incomplete,omitempty"`
+	// docs/56 (Y-D3): present only for an ok group: the registry's projects
+	// of this provider inside the group (sorted by id, at most 99) and
+	// whether a project of another provider has a remote there.
+	Registered        *[]GroupRegistered `json:"registered,omitempty"`
+	RegisteredForeign *bool              `json:"registered_foreign,omitempty"`
+}
+
+// GroupRegistered is one registered project inside a group (docs/56).
+type GroupRegistered struct {
+	ID         string `json:"id"`
+	RemotePath string `json:"remote_path"`
 }
 
 // ProviderGroups reads every group the provider's token can see (no

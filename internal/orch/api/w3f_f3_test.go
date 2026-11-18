@@ -1400,7 +1400,9 @@ func TestLocalRemovalOnlyInTheSignedTail(t *testing.T) {
 	}
 	got := callers["removeLocal"]
 	sort.Strings(got)
-	if fmt.Sprint(got) != "[finishDelete@delete_project.go finishDelete@delete_project.go]" {
+	// docs/56: and from removeGroupLocals, after the broker's ok to a signed
+	// group delete with exactly the signed registered ids
+	if fmt.Sprint(got) != "[finishDelete@delete_project.go finishDelete@delete_project.go removeGroupLocals@groups_delete.go]" {
 		t.Errorf("removeLocal is called from %v", got)
 	}
 	// nothing else in the package deletes files or directories
