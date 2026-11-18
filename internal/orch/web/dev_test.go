@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	stdjson "encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -564,12 +566,20 @@ func TestDevServer(t *testing.T) {
 	// line hash are the ones the browser recomputes. Select what the next call
 	// does with /dev-set-w3c?create=ok|partial|clone_failed|unknown|taken&clone=ok|fail|unknown.
 	var w3cMu sync.Mutex
-	type devProvider struct{ ID, Kind, BaseURL, SSHURL, TokenRef string }
+	// docs/59: WebURL is the registry's web address of a GitLab provider ("" = none of its own);
+	// devConfigWebURLs stands for broker.json's gitlab_web_urls (the fallback). The rows cover every
+	// web_url_source: gl (provider), gl-spare (config), gl-lab (default), gh (GitHub, always default),
+	// and gl-odd carries a long hostile web address (shown as text only, cut to one line).
+	type devProvider struct{ ID, Kind, BaseURL, SSHURL, TokenRef, WebURL string }
 	devProviders := []devProvider{
-		{"gl", "gitlab", "http://100.64.0.10:18082", "ssh://git@100.64.0.10", "gitlab-main"},
-		{"gl-spare", "gitlab", "https://git.example.com", "ssh://git@git.example.com:2222", "gitlab-docs"},
-		{"gh", "github", "https://api.github.com", "ssh://git@github.com", "github-main"},
+		{"gl", "gitlab", "http://100.64.0.10:18082", "ssh://git@100.64.0.10", "gitlab-main", "http://192.168.0.100:18082"},
+		{"gl-spare", "gitlab", "https://git.example.com", "ssh://git@git.example.com:2222", "gitlab-docs", ""},
+		{"gh", "github", "https://api.github.com", "ssh://git@github.com", "github-main", ""},
+		{"gl-lab", "gitlab", "http://gitlab.lab.example:18082", "ssh://git@gitlab.lab.example", "gitlab-main", ""},
+		{"gl-odd", "gitlab", "http://gitlab.odd.example", "ssh://git@gitlab.odd.example", "gitlab-main",
+			`http://"><img src=x onerror=alert(1)>.very-long-host-name-of-a-gitlab-web-address.internal.example.com:18082`},
 	}
+	devConfigWebURLs := map[string]string{"gl-spare": "https://gitlab.internal.example.com:8443"}
 	devGroups := []map[string]string{{"path": "team", "name": "team"}, {"path": "team/sub", "name": "sub"}, {"path": "docs-group", "name": "docs-group"},
 		// docs/53: some groups of the groups panel too (the panel's "이 그룹에 프로젝트 만들기" preselects them)
 		{"path": "team/with-subgroups", "name": "with-subgroups"}, {"path": "platform", "name": "platform"}, {"path": "platform/infra", "name": "infra"},
@@ -604,6 +614,18 @@ func TestDevServer(t *testing.T) {
 		out := []map[string]any{}
 		for _, p := range devProviders {
 			m := map[string]any{"id": p.ID, "kind": p.Kind, "base_url": p.BaseURL, "ssh_url": p.SSHURL, "token_ref": p.TokenRef}
+			// docs/59 U-D5: the registry value, the compared one (provider > config > base_url) and where it comes from
+			eff, src := p.BaseURL, "default"
+			if c, ok := devConfigWebURLs[p.ID]; ok {
+				eff, src = c, "config"
+			}
+			if p.WebURL != "" {
+				eff, src = p.WebURL, "provider"
+			}
+			if p.Kind == "github" {
+				eff, src = "", "default"
+			}
+			m["web_url"], m["web_url_effective"], m["web_url_source"] = p.WebURL, eff, src
 			if withUse {
 				m["in_use"] = provUsed(p.ID)
 			}
@@ -669,6 +691,9 @@ func TestDevServer(t *testing.T) {
 			}
 		}
 		change, err := registrymsg.ChangeHash(in.Action, in.Subject, fields)
+		if in.Action == registrymsg.ActionSetProvider {
+			change, err = devSetProviderChange(in.Subject, fields)
+		}
 		if err != nil {
 			devErr(w, 400, "bad_request")
 			return
@@ -719,8 +744,12 @@ func TestDevServer(t *testing.T) {
 				"브랜치 보호는 공개 저장소이거나 유료 요금제일 때만 켜집니다(안 되면 일부만 만들어진 것으로 알려 줍니다). 만든 뒤 이 도구로 이 저장소를 지울 수 있지만(삭제 화면에서 서명, 되돌릴 수 없습니다) 연결한 저장소와 달리 만든 저장소만 대상입니다",
 				"만든 뒤 이 서버에 자동으로 한 번 복제합니다", stamp}
 		case in.Action == "set_provider":
+			web := str(fields, "web_url")
+			if web == "" {
+				web = "(없음: GitLab 주소와 같다고 봅니다)"
+			}
 			pv = []string{"제공자 '" + in.Subject + "'를 저장합니다(종류: gitlab). 같은 id가 있으면 이 값으로 바뀝니다", "GitLab 주소: " + str(fields, "base_url"), "ssh 주소: " + str(fields, "ssh_url"),
-				"사용할 토큰 이름: " + str(fields, "token_ref") + " (토큰 값은 이 화면에 나오지 않습니다)", "[중요] 이 토큰의 권한으로 위 주소의 GitLab에 그룹과 프로젝트를 만듭니다",
+				"웹 주소: " + web, "사용할 토큰 이름: " + str(fields, "token_ref") + " (토큰 값은 이 화면에 나오지 않습니다)", "[중요] 이 토큰의 권한으로 위 주소의 GitLab에 그룹과 프로젝트를 만듭니다",
 				"이 제공자를 쓰는 프로젝트가 있으면 주소는 바꿀 수 없습니다", stamp}
 		case in.Action == "delete_provider":
 			pv = []string{"제공자 '" + in.Subject + "'를 삭제합니다", "이 제공자를 쓰는 프로젝트가 있으면 삭제되지 않습니다", "GitLab의 그룹과 프로젝트는 지워지지 않습니다", stamp}
@@ -783,17 +812,18 @@ func TestDevServer(t *testing.T) {
 		defer w3cMu.Unlock()
 		switch in.Action {
 		case "set_provider":
-			p := devProvider{in.Subject, str(in.Fields, "kind"), str(in.Fields, "base_url"), str(in.Fields, "ssh_url"), str(in.Fields, "token_ref")}
+			p := devProvider{in.Subject, str(in.Fields, "kind"), str(in.Fields, "base_url"), str(in.Fields, "ssh_url"), str(in.Fields, "token_ref"), str(in.Fields, "web_url")}
+			view := map[string]any{"id": p.ID, "kind": p.Kind, "base_url": p.BaseURL, "ssh_url": p.SSHURL, "token_ref": p.TokenRef, "web_url": p.WebURL}
 			for i := range devProviders {
 				if devProviders[i].ID == p.ID {
 					devProviders[i] = p
-					b, _ := stdjson.Marshal(map[string]any{"provider": map[string]any{"id": p.ID, "kind": p.Kind, "base_url": p.BaseURL, "ssh_url": p.SSHURL, "token_ref": p.TokenRef}})
+					b, _ := stdjson.Marshal(map[string]any{"provider": view})
 					serve(w, b)
 					return
 				}
 			}
 			devProviders = append(devProviders, p)
-			b, _ := stdjson.Marshal(map[string]any{"provider": map[string]any{"id": p.ID, "kind": p.Kind, "base_url": p.BaseURL, "ssh_url": p.SSHURL, "token_ref": p.TokenRef}})
+			b, _ := stdjson.Marshal(map[string]any{"provider": view})
 			serve(w, b)
 		case "delete_provider":
 			if provUsed(in.Subject) {
@@ -1917,3 +1947,52 @@ func devGroupDelChange(subject string, fields map[string]any) (string, error) {
 	sum := sha256.Sum256([]byte(c))
 	return hex.EncodeToString(sum[:]), nil
 }
+
+// devSetProviderChange: the change hash of a docs/59 set_provider (five string fields: kind, base_url, ssh_url,
+// token_ref, web_url; web_url may be ""). registrymsg.ChangeHash is used once it knows web_url (the Go branch
+// impl/weburl-go adds it); until then the same canonical form is built here like devGroupDelChange (sorted keys,
+// no whitespace, no HTML escaping), with the shape checks of the field this mock answers for.
+func devSetProviderChange(subject string, fields map[string]any) (string, error) {
+	if h, err := registrymsg.ChangeHash(registrymsg.ActionSetProvider, subject, fields); err == nil {
+		return h, nil
+	}
+	if _, ok := fields["web_url"].(string); !ok || len(fields) != 5 {
+		return "", errors.New("dev: set_provider needs the five fields")
+	}
+	four := map[string]any{}
+	for k, v := range fields {
+		if k != "web_url" {
+			four[k] = v
+		}
+	}
+	// the other four as registrymsg checks them (also refuses a non-string)
+	if _, err := registrymsg.ChangeHash(registrymsg.ActionSetProvider, subject, four); err != nil {
+		return "", err
+	}
+	if web := fields["web_url"].(string); web != "" && !devWebURLRe.MatchString(web) {
+		return "", errors.New("dev: bad web_url")
+	}
+	str := func(v string) string {
+		var b bytes.Buffer
+		enc := stdjson.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(v)
+		return strings.TrimSuffix(b.String(), "\n")
+	}
+	names := make([]string, 0, len(fields))
+	for k := range fields {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, k := range names {
+		v, _ := fields[k].(string)
+		parts = append(parts, str(k)+":"+str(v))
+	}
+	c := `{"action":` + str(registrymsg.ActionSetProvider) + `,"fields":{` + strings.Join(parts, ",") + `},"subject":` + str(subject) + `}`
+	sum := sha256.Sum256([]byte(c))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// devWebURLRe: the mock's rough web address shape (the real rule is registrymsg.ValidProviderWebURL).
+var devWebURLRe = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
