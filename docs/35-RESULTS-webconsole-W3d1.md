@@ -1024,3 +1024,21 @@ API(실제 응답 모양):
 - **기존 시험 변경**: `TestNoStorageNoNavigateTrap`은 손대지 않았다(두 뷰 파일에는 여전히 `location.hash`가 없다: 주소 읽기·이동은 `ui.js`의 두 함수만). `groupdel.test.js`의 "providers.js에 openDialog 없음" 단언은 "인라인 삭제 패널이 보일 때 대화상자 0개"로 바꿨다.
 - 새 그룹 폼 리드의 "이 도구는 그룹을 지우지 않습니다"는 사실과 달라져 "빈 그룹은 제공자 화면의 그룹 보기에서 지울 수 있습니다"로 바꿨다(`projects.js`).
 - `style.css` 5단계 블록의 `.ui-gtable`·`.ui-gsec` 규칙은 이제 쓰이지 않지만 "끝 블록에만 추가" 규칙 때문에 지우지 않았다.
+
+### 저장소 선택기 웹 (impl/repopicker-web)
+계획 `docs/54` R-D1을 로컬 브랜치 `impl/repopicker-web`에 구현(병합·서버 반영 전). 바뀐 곳은 `internal/orch/web`(정적 파일·시험·모의 개발 서버)뿐이고 Go broker·orchd·registrymsg 코드는 그대로다. Go 쪽(`impl/repopicker-go`)과는 R-D2/R-D4의 응답 모양으로만 맞물리며 화면은 모의 서버로만 봤다.
+바뀐 것:
+- **출처 탭**: `프로젝트 추가` 화면 위에 `서버 폴더`(기본, 지금 폼 그대로)·`제공자 저장소` 탭(`role=tablist/tab/tabpanel`, 화살표·Home·End). 서버 폴더 쪽에 등록할 저장소·종류가 없거나 읽기에 실패하면 예전처럼 목록으로 돌아가지 않고 같은 문장을 탭 안에 보여 준다(실패면 `다시 시도`). 그래야 제공자 탭으로 갈 수 있다.
+- **제공자 저장소 탭**(`views/projects.js`): 제공자 선택(등록된 GitLab·GitHub 모두), 검색(400ms 뒤 또는 Enter, 빈 값은 `search` 키를 보내지 않음, `[A-Za-z0-9 ._/-]{1,100}` 밖이면 보내지 않고 문장), 한 쪽 20개(`renderPager`), 서버 쪽(50개)은 다음 화면 쪽이 필요할 때만 읽는다(최대 50쪽). 서버에 더 있으면 쪽수를 하나 더 보이고 개수는 "총 N건 이상"+"더 있습니다" 줄(`ui.js renderPager`에 선택 `more`). `truncated`면 짧은 안내 줄. 첫 로딩 스켈레톤, 실패는 "저장소 목록을 불러오지 못했습니다"+코드별 고정 문장+`다시 시도`, 시간 제한 80초·`noRetry429`. 응답의 `provider`·`page`가 요청과 다르거나 모양이 틀리면 실패로 본다. 행: 경로(`ui-code`, title=경로)·이름(텍스트)·배지(`이미 추가됨 · <id>`, GitHub만 `공개`/`비공개`·`보관됨`). 이미 추가됨·보관됨 행은 꺼진 단추 + 이유 문장(`aria-describedby`). 모양이 틀린 행(경로가 종류 규칙에 안 맞음 등)은 버리고 개수를 알린다. 아래에 `경로 직접 입력`(기존 직접 입력 폼)과 `취소`.
+- **고르기**: 제공자 id(이 화면이 읽은 목록에 있어야 함)와 경로(`validRemotePathForKind`)를 먼저 검사하고, 기존 `기존 저장소 연결` 폼을 제공자·원격 경로가 채워진 채 연다. 프로젝트 이름은 폼의 기존 제안(`suggestProjectName`, 경로의 마지막 구간=저장소 이름)이고 고칠 수 있다. 그 뒤(게시 권한·AI 전송·배포 키·인라인 서명·결과)는 그대로이며, 고른 것과 직접 입력한 것의 propose 본문·옵션이 같음을 시험으로 고정했다.
+- **CSS**: `style.css` 끝 `/* ---- phase 7: repo picker ---- */`(토큰만, 새 색·인라인 스타일·움직임 없음, 터치 44px).
+- **모의 개발 서버**: `GET /api/v1/providers/{id}/repos` — `gl` 122개(중첩 경로·긴 이름·적대적 이름 하나·규칙 밖 경로 하나 → 그 쪽 `truncated`), `gh` 124개(공개/비공개·보관됨, 규칙 밖 둘 → 항상 `truncated`, 5쪽 읽고 거르는 방식), `gl-spare` 0개. `added`는 메모리 등록부에서 계산(연결하면 다음 읽기에 반영). 질의는 `search`·`page`만(그 밖·중복·형식 위반은 400 `bad_request`), 0.6초 지연. `/dev-set-repos?list=ok|fail|slow`.
+가정한 API(Go 쪽과 맞춰 볼 것): `GET /api/v1/providers/{id}/repos?page=<1..50>`, 검색이 있을 때만 `search=<encodeURIComponent>&page=<n>` 순서. 응답 `{"provider","repos":[{"path","name","id","private":bool|null,"archived":bool|null,"added":bool,"project":string}],"page":int,"has_more":bool,"truncated":bool}`, 한 쪽 최대 50. `id`는 읽지 않는다.
+시험: 새 `repopicker.test.js` 12개(탭 기본값·전환·키보드·폼 유지, 서버 폴더가 비었거나 실패해도 탭 유지, 첫 읽기 주소·80초·스켈레톤, 배지·꺼진 행과 이유(GitLab·GitHub), 쪽 나누기와 서버 쪽 읽기 시점·"이상" 표기·50쪽 상한, 검색 지연·Enter·인코딩·거부, 실패·다시 시도·엉뚱한 응답, truncated·버린 행, 고르면 채워진 연결 폼과 서명 흐름(대화상자 없음), 고른 것=직접 입력, 거부 규칙, CSS 블록).
+게이트: `node --test "internal/orch/web/test/*.test.js"` 451개 통과(439+12), `go test ./internal/orch/web ./internal/orch/api -count=1 -race` 통과, `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...` 통과.
+캡처(모의 서버, ego-browser, `/Users/sampleuser/.claude/jobs/7017a766/tmp/ui7-shots/`): `folder-1280`, `repos-skeleton-1280`, `repos-gitlab-{1280,1024,390}`, `repos-gitlab-search/added/hostile-1280`, `repos-github-{1280,1024,390}`, `repos-github-page3-1280`, `repos-failed-{1280,390}`, `link-prefilled-{1280,390}`. `getBoundingClientRect`: 세 폭 모두 문서 가로 스크롤 0, 탭·도구줄·목록·쪽 이동·아래 단추줄 왼쪽·오른쪽 끝이 같음(268–1244 / 116–988 / 28–362), 패널 밖으로 나간 요소·잘린 단추·배지 없음. 감소 모션에서 애니메이션 0개(보통 모드도 화면 전환 페이드 하나뿐, 이 블록은 새 움직임 없음). 적대적 이름은 텍스트로만 보이고 `img` 0개.
+판단한 것·불확실한 점:
+- 서버 폴더가 비었을 때 목록으로 돌아가던 동작을 탭 안 문장으로 바꿨다(문장은 같음, 기존 시험 통과). 제공자 저장소 탭에 가려면 필요했다.
+- 프로젝트 이름 제안은 응답의 `name`(GitLab은 표시 이름이라 공백 등이 섞임)이 아니라 경로의 마지막 구간에서 기존 폼과 같은 `suggestProjectName`으로 만든다. 지시의 "`_`·`.` 유지"는 프로젝트 이름 규칙(소문자·숫자·하이픈)과 맞지 않아 기존 규칙을 따랐다(항상 유효한 이름이 나온다).
+- 화면을 떠나면(취소·결과 뒤) 읽은 행은 버린다(연결 뒤 `이미 추가됨`이 낡지 않게). 고른 제공자·검색어는 남긴다.
+- 실제 API는 Go 쪽이 아직 없으므로 404면 "서버가 아직 이 목록을 지원하지 않습니다. 경로를 직접 입력하세요"를 보인다.

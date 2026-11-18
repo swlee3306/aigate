@@ -914,7 +914,7 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-rp-fail > .note { margin: 0; min-width: 0; }
 .ui-rp-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 .ui-rp-row { border-bottom: 1px solid var(--line); min-width: 0; }
-.ui-rp-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-1) var(--sp-3); width: 100%; min-width: 0; box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; text-align: left; padding: var(--sp-3); cursor: pointer; }
+.ui-rp-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-1) var(--sp-3); width: 100%; min-width: 0; box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; text-align: left; padding: var(--sp-2) var(--sp-3); cursor: pointer; }
 .ui-rp-pick:hover:not([disabled]) { background: var(--raised); }
 .ui-rp-pick[disabled] { cursor: not-allowed; color: var(--muted); }
 .ui-rp-main { display: grid; gap: var(--sp-1); min-width: 0; }
@@ -922,7 +922,7 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-rp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
 .ui-rp-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1) var(--sp-2); min-width: 0; }
 .ui-rp-badge { font-size: var(--fs-xs); }
-.ui-rp-why { margin: 0; padding: 0 var(--sp-3) var(--sp-3); font-size: var(--fs-xs); color: var(--faint); }
+.ui-rp-why { margin: 0; padding: 0 var(--sp-3) var(--sp-2); font-size: var(--fs-xs); color: var(--faint); }
 .ui-rp-panel > .ui-pager { margin: var(--sp-3) 0; }
 .ui-rp-foot { margin-top: var(--sp-4); }
 @media (max-width: 760px), (pointer: coarse) {
