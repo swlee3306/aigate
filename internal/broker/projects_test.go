@@ -816,15 +816,16 @@ func TestOpAllowlistIncludesOnlyNewOps(t *testing.T) {
 	// reviewer's opinion); docs/43 adds diagnose_base; docs/42 adds disable_flag (a project
 	// switch off, unsigned); docs/45 adds list_commands (PR comment commands,
 	// read only); docs/46 adds post_notice (the fixed follow-up notice);
-	// docs/47 adds authorize_repair (a signed repair_task, writes nothing) and
+	// docs/47 adds authorize_repair (a signed repair_task, writes nothing);
+	// docs/52 adds delete_group (signed) and list_created_groups (read) and
 	// nothing else.
-	want := []string{"attach_remote", "authorize_repair", "clear_orphan", "create_group", "create_mr", "create_project", "delete_provider", "delete_remote_repo", "delete_token", "diagnose_base", "disable_flag", "link_project",
-		"list_commands", "list_groups", "post_notice", "post_review", "projects", "providers", "refine", "register_project", "remove_deploy_key", "remove_project", "review_mr", "set_flag", "set_provider", "set_token", "status", "tokens"}
+	want := []string{"attach_remote", "authorize_repair", "clear_orphan", "create_group", "create_mr", "create_project", "delete_group", "delete_provider", "delete_remote_repo", "delete_token", "diagnose_base", "disable_flag", "link_project",
+		"list_commands", "list_created_groups", "list_groups", "post_notice", "post_review", "projects", "providers", "refine", "register_project", "remove_deploy_key", "remove_project", "review_mr", "set_flag", "set_provider", "set_token", "status", "tokens"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("ops = %v, want %v", got, want)
 	}
 	for _, op := range []string{"delete_project", "unregister_project",
-		"set_auto_merge", "update_project", "delete", "register", "delete_group", "set_providers"} {
+		"set_auto_merge", "update_project", "delete", "register", "delete_groups", "update_group", "set_providers"} {
 		r, _ := call(t, w.sock, `{"v":1,"op":"`+op+`","args":{}}`)
 		if r.OK || r.Code != "unknown_op" {
 			t.Fatalf("op %s: %+v", op, r)

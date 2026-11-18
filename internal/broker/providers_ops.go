@@ -365,6 +365,11 @@ type createGroupArgs struct {
 // under an existing parent or at the top level. It never deletes or changes a
 // group. A failure after the POST is of unknown outcome; the web reloads the
 // group list (a retry answers group_exists when it did happen).
+//
+// docs/52 (G-D2): the group it made is recorded in the registry (only a
+// recorded group can be deleted, by delete_group). The group exists once the
+// POST succeeded, so a record that cannot be written is not an error: the
+// answer says "tracked": false and one fixed line is logged.
 func (s *Server) createGroupHandler(ctx context.Context, raw json.RawMessage) (any, *OpError) {
 	var a createGroupArgs
 	if !decodeStrict(raw, &a, createGroupKeys) {
@@ -410,5 +415,6 @@ func (s *Server) createGroupHandler(ctx context.Context, raw json.RawMessage) (a
 	if err != nil {
 		return nil, apiFail(err)
 	}
-	return map[string]any{"provider": a.ID, "group": map[string]any{"path": g.FullPath, "name": g.Name}}, nil
+	tracked := s.recordCreatedGroup(a.ID, g)
+	return map[string]any{"provider": a.ID, "group": map[string]any{"path": g.FullPath, "name": g.Name, "tracked": tracked}}, nil
 }
