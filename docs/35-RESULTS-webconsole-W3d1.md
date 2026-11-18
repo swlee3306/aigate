@@ -1407,3 +1407,24 @@ main(`c500a15`)을 broker와 orchd에 반영(사용자 승인 "반영"). 비종�
 **확인(읽기 전용)**: broker·orchd active, 시작 로그 오류 없음, broker op 정상(`ok`), 콘솔 `/views/providers.js`가 `web_url` 15곳과 `TEMPLATES … 'expo'`를 가짐, 로그인된 브라우저에서 홈은 "시작하기를 마쳤습니다 / 해야 할 일 없음 / 작업 74건 중 59건 완료, 14건 실패", 제공자 표는 `example-group-gitlab`에 `웹 주소: http://192.168.0.100:18082 (서버 설정 파일)`.
 **되돌리기**: 21·22장대로 orchd 정지 → broker 정지 → 현재 등록부 사본 → `registry.json.v7.bak` 복원 + 백업 두 바이너리 복원 → `-check`(orch-broker 계정) → broker, orchd 시작.
 **못 본 것**: 웹 주소 값을 제공자 설정으로 옮기는 서명 흐름(사용자가 `example-group-gitlab` 수정에서 서명), 실제 expo 프로젝트 생성과 게이트(시험 저장소 필요, 별도 승인), `.github/workflows` 커밋 권한.
+
+## 콘솔 개선 3단계: 내비게이션·연결 (impl/ia-nav)
+docs/58 3단계, 웹만(Go 서버·서명 메시지·API 의미 변경 없음).
+
+**내비게이션**: 메뉴 6개 `홈`(`#/home`), `작업`(`#/tasks`), `프로젝트`(`#/projects`), `연결`(`#/connections`), `승인`(`#/approvals`), `서버·설정`(`#/server`). `새 작업` 메뉴 항목은 없애고 작업 목록 머리에 `새 작업` 버튼(`#/tasks/new`)을 뒀다. `새 작업`·AI 계획서 화면은 `작업` 항목이 강조된다. 새 주소: `#/tasks/new`, `#/tasks/new/plan`, `#/connections/tokens`, `#/connections/providers`, `#/server`. `#/connections`만 쓰면 첫 탭(토큰)으로 간다.
+
+**별칭 표**(`router.js`의 `ALIASES`, 시험으로 고정): `overview→home`, `new→tasks/new`(`#/new/plan`→`#/tasks/new/plan`), `tokens→connections/tokens`, `providers→connections/providers`, `ops→server`. `parseRoute`가 옛 주소도 같은 화면으로 읽고, `canonicalHash`가 새 주소로 바꿔 쓴다(`history.replaceState`). 질의 문자열은 그대로 보존(홈만 질의 없음, 2단계와 같음). 알 수 없는 값(`#/connections/other`, `#/tokens/x`, `#/ops/1` 등)은 `notfound`. 화면 이름(`tokens`, `providers`, `ops`, `new`, `plan`)은 그대로이고 메뉴 강조만 `navItem`이 새 항목으로 옮긴다.
+
+**연결 화면**(`views/connections.js`): 탭 `토큰`→`제공자`는 해시 주소로 가는 링크(`nav aria-label="연결"`, 현재 탭 `aria-current="page"`)라서 토큰 값을 입력 중일 때의 이동 방지(leave guard)가 탭 이동에도 그대로 작동한다. 탭 머리의 한 줄 안내 "① 토큰을 등록하고 ② 제공자에 연결한 뒤 ③ 그룹을 확인하고 ④ 프로젝트를 추가합니다": ①→토큰 탭, ②·③→제공자 탭, ④→`#/projects`. 기존 토큰·제공자 화면은 탭 본문 안에 그대로(`Object.create(ctx)`에 `root`만 바꿈, 화면 코드·서명 흐름 변경 없음). 그룹은 제공자 행의 `그룹 보기` 패널 그대로(세 번째 탭 없음).
+
+**제공자 폼의 토큰**: 입력은 이미 사용 가능한 토큰만 고르는 select였고, 이번에 라벨을 `이름 · 종류 · 끝 4자 xxxx · 만료 날짜`(텍스트만)로 바꿨다. 사용 가능한 토큰이 없으면 안내 문장과 `토큰 추가` 링크(`#/connections/tokens`). 서명되는 값은 옵션의 value(토큰 이름)라 제안 본문은 이전과 같다(시험으로 고정).
+
+**다음 안내**: 토큰 저장 완료 → "다음: 저장한 토큰으로 제공자를 연결합니다." + `제공자 연결하기`(제공자 탭). 제공자 저장 완료 → "다음: 그룹을 확인하거나, 이 제공자의 저장소로 프로젝트를 추가합니다." + `그룹 보기`(기존 패널 열기, 옛 이름 `이 제공자의 그룹 보기`) + `프로젝트 추가`(`#/projects`). 서명 단계는 계속 인라인.
+
+**토큰 표**: 새 열 `사용하는 제공자`(제공자 `token_ref`가 그 토큰과 같은 제공자 id, 텍스트 노드, 없으면 `-`). 제공자 목록(`GET /api/v1/providers`)을 토큰 목록과 함께 읽고(`Promise.allSettled`), 제공자 목록만 읽지 못하면 `확인 못 함`(없음과 구분), 토큰 표는 그대로 나온다. 열이 늘어 고정 열 폭을 조금 줄이고(마지막 4자 80, 만료일 104, 남은 일수 88, 출처 72) 이름 열이 `사용 불가` 칩을 가리지 않게 했다.
+
+**docs/58과 다르게 한 것**: ① `#/tasks/new?project=<id>`는 받아 주소에 보존하지만 **무시한다**: 새 작업 폼의 저장소 select는 서버 경로 기준이고 프로젝트 id→경로 대응이 폼에 없다(4단계 프로젝트 상세에서 연결). ② 탭은 ARIA tablist가 아니라 주소가 바뀌는 링크로 만들었다(주소 공유·뒤로 가기·이동 방지 유지). ③ 제공자 폼의 토큰 입력은 select가 이미 있어 새로 만들지 않고 라벨·빈 경우 안내만 추가했다. ④ 개발 모의 서버(`dev_test.go`)에는 옛 해시 링크가 없어 바꾸지 않았다.
+
+**시험 갱신(의도적)**: `router.test.js`(`#/new`→`#/tasks/new`, `plan` 강조가 `tasks`), `ops.test.js`(`#/server`, 옛 `#/ops` 별칭, `navItem('ops')=server`, `new→tasks`), `tokens.test.js`(새 주소·`navItem`·메뉴 `연결`, 토큰 목록 읽을 때 제공자 읽기 추가로 호출 순서 변경, 저장 뒤 다음 안내 단언 추가), `providers.test.js`(새 주소·메뉴, 유일한 링크 `#/connections/tokens`, 메뉴 아이콘 시험이 `connections`/`server` 항목, 제공자 저장 뒤 다음 안내 단언 추가), `home.test.js`(체크리스트·만료 카드 링크, 적대 문자열 시험의 허용 링크 정규식), `plan.test.js`(`#/new`→`#/tasks/new` 두 곳), `views.test.js`(작업 목록 머리의 `새 작업` 링크는 행 링크가 아님), `w3e.test.js`(select 라벨에 `끝 4자`가 보임: 이전엔 끝 4자도 금지였으나 계획이 라벨에 표시하도록 정함; 전체 값은 여전히 금지), `groupdel.test.js`(버튼 이름 `이 제공자의 그룹 보기`→`그룹 보기`), Go `internal/orch/api/web_fixtures_w3c_test.go` `TestConstantsAgreeWithWeb`(제공자 화면 배선 확인 문자열을 새 라우트·메뉴로; 시험만, 서버 코드 변경 없음). 새 `ia_nav.test.js` 9개(별칭 표, `canonicalHash` 질의 보존·알 수 없는 값, 메뉴 6개·순서·강조, `새 작업` 버튼, 탭·안내·`aria-current`, 그룹은 탭이 아님, 토큰 표 열(적대 문자열 텍스트), 제공자 읽기 실패 시 `확인 못 함`, 코드의 옛 링크 없음), `providers.test.js` 새 시험 2개(select 라벨·제안 본문 불변, 토큰 없음 안내).
+
+**캡처**(`/Users/sampleuser/.claude/jobs/7017a766/tmp/ia3-shots/`, ego-browser, 모의 서버): 작업·토큰·제공자·제공자 폼 × 1280·1024·390. `documentElement.scrollWidth == clientWidth`(가로 스크롤 0)이고 제공자·토큰 표 래퍼의 넘침 0. 1024 토큰 표에서 `사용 불가` 칩이 잘리던 것을 고침. `#/ops`로 들어가면 `#/server`. 못 본 것: 실제 서버, 키보드 포커스 순서의 실기 확인, 감소 모션 켠 상태의 캡처(CSS는 `prefers-reduced-motion`에서 탭 전환 효과를 끔).

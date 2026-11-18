@@ -632,7 +632,7 @@ func checkProviderConstants(t *testing.T) {
 	}
 	// Shipped, loaded and routed.
 	for _, f := range []struct{ file, needle string }{
-		{"app.js", "'providers'"}, {"router.js", "case 'providers':"}, {"index.html", `href="#/providers"`},
+		{"app.js", "'providers'"}, {"router.js", "providers: 'connections/providers'"}, {"index.html", `href="#/connections" data-nav="connections"`}, // docs/58 phase 3: a tab of the 연결 screen
 	} {
 		b, rerr := os.ReadFile(filepath.Join("../web/static", f.file))
 		if rerr != nil || !strings.Contains(string(b), f.needle) {
