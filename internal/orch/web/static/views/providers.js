@@ -1506,6 +1506,9 @@ export function providersView(ctx) {
     if (ps.menu !== null && dlg) {
       const first = findAll1(dlg.host, (e) => e.getAttribute('role') === 'menuitem' && !e.hasAttribute('disabled'));
       if (first && typeof first.focus === 'function') first.focus();
+      // the whole menu in view (it opens under its row, which may sit at the bottom of the scrolled body)
+      const menu = findAll1(dlg.host, (e) => e.getAttribute('role') === 'menu');
+      if (menu && typeof menu.scrollIntoView === 'function') menu.scrollIntoView({ block: 'nearest' });
     }
   }
 
