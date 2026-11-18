@@ -20,7 +20,7 @@
 // VIEW_MODULES below to load it at start.
 
 import { get, post, session, logout, onSessionExpired, setCsrf, ApiError } from './api.js';
-import { el, clear, poll, formatLive, renderStageMenu, renderOverview } from './render.js';
+import { el, clear, poll, formatLive, renderOverview } from './render.js';
 import { registerView, getView, parseRoute, navItem, shouldRoute } from './router.js';
 import { makeHashGuard } from './guard.js';
 import { bindSkipLink, showNotice, replaceContent, renderBootFailure, startRouteFade } from './shell.js';
@@ -174,9 +174,8 @@ async function show() {
 
 // --- overview view ------------------------------------------------------
 
-function paintMenu(stages, pending) {
-  const nav = clear($('stagenav'));
-  nav.append(el('h2', {}, '단계'), renderStageMenu(stages, { pending }));
+// paintBadge: the pending-approvals count on the 승인 menu item (taken from the overview).
+function paintBadge(pending) {
   const badge = $('approvals-badge');
   badge.hidden = !(pending > 0);
   badge.textContent = pending > 0 ? String(pending) : '';
@@ -189,17 +188,14 @@ registerView('overview', (ctx) => {
   let last = '';
   ctx.poll(async () => {
     try {
-      const [stages, ov] = await Promise.all([
-        get('/api/v1/stages', { polling: true }),
-        get('/api/v1/overview', { polling: true }),
-      ]);
+      const ov = await get('/api/v1/overview', { polling: true });
       if (ctx.signal.aborted) return;
       banner('');
-      const key = JSON.stringify([stages, ov]);
+      const key = JSON.stringify(ov);
       if (key === last) return; // unchanged: do not re-render or re-announce
       last = key;
       state.pending = Number.isFinite(ov && ov.pending_approvals) ? ov.pending_approvals : 0;
-      paintMenu(stages, state.pending);
+      paintBadge(state.pending);
       replaceContent(ctx.root, renderOverview(ov));
     } catch (err) {
       if (!ctx.signal.aborted && !(err instanceof ApiError && err.status === 401)) banner(errText(err));
@@ -220,7 +216,6 @@ async function enter(sess) {
 function showLogin(msg, kind) {
   state.session = null;
   setCsrf(null);
-  clear($('stagenav'));
   setAuthUI(false);
   show().then(() => { if (msg) banner(msg, kind); });
 }

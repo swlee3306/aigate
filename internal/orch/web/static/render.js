@@ -167,15 +167,6 @@ export const STATE_LABELS = {
   done: '완료', failed: '실패', cancelled: '취소', error: '오류',
 };
 
-const STAGE_STATUS = {
-  '✅': { text: '완료', cls: 'c-done' },
-  '🔄': { text: '진행 중', cls: 'c-run' },
-  '⬜': { text: '시작 전', cls: 'c-idle' },
-};
-
-// Where a stage leads. Stages not listed here are shown without a link.
-export const STAGE_ROUTES = { implement: '#/tasks', verify: '#/tasks', approve: '#/approvals' };
-
 export function formatSeconds(s) {
   if (typeof s !== 'number' || !Number.isFinite(s) || s < 0) return '-';
   if (s < 10) return (Math.round(s * 10) / 10).toFixed(1) + '초';
@@ -187,33 +178,6 @@ export function formatSeconds(s) {
 function count(by, key) {
   const n = by && typeof by === 'object' ? by[key] : 0;
   return Number.isFinite(n) && n > 0 ? n : 0;
-}
-
-// --- stage menu --------------------------------------------------------
-
-// renderStageMenu renders GET /api/v1/stages as a list (id, name, status,
-// next); unknown fields are ignored and entries without an id and a name are
-// skipped. opts.pending adds the pending-approvals badge to the approve stage
-// (taken from the overview, never parsed out of the server's text).
-export function renderStageMenu(stages, opts) {
-  const pending = opts && Number.isFinite(opts.pending) ? opts.pending : 0;
-  const items = [];
-  for (const s of Array.isArray(stages) ? stages : []) {
-    if (!s || typeof s.id !== 'string' || typeof s.name !== 'string') continue;
-    const st = STAGE_STATUS[s.status] || { text: typeof s.status === 'string' ? s.status : '', cls: 'c-idle' };
-    const route = Object.prototype.hasOwnProperty.call(STAGE_ROUTES, s.id) ? STAGE_ROUTES[s.id] : null;
-    const label = [
-      el('span', { class: ['chip', st.cls] }, st.text),
-      el('span', { class: 'stg-name' }, s.name),
-      s.id === 'approve' && pending > 0
-        ? el('span', { class: 'badge', 'aria-label': '대기 ' + pending + '건' }, String(pending))
-        : null,
-    ];
-    const head = route ? el('a', { class: 'stg', href: route }, label) : el('span', { class: 'stg' }, label);
-    const next = typeof s.next === 'string' && s.next ? el('small', { class: 'stg-next' }, s.next) : null;
-    items.push(el('li', { 'data-stage': s.id }, [head, next]));
-  }
-  return el('ul', { class: 'stg-list', 'aria-label': '작업 단계' }, items);
 }
 
 // --- overview ----------------------------------------------------------
