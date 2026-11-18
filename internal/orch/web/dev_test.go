@@ -1426,6 +1426,189 @@ func TestDevServer(t *testing.T) {
 		b, _ := stdjson.Marshal(map[string]any{"provider": id, "groups": out})
 		serve(w, b)
 	})
+	// docs/54 R-D2/R-D4: every repository a provider's token can see, for the 프로젝트 추가 →
+	// 제공자 저장소 picker. "gl" (GitLab) and "gh" (GitHub) have ~120 each (nested paths, long names, one
+	// hostile name, some already registered, GitHub private/archived flags), "gl-spare" none. GitLab answers
+	// like its server-side paging (path order, 50 a page, has_more when a page is full, search on path or
+	// name); GitHub like the broker's 5-pages-then-filter (has_more when the filtered rows go past page*50).
+	// One raw entry of each has a path outside the rules: it is skipped and the answer says truncated.
+	// added/project come from the in-memory registry (GitLab exact, GitHub any case), so a link made
+	// here shows up as added on the next read. Select with /dev-set-repos?list=ok|fail|slow.
+	type devRepo struct {
+		Path, Name        string
+		ID                int
+		Private, Archived *bool
+	}
+	yes, no := true, false
+	devRepoSrc := map[string][]devRepo{}
+	{
+		gl := []devRepo{
+			{Path: "team/billing", Name: "billing"},
+			{Path: "team/docs", Name: "docs"},
+			{Path: "qa/odd-name", Name: "<img src=x onerror=alert(1)> 이상한 저장소 SERVER-WORDS"},
+			{Path: "platform/infra/network-automation-and-observability/edge-config-sync", Name: "Edge Config Sync for every network automation and observability team (shared tooling)"},
+			{Path: "research-group-with-a-very-long-name-xyz/" + strings.Repeat("deep-learning-", 5) + "model", Name: strings.Repeat("deep-learning-", 5) + "model"},
+			{Path: "Team/Bad Path", Name: "outside the rules"},
+		}
+		groups := []string{"team", "team/sub", "platform", "platform/infra", "platform/web", "data/ml", "sandbox", "mobile"}
+		for i := 0; len(gl) < 122; i++ {
+			g := groups[i%len(groups)]
+			gl = append(gl, devRepo{Path: g + "/app-" + strconv.Itoa(100+i), Name: "App " + strconv.Itoa(100+i)})
+		}
+		for i := range gl {
+			gl[i].ID = 1000 + i
+		}
+		gh := []devRepo{
+			{Path: "SampleUser/Hello-World", Name: "Hello-World", Private: &no, Archived: &no},
+			{Path: "SampleUser/dotfiles", Name: "dotfiles", Private: &yes, Archived: &no},
+			{Path: "acme-org/legacy-site", Name: "legacy-site", Private: &no, Archived: &yes},
+			{Path: "acme-org/old-private-tool", Name: "old-private-tool", Private: &yes, Archived: &yes},
+			{Path: "acme-org/My_Repo.js", Name: "My_Repo.js", Private: &no, Archived: &no},
+			{Path: "acme-org/<img src=x onerror=alert(1)>", Name: "<img src=x onerror=alert(1)>"},
+			{Path: "acme-org/" + strings.Repeat("a-very-long-repository-name-", 3) + "end", Name: strings.Repeat("a-very-long-repository-name-", 3) + "end", Private: &yes, Archived: &no},
+			{Path: "acme-org/repo.git", Name: "repo.git"},
+		}
+		owners := []string{"SampleUser", "acme-org"}
+		for i := 0; len(gh) < 124; i++ {
+			p, a := i%3 == 0, i%17 == 5
+			gh = append(gh, devRepo{Path: owners[i%2] + "/service-" + strconv.Itoa(200+i), Name: "service-" + strconv.Itoa(200+i), Private: &p, Archived: &a})
+		}
+		for i := range gh {
+			gh[i].ID = 5000 + i
+		}
+		sort.Slice(gl, func(i, j int) bool { return gl[i].Path < gl[j].Path })
+		sort.Slice(gh, func(i, j int) bool { return strings.ToLower(gh[i].Path) < strings.ToLower(gh[j].Path) })
+		devRepoSrc["gl"], devRepoSrc["gh"], devRepoSrc["gl-spare"] = gl, gh, nil
+	}
+	reposList := "ok"
+	repoSearchOK := func(s string) bool {
+		if len(s) > 100 {
+			return false
+		}
+		for _, c := range s {
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune(" ._/-", c)) {
+				return false
+			}
+		}
+		return true
+	}
+	mux.HandleFunc("GET /api/v1/providers/{id}/repos", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		q := r.URL.Query()
+		for k, v := range q {
+			if (k != "search" && k != "page") || len(v) != 1 {
+				devErr(w, 400, "bad_request")
+				return
+			}
+		}
+		search := q.Get("search")
+		page := 1
+		if v, ok := q["page"]; ok {
+			n, err := strconv.Atoi(v[0])
+			if err != nil || n < 1 || n > 50 || strconv.Itoa(n) != v[0] {
+				devErr(w, 400, "bad_request")
+				return
+			}
+			page = n
+		}
+		if !repoSearchOK(search) {
+			devErr(w, 400, "bad_request")
+			return
+		}
+		w3cMu.Lock()
+		mode := reposList
+		w3cMu.Unlock()
+		delay := 600 * time.Millisecond
+		if mode == "slow" {
+			delay = 4 * time.Second
+		}
+		time.Sleep(delay)
+		if mode == "fail" {
+			devErr(w, 502, "provider_unreachable")
+			return
+		}
+		var kind string
+		w3cMu.Lock()
+		for _, p := range devProviders {
+			if p.ID == id {
+				kind = p.Kind
+			}
+		}
+		src := devRepoSrc[id]
+		w3cMu.Unlock()
+		if kind == "" {
+			devErr(w, 404, "provider_unknown")
+			return
+		}
+		gh := kind == "github"
+		ls := strings.ToLower(search)
+		match := func(d devRepo) bool {
+			if search == "" {
+				return true
+			}
+			if gh {
+				return strings.Contains(strings.ToLower(d.Path), ls)
+			}
+			return strings.Contains(strings.ToLower(d.Path), ls) || strings.Contains(strings.ToLower(d.Name), ls)
+		}
+		// GitLab pages before skipping (the server pages the raw list); GitHub filters everything first
+		var raw []devRepo
+		truncated := false
+		for _, d := range src {
+			if gh && !registrymsg.ValidRemotePathForKind(kind, d.Path) {
+				truncated = true // the broker skips it before filtering and paging
+				continue
+			}
+			if match(d) {
+				raw = append(raw, d)
+			}
+		}
+		hasMore := false
+		if gh {
+			hasMore = len(raw) > page*50
+		}
+		lo, hi := (page-1)*50, page*50
+		if lo > len(raw) {
+			lo = len(raw)
+		}
+		if hi > len(raw) {
+			hi = len(raw)
+		}
+		if !gh {
+			hasMore = hi-lo == 50
+		}
+		cut := raw[lo:hi]
+		projMu.Lock()
+		added := map[string]string{}
+		for _, p := range projects {
+			if g, ok := p["gitlab"].(map[string]any); ok {
+				if rp, ok := g["project"].(string); ok {
+					pid, _ := p["id"].(string)
+					added[rp] = pid
+					added["~"+strings.ToLower(rp)] = pid
+				}
+			}
+		}
+		projMu.Unlock()
+		out := []map[string]any{}
+		for _, d := range cut {
+			if !registrymsg.ValidRemotePathForKind(kind, d.Path) {
+				truncated = true
+				continue
+			}
+			pid, ok := added[d.Path]
+			if gh {
+				pid, ok = added["~"+strings.ToLower(d.Path)]
+			}
+			row := map[string]any{"path": d.Path, "name": d.Name, "id": d.ID, "private": nil, "archived": nil, "added": ok, "project": pid}
+			if gh {
+				row["private"], row["archived"] = *d.Private, *d.Archived
+			}
+			out = append(out, row)
+		}
+		b, _ := stdjson.Marshal(map[string]any{"provider": id, "repos": out, "page": page, "has_more": hasMore, "truncated": truncated})
+		serve(w, b)
+	})
 	console := web.Handler()
 	srv := &http.Server{Addr: "127.0.0.1:" + port, ReadHeaderTimeout: 5 * time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1462,6 +1645,15 @@ func TestDevServer(t *testing.T) {
 				}
 				if v := r.URL.Query().Get("apply"); v != "" {
 					groupsApply = v
+				}
+				w3cMu.Unlock()
+				_, _ = w.Write([]byte("ok"))
+				return
+			}
+			if r.URL.Path == "/dev-set-repos" {
+				w3cMu.Lock()
+				if v := r.URL.Query().Get("list"); v != "" {
+					reposList = v
 				}
 				w3cMu.Unlock()
 				_, _ = w.Write([]byte("ok"))
