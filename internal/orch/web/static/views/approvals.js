@@ -129,7 +129,7 @@ export function analyze(detail) {
 
 // --- list ------------------------------------------------------------------
 
-function keyOf(a) {
+export function keyOf(a) {
   return [idOf(a.id), a.hash, a.head, a.status].map((x) => String(x)).join('|');
 }
 
