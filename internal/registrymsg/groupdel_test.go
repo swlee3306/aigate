@@ -1,6 +1,7 @@
 package registrymsg
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,14 +14,29 @@ import (
 // group_id, confirm_name.
 
 func groupDelFields() map[string]any {
-	return map[string]any{"group_path": "team/sub", "group_id": "42", "confirm_name": "sub"}
+	return map[string]any{"group_path": "team/sub", "group_id": "42", "confirm_name": "sub", "expected_projects": "0", "expected_subgroups": "0"}
+}
+
+func TestValidExpectedCount(t *testing.T) {
+	for i := 0; i <= 99; i++ {
+		if s := strconv.Itoa(i); !ValidExpectedCount(s) {
+			t.Errorf("%s refused", s)
+		}
+	}
+	for _, s := range []string{"", "100", "999", "01", "00", "-1", "+1", " 1", "1 ", "1\n", "a", "1a", "１"} {
+		if ValidExpectedCount(s) {
+			t.Errorf("%q accepted", s)
+		}
+	}
 }
 
 func TestDeleteGroupSchema(t *testing.T) {
 	if ActionDeleteGroup != "delete_group" || signing.RegistryActionDeleteGroup != ActionDeleteGroup {
 		t.Fatalf("constants: %q %q", ActionDeleteGroup, signing.RegistryActionDeleteGroup)
 	}
-	want := map[string]fieldKind{"group_path": kindString, "group_id": kindString, "confirm_name": kindString}
+	// docs/55 (X-D1): the counts the signer saw, decimal strings 0..99
+	want := map[string]fieldKind{"group_path": kindString, "group_id": kindString, "confirm_name": kindString,
+		"expected_projects": kindString, "expected_subgroups": kindString}
 	got := schema[ActionDeleteGroup]
 	if len(got) != len(want) {
 		t.Fatalf("schema %v, want %v", got, want)
@@ -40,15 +56,19 @@ func TestDeleteGroupSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(c) != `{"action":"delete_group","fields":{"confirm_name":"sub","group_id":"42","group_path":"team/sub"},"subject":"gl"}` {
+	if string(c) != `{"action":"delete_group","fields":{"confirm_name":"sub","expected_projects":"0","expected_subgroups":"0","group_id":"42","group_path":"team/sub"},"subject":"gl"}` {
 		t.Fatalf("canonical %s", c)
 	}
 	ok := []map[string]any{
-		{"group_path": "team", "group_id": "7", "confirm_name": "team"},
-		{"group_path": "a1/b2/c3/d4", "group_id": "999999999999999", "confirm_name": "d4"},
+		{"group_path": "team", "group_id": "7", "confirm_name": "team", "expected_projects": "0", "expected_subgroups": "0"},
+		{"group_path": "a1/b2/c3/d4", "group_id": "999999999999999", "confirm_name": "d4", "expected_projects": "0", "expected_subgroups": "0"},
 		// docs/53: an unrecorded group is confirmed by its full path
-		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub"},
-		{"group_path": "a1/b2/c3/d4", "group_id": "7", "confirm_name": "a1/b2/c3/d4"},
+		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "0", "expected_subgroups": "0"},
+		{"group_path": "a1/b2/c3/d4", "group_id": "7", "confirm_name": "a1/b2/c3/d4", "expected_projects": "0", "expected_subgroups": "0"},
+		// docs/55: a group with contents
+		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "3", "expected_subgroups": "2"},
+		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "99", "expected_subgroups": "99"},
+		{"group_path": "team/sub", "group_id": "42", "confirm_name": "team/sub", "expected_projects": "10", "expected_subgroups": "0"},
 	}
 	for _, f := range ok {
 		if _, err := CanonicalChange(ActionDeleteGroup, "gl", f); err != nil {
@@ -77,7 +97,26 @@ func TestDeleteGroupSchema(t *testing.T) {
 		"confirm one char":   func(f map[string]any) { f["confirm_name"] = "s" },
 		"confirm empty":      func(f map[string]any) { f["confirm_name"] = "" },
 		"missing id":         func(f map[string]any) { delete(f, "group_id") },
-		"extra field":        func(f map[string]any) { f["also_local"] = true },
+		// docs/55 (X-D1): ^(0|[1-9][0-9]?)$
+		"projects 100":      func(f map[string]any) { f["expected_projects"] = "100" },
+		"projects 01":       func(f map[string]any) { f["expected_projects"] = "01" },
+		"projects 00":       func(f map[string]any) { f["expected_projects"] = "00" },
+		"projects -1":       func(f map[string]any) { f["expected_projects"] = "-1" },
+		"projects +1":       func(f map[string]any) { f["expected_projects"] = "+1" },
+		"projects empty":    func(f map[string]any) { f["expected_projects"] = "" },
+		"projects text":     func(f map[string]any) { f["expected_projects"] = "three" },
+		"projects space":    func(f map[string]any) { f["expected_projects"] = " 3" },
+		"projects newline":  func(f map[string]any) { f["expected_projects"] = "3\n" },
+		"projects number":   func(f map[string]any) { f["expected_projects"] = 3 },
+		"subgroups 100":     func(f map[string]any) { f["expected_subgroups"] = "100" },
+		"subgroups 01":      func(f map[string]any) { f["expected_subgroups"] = "01" },
+		"subgroups -1":      func(f map[string]any) { f["expected_subgroups"] = "-1" },
+		"subgroups empty":   func(f map[string]any) { f["expected_subgroups"] = "" },
+		"subgroups text":    func(f map[string]any) { f["expected_subgroups"] = "x" },
+		"subgroups bool":    func(f map[string]any) { f["expected_subgroups"] = false },
+		"missing projects":  func(f map[string]any) { delete(f, "expected_projects") },
+		"missing subgroups": func(f map[string]any) { delete(f, "expected_subgroups") },
+		"extra field":       func(f map[string]any) { f["also_local"] = true },
 	}
 	for name, mod := range bad {
 		f := groupDelFields()

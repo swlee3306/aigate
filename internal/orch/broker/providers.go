@@ -310,6 +310,12 @@ type GroupDescription struct {
 	ProjectCount       int    `json:"project_count"`
 	SubgroupCount      int    `json:"subgroup_count"`
 	Capped             bool   `json:"capped"`
+	// docs/55 (X-D3): present only for an ok group that is not capped: the
+	// full paths of its projects and direct subgroups (at most 99 each) and
+	// whether an entry was skipped.
+	Projects            *[]string `json:"projects,omitempty"`
+	Subgroups           *[]string `json:"subgroups,omitempty"`
+	InventoryIncomplete *bool     `json:"inventory_incomplete,omitempty"`
 }
 
 // ProviderGroups reads every group the provider's token can see (no

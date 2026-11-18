@@ -69,15 +69,37 @@ func (a *GitLabAPI) LiveGroup(ctx context.Context, path string) (Group, error) {
 	return g, nil
 }
 
+// GroupInventory is what GroupCounts read of one group: the number of its
+// projects (active and archived, subgroups included) and direct subgroups and,
+// when not capped, their full paths (docs/55 X-D3).
+type GroupInventory struct {
+	Projects, Subgroups int
+	// Capped: a list filled its page, or the projects of the two lists are
+	// 100 or more (docs/55: such a group is never signed nor deleted). The
+	// paths are then nil.
+	Capped bool
+	// Incomplete: an entry was counted but its path was skipped (absent, not
+	// a string, or outside our path rules).
+	Incomplete bool
+	// ProjectPaths are path_with_namespace values (registrymsg
+	// ValidRemotePathForKind "gitlab"), SubgroupPaths full_path values
+	// (ValidGroupPath), in GitLab's order; non-nil when not capped.
+	ProjectPaths, SubgroupPaths []string
+}
+
 // GroupCounts counts the projects (active and archived, subgroups included)
-// and the direct subgroups of group id from ONE page of each list; capped is
-// true when a list filled its page. Nothing of the entries is kept.
-func (a *GitLabAPI) GroupCounts(ctx context.Context, id int64) (projects, subgroups int, capped bool, err error) {
+// and the direct subgroups of group id from ONE page of each list, and keeps
+// from each entry only its path (a project's path_with_namespace, a
+// subgroup's full_path) when it passes our path rules. The requests are the
+// same three as ever: no other request, no other query key.
+func (a *GitLabAPI) GroupCounts(ctx context.Context, id int64) (GroupInventory, error) {
 	ids, ok := idPath(id)
 	if !ok {
-		return 0, 0, false, ErrBadInput
+		return GroupInventory{}, ErrBadInput
 	}
-	count := func(path string, q url.Values) (int, error) {
+	var inv GroupInventory
+	inv.ProjectPaths, inv.SubgroupPaths = []string{}, []string{}
+	list := func(path string, q url.Values, key string, valid func(string) bool, into *[]string) (int, error) {
 		raw, err := a.do(ctx, http.MethodGet, path, q, nil, http.StatusOK)
 		if err != nil {
 			return 0, err
@@ -90,24 +112,41 @@ func (a *GitLabAPI) GroupCounts(ctx context.Context, id int64) (projects, subgro
 			if len(e) == 0 || e[0] != '{' {
 				return 0, badResponse()
 			}
+			var m map[string]json.RawMessage
+			var p string
+			if json.Unmarshal(e, &m) != nil || json.Unmarshal(m[key], &p) != nil || !valid(p) {
+				inv.Incomplete = true
+				continue
+			}
+			*into = append(*into, p)
 		}
 		if len(list) >= apiPerPage {
-			capped = true
+			inv.Capped = true
 		}
 		return len(list), nil
 	}
+	project := func(p string) bool { return registrymsg.ValidRemotePathForKind("gitlab", p) }
 	per := strconv.Itoa(apiPerPage)
 	for _, archived := range []string{"true", "false"} {
-		n, err := count("/api/v4/groups/"+ids+"/projects", url.Values{"per_page": {per}, "include_subgroups": {"true"}, "archived": {archived}})
+		n, err := list("/api/v4/groups/"+ids+"/projects", url.Values{"per_page": {per}, "include_subgroups": {"true"}, "archived": {archived}},
+			"path_with_namespace", project, &inv.ProjectPaths)
 		if err != nil {
-			return 0, 0, false, err
+			return GroupInventory{}, err
 		}
-		projects += n
+		inv.Projects += n
 	}
-	if subgroups, err = count("/api/v4/groups/"+ids+"/subgroups", url.Values{"per_page": {per}}); err != nil {
-		return 0, 0, false, err
+	n, err := list("/api/v4/groups/"+ids+"/subgroups", url.Values{"per_page": {per}}, "full_path", registrymsg.ValidGroupPath, &inv.SubgroupPaths)
+	if err != nil {
+		return GroupInventory{}, err
 	}
-	return projects, subgroups, capped, nil
+	inv.Subgroups = n
+	if inv.Projects >= apiPerPage {
+		inv.Capped = true
+	}
+	if inv.Capped {
+		inv.ProjectPaths, inv.SubgroupPaths = nil, nil
+	}
+	return inv, nil
 }
 
 // DeleteGroup sends DELETE /groups/{id} once for the group LiveGroup of this

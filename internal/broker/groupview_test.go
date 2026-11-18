@@ -225,8 +225,9 @@ func TestDescribeGroupStates(t *testing.T) {
 	c.addGroupRec("gl", "gone-moved", 51) // recorded, redirected: changed
 	c.addRemoteProject("p1", "team/sub/app")
 	for path, want := range map[string]string{
-		"team/sub":   `{"capped":false,"id":9,"name":"sub","path":"team/sub","project_count":0,"registered_projects":1,"state":"ok","subgroup_count":0,"tool_created":true}`,
-		"arch":       `{"capped":false,"id":41,"name":"arch","path":"arch","project_count":2,"registered_projects":0,"state":"ok","subgroup_count":1,"tool_created":false}`,
+		// docs/55: an ok group that is not capped lists its contents
+		"team/sub":   `{"capped":false,"id":9,"inventory_incomplete":false,"name":"sub","path":"team/sub","project_count":0,"projects":[],"registered_projects":1,"state":"ok","subgroup_count":0,"subgroups":[],"tool_created":true}`,
+		"arch":       `{"capped":false,"id":41,"inventory_incomplete":false,"name":"arch","path":"arch","project_count":2,"projects":["arch/a00","arch/a01"],"registered_projects":0,"state":"ok","subgroup_count":1,"subgroups":["arch/s00"],"tool_created":false}`,
 		"full":       `{"capped":true,"id":40,"name":"full","path":"full","project_count":100,"registered_projects":0,"state":"ok","subgroup_count":3,"tool_created":false}`,
 		"ghost":      `{"capped":false,"id":0,"name":"","path":"ghost","project_count":0,"registered_projects":0,"state":"missing","subgroup_count":0,"tool_created":false}`,
 		"moved":      `{"capped":false,"id":0,"name":"","path":"moved","project_count":0,"registered_projects":0,"state":"missing","subgroup_count":0,"tool_created":false}`,
@@ -288,7 +289,7 @@ func TestDeleteUnrecordedGroupByFullPath(t *testing.T) {
 	if e != nil {
 		t.Fatal(e.Code)
 	}
-	if got := wireJSON(t, res); got != `{"group":"team/free","state":"requested"}` {
+	if got := wireJSON(t, res); got != `{"deleted_projects":0,"deleted_subgroups":0,"group":"team/free","state":"requested"}` {
 		t.Fatalf("result %s", got)
 	}
 	w := c.gl.writes()
@@ -337,10 +338,11 @@ func TestDeleteUnrecordedGroupRefusals(t *testing.T) {
 		"signed id is not the live id": {nil, func(f map[string]any) { f["group_id"] = "13" }, "remote_changed"},
 		"group gone (404)":             {func(c *c3env) { delete(c.gl.groups, "team/free") }, nil, "remote_changed"},
 		"read redirected":              {func(c *c3env) { c.gl.fail["GET /api/v4/groups/team%2Ffree"] = 301 }, nil, "remote_changed"},
-		"a project":                    {func(c *c3env) { c.gl.grpActive[12] = 1 }, nil, "group_not_empty"},
-		"a subgroup":                   {func(c *c3env) { c.gl.grpSubs[12] = 1 }, nil, "group_not_empty"},
-		"a full page":                  {func(c *c3env) { c.gl.grpArchived[12] = 100 }, nil, "group_not_empty"},
-		"hourly limit spent":           {func(c *c3env) { c.s.State.DeleteGroup = NewHourlyLimiter(1, nil); c.s.State.DeleteGroup.Allow() }, nil, "rate_limited"},
+		// docs/55: signed 0/0, the live counts differ or are too many
+		"a project":          {func(c *c3env) { c.gl.grpActive[12] = 1 }, nil, "group_changed"},
+		"a subgroup":         {func(c *c3env) { c.gl.grpSubs[12] = 1 }, nil, "group_changed"},
+		"a full page":        {func(c *c3env) { c.gl.grpArchived[12] = 100 }, nil, "group_too_large"},
+		"hourly limit spent": {func(c *c3env) { c.s.State.DeleteGroup = NewHourlyLimiter(1, nil); c.s.State.DeleteGroup.Allow() }, nil, "rate_limited"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newFreeGroup(t)
@@ -400,6 +402,63 @@ func TestDeleteUnrecordedGroupUncertainLeavesRegistry(t *testing.T) {
 	c = newFreeGroup(t)
 	c.gl.grpDelStatus = 403
 	c.wantCode("delete_group", c.freeArgs(nil), "remove_refused")
+}
+
+// docs/55 (X-D3): describe_group lists what a delete would take with the
+// group, from the same requests as the counts; a path outside our rules or
+// outside the group is skipped (inventory_incomplete); a capped group or a
+// state other than ok carries no lists.
+func TestDescribeGroupListsTheContents(t *testing.T) {
+	c := newC3(t)
+	c.gl.mu.Lock()
+	c.gl.groups["big"], c.gl.groups["sum"] = 44, 45
+	c.gl.grpActive[9], c.gl.grpArchived[9], c.gl.grpSubs[9] = 2, 1, 2
+	c.gl.grpActive[44] = 100
+	c.gl.grpActive[45], c.gl.grpArchived[45] = 50, 50 // 100 over the two lists
+	c.gl.mu.Unlock()
+	before := len(c.gl.all())
+	got := describe(t, c, "team/sub")
+	if want := `{"capped":false,"id":9,"inventory_incomplete":false,"name":"sub","path":"team/sub","project_count":3,` +
+		`"projects":["team/sub/a00","team/sub/p00","team/sub/p01"],"registered_projects":0,"state":"ok","subgroup_count":2,` +
+		`"subgroups":["team/sub/s00","team/sub/s01"],"tool_created":false}`; got != want {
+		t.Fatalf("describe\n%s\nwant\n%s", got, want)
+	}
+	// no extra request: the group read and the three list reads
+	if n := len(c.gl.all()) - before; n != 4 {
+		t.Fatalf("%d requests: %v", n, c.gl.trace())
+	}
+	// skipped entries: counted, not listed
+	c.gl.mu.Lock()
+	c.gl.grpRaw = map[string][]string{
+		"9/projects/false": {`{"id":1,"path_with_namespace":"other/app"}`, `{"id":2,"path_with_namespace":"team/subway/app"}`, `{"id":3,"name":"no-path"}`,
+			`{"id":4,"path_with_namespace":"team/sub/Upper"}`},
+		"9/subgroups": {`{"id":5,"full_path":"team/other"}`, `{"id":6,"full_path":"team/sub"}`},
+	}
+	c.gl.mu.Unlock()
+	got = describe(t, c, "team/sub")
+	if want := `{"capped":false,"id":9,"inventory_incomplete":true,"name":"sub","path":"team/sub","project_count":7,` +
+		`"projects":["team/sub/a00","team/sub/p00","team/sub/p01"],"registered_projects":0,"state":"ok","subgroup_count":4,` +
+		`"subgroups":["team/sub/s00","team/sub/s01"],"tool_created":false}`; got != want {
+		t.Fatalf("describe\n%s\nwant\n%s", got, want)
+	}
+	// capped (a full page, or 100 projects over the two lists): no lists
+	for _, path := range []string{"big", "sum"} {
+		got := describe(t, c, path)
+		if !strings.Contains(got, `"capped":true`) || strings.Contains(got, "projects\":[") || strings.Contains(got, "subgroups\":[") ||
+			strings.Contains(got, "inventory_incomplete") {
+			t.Errorf("%s: %s", path, got)
+		}
+	}
+	// not ok: no lists
+	c.gl.fail["GET /api/v4/groups/9/subgroups"] = 403
+	if got := describe(t, c, "team/sub"); strings.Contains(got, "projects\":[") || strings.Contains(got, "inventory_incomplete") {
+		t.Fatalf("unknown: %s", got)
+	}
+	for _, leak := range []string{c3Canary, "REFLECT", "description"} {
+		if strings.Contains(c.logs.String(), leak) {
+			t.Errorf("log leaks %q", leak)
+		}
+	}
 }
 
 func TestGroupPanelOpsRegistered(t *testing.T) {

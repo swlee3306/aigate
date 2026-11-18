@@ -37,11 +37,12 @@ func checkGroupDelConstants(t *testing.T) {
 		}
 		js[name] = strings.Trim(typ, "'")
 	}
-	want := map[string]string{"group_path": "s", "group_id": "s", "confirm_name": "s"}
+	// docs/55 (X-D1): the two signed counts
+	want := map[string]string{"group_path": "s", "group_id": "s", "confirm_name": "s", "expected_projects": "s", "expected_subgroups": "s"}
 	if len(js) != len(want) {
 		t.Fatalf("SCHEMA delete_group %v != %v", js, want)
 	}
-	full := map[string]any{"group_path": "team/sub", "group_id": "9", "confirm_name": "sub"}
+	full := map[string]any{"group_path": "team/sub", "group_id": "9", "confirm_name": "sub", "expected_projects": "0", "expected_subgroups": "0"}
 	for name, typ := range want {
 		if js[name] != typ {
 			t.Errorf("SCHEMA delete_group field %s: %q != %q", name, js[name], typ)
@@ -89,8 +90,15 @@ func TestWebFixturesGroupDelVectors(t *testing.T) {
 		Canonical string         `json:"canonical,omitempty"`
 		Change    string         `json:"change,omitempty"`
 	}
-	f := func(path, id, confirm string) map[string]any {
-		return map[string]any{"group_path": path, "group_id": id, "confirm_name": confirm}
+	// docs/55 (X-D1): every change carries the signed counts; an empty group is 0/0
+	fc := func(path, id, confirm, projects, subgroups string) map[string]any {
+		return map[string]any{"group_path": path, "group_id": id, "confirm_name": confirm, "expected_projects": projects, "expected_subgroups": subgroups}
+	}
+	f := func(path, id, confirm string) map[string]any { return fc(path, id, confirm, "0", "0") }
+	without := func(name string) map[string]any {
+		m := f("team/sub", "9", "team/sub")
+		delete(m, name)
+		return m
 	}
 	good := []vec{
 		{Name: "top level", Action: "delete_group", Subject: "gl", Fields: f("team", "7", "team")},
@@ -99,6 +107,9 @@ func TestWebFixturesGroupDelVectors(t *testing.T) {
 		// docs/53: a group this tool did not create is confirmed by its full path
 		{Name: "full path confirm", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "team/sub")},
 		{Name: "full path confirm, four deep", Action: "delete_group", Subject: "gl", Fields: f("a1/b2/c3/d4", "12", "a1/b2/c3/d4")},
+		// docs/55: a group with contents (always confirmed by its full path)
+		{Name: "contents 3/2", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "3", "2")},
+		{Name: "contents 99/99", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "99", "99")},
 	}
 	for i := range good {
 		c, err := registrymsg.CanonicalChange(good[i].Action, good[i].Subject, good[i].Fields)
@@ -123,7 +134,23 @@ func TestWebFixturesGroupDelVectors(t *testing.T) {
 		{Name: "confirm dotdot", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "team/../sub")},
 		{Name: "confirm empty", Action: "delete_group", Subject: "gl", Fields: f("team/sub", "9", "")},
 		{Name: "subject upper", Action: "delete_group", Subject: "GL", Fields: f("team", "7", "team")},
-		{Name: "extra field", Action: "delete_group", Subject: "gl", Fields: map[string]any{"group_path": "team", "group_id": "7", "confirm_name": "team", "also_local": true}},
+		{Name: "extra field", Action: "delete_group", Subject: "gl", Fields: map[string]any{"group_path": "team", "group_id": "7", "confirm_name": "team",
+			"expected_projects": "0", "expected_subgroups": "0", "also_local": true}},
+		// docs/55 (X-D1): the signed counts are decimal strings 0..99
+		{Name: "projects 100", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "100", "0")},
+		{Name: "subgroups 100", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "0", "100")},
+		{Name: "projects leading zero", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "01", "0")},
+		{Name: "subgroups leading zero", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "0", "01")},
+		{Name: "projects negative", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "-1", "0")},
+		{Name: "subgroups negative", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "0", "-1")},
+		{Name: "projects empty", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "", "0")},
+		{Name: "subgroups empty", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "0", "")},
+		{Name: "projects not a number", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "three", "0")},
+		{Name: "subgroups not a number", Action: "delete_group", Subject: "gl", Fields: fc("team/sub", "9", "team/sub", "0", "2x")},
+		{Name: "projects a JSON number", Action: "delete_group", Subject: "gl", Fields: map[string]any{"group_path": "team/sub", "group_id": "9",
+			"confirm_name": "team/sub", "expected_projects": 3, "expected_subgroups": "0"}},
+		{Name: "projects missing", Action: "delete_group", Subject: "gl", Fields: without("expected_projects")},
+		{Name: "subgroups missing", Action: "delete_group", Subject: "gl", Fields: without("expected_subgroups")},
 	}
 	for _, r := range refused {
 		if _, err := registrymsg.CanonicalChange(r.Action, r.Subject, r.Fields); err == nil {

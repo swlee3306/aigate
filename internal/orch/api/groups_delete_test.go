@@ -2,6 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -75,7 +77,10 @@ func newGDEnv(t *testing.T) *gdEnv {
 			if g.reply != "" {
 				return g.reply
 			}
-			return ok(map[string]any{"group": m["group_path"], "state": "requested"})
+			// docs/55: the broker answers the signed counts it deleted with
+			np, _ := strconv.Atoi(fmt.Sprint(m["expected_projects"]))
+			ns, _ := strconv.Atoi(fmt.Sprint(m["expected_subgroups"]))
+			return ok(map[string]any{"group": m["group_path"], "state": "requested", "deleted_projects": np, "deleted_subgroups": ns})
 		}
 		return ""
 	})
@@ -209,7 +214,7 @@ func TestCreatedGroupsReadTierAndWriteTier(t *testing.T) {
 func TestGroupDeleteProposeAndApply(t *testing.T) {
 	g := newGDEnv(t)
 	p := g.mustProposeGD(t)
-	want := map[string]any{"group_path": "team/sub", "group_id": "9", "confirm_name": "sub"}
+	want := map[string]any{"group_path": "team/sub", "group_id": "9", "confirm_name": "sub", "expected_projects": "0", "expected_subgroups": "0"}
 	if p.Action != "delete_group" || p.Subject != "gl" || jsonBody(p.Fields) != jsonBody(want) {
 		t.Fatalf("proposal %+v", p)
 	}
@@ -225,7 +230,7 @@ func TestGroupDeleteProposeAndApply(t *testing.T) {
 		t.Fatal("propose sent a delete")
 	}
 	c, b := g.applyGD(t, gdApplyBody(p, "team/sub", "sub"))
-	if c != 200 || string(b) != `{"group":"team/sub","provider":"gl","state":"requested"}`+"\n" {
+	if c != 200 || string(b) != `{"deleted_projects":0,"deleted_subgroups":0,"group":"team/sub","provider":"gl","state":"requested"}`+"\n" {
 		t.Fatalf("apply: %d %q", c, b)
 	}
 	calls := g.deletes()
@@ -235,7 +240,8 @@ func TestGroupDeleteProposeAndApply(t *testing.T) {
 	var args map[string]any
 	json.Unmarshal(calls[0].Args, &args)
 	if args["id"] != "gl" || args["group_path"] != "team/sub" || args["group_id"] != "9" || args["confirm_name"] != "sub" ||
-		args["change"] != p.Change || args["request"] != p.Request || args["issued"] != p.Issued || args["signature"] == nil || len(args) != 8 {
+		args["expected_projects"] != "0" || args["expected_subgroups"] != "0" ||
+		args["change"] != p.Change || args["request"] != p.Request || args["issued"] != p.Issued || args["signature"] == nil || len(args) != 10 {
 		t.Fatalf("broker args %v", args)
 	}
 	if g.changeCount() == 0 {
@@ -245,11 +251,17 @@ func TestGroupDeleteProposeAndApply(t *testing.T) {
 	if len(ev) != 1 || ev[0]["ok"] != true || ev[0]["subject"] != "gl" || ledgerKeys(ev[0]) != "action,actor,code,ok,subject" {
 		t.Fatalf("ledger %v", ev)
 	}
-	// an unexpected ok reply is an unknown outcome
-	g.setReply(`{"ok":true,"result":{"group":"team/other","state":"requested"}}`)
-	p = g.mustProposeGD(t)
-	if c, b := g.applyGD(t, gdApplyBody(p, "team/sub", "sub")); c != 504 || v1Code(b) != "outcome_unknown" {
-		t.Fatalf("odd reply: %d %s", c, b)
+	// an unexpected ok reply is an unknown outcome (docs/55: also other
+	// counts than the signed ones, or none)
+	for _, r := range []string{`{"group":"team/other","state":"requested","deleted_projects":0,"deleted_subgroups":0}`,
+		`{"group":"team/sub","state":"requested","deleted_projects":1,"deleted_subgroups":0}`,
+		`{"group":"team/sub","state":"requested","deleted_projects":0,"deleted_subgroups":"0"}`,
+		`{"group":"team/sub","state":"requested"}`} {
+		g.setReply(`{"ok":true,"result":` + r + `}`)
+		p = g.mustProposeGD(t)
+		if c, b := g.applyGD(t, gdApplyBody(p, "team/sub", "sub")); c != 504 || v1Code(b) != "outcome_unknown" {
+			t.Fatalf("odd reply %s: %d %s", r, c, b)
+		}
 	}
 }
 
@@ -261,13 +273,18 @@ func TestGroupDeleteRefusedBeforeSigning(t *testing.T) {
 		status        int
 		code          string
 	}{
-		"no group":         {nil, "team/sub", "sub", "", 404, "not_found"}, // docs/53: no record is no refusal; GitLab has no such group
-		"missing":          {[]map[string]any{gdRow("team/sub", 9, "missing", 0, 0, false)}, "team/sub", "sub", "", 409, "remote_changed"},
-		"changed":          {[]map[string]any{gdRow("team/sub", 9, "changed", 0, 0, false)}, "team/sub", "sub", "", 409, "remote_changed"},
-		"unknown":          {[]map[string]any{gdRow("team/sub", 9, "unknown", 0, 0, false)}, "team/sub", "sub", "", 502, "provider_unreachable"},
-		"a project":        {[]map[string]any{gdRow("team/sub", 9, "ok", 1, 0, false)}, "team/sub", "sub", "", 409, "group_not_empty"},
-		"a subgroup":       {[]map[string]any{gdRow("team/sub", 9, "ok", 0, 1, false)}, "team/sub", "sub", "", 409, "group_not_empty"},
-		"capped":           {[]map[string]any{gdRow("team/sub", 9, "ok", 0, 0, true)}, "team/sub", "sub", "", 409, "group_not_empty"},
+		"no group": {nil, "team/sub", "sub", "", 404, "not_found"}, // docs/53: no record is no refusal; GitLab has no such group
+		"missing":  {[]map[string]any{gdRow("team/sub", 9, "missing", 0, 0, false)}, "team/sub", "sub", "", 409, "remote_changed"},
+		"changed":  {[]map[string]any{gdRow("team/sub", 9, "changed", 0, 0, false)}, "team/sub", "sub", "", 409, "remote_changed"},
+		"unknown":  {[]map[string]any{gdRow("team/sub", 9, "unknown", 0, 0, false)}, "team/sub", "sub", "", 502, "provider_unreachable"},
+		// docs/55: contents are no refusal, but they need the full path typed
+		"a project, last segment":  {[]map[string]any{gdRow("team/sub", 9, "ok", 1, 0, false)}, "team/sub", "sub", "", 400, "confirm_mismatch"},
+		"a subgroup, last segment": {[]map[string]any{gdRow("team/sub", 9, "ok", 0, 1, false)}, "team/sub", "sub", "", 400, "confirm_mismatch"},
+		"capped":                   {[]map[string]any{gdRow("team/sub", 9, "ok", 0, 0, true)}, "team/sub", "team/sub", "", 409, "group_too_large"},
+		"100 projects":             {[]map[string]any{gdRow("team/sub", 9, "ok", 100, 0, false)}, "team/sub", "team/sub", "", 409, "group_too_large"},
+		"100 subgroups":            {[]map[string]any{gdRow("team/sub", 9, "ok", 0, 100, false)}, "team/sub", "team/sub", "", 409, "group_too_large"},
+		"registered child, contents": {[]map[string]any{gdRow("team/sub", 9, "ok", 3, 2, false)}, "team/sub", "team/sub", "team/sub/app-one", 409,
+			"group_in_use"},
 		"wrong name":       {[]map[string]any{gdRow("team/sub", 9, "ok", 0, 0, false)}, "team/sub", "team", "", 400, "confirm_mismatch"},
 		"name upper":       {[]map[string]any{gdRow("team/sub", 9, "ok", 0, 0, false)}, "team/sub", "Sub", "", 400, "confirm_mismatch"},
 		"registered child": {[]map[string]any{gdRow("team/sub", 9, "ok", 0, 0, false)}, "team/sub", "sub", "team/sub/app-one", 409, "group_in_use"},
@@ -341,13 +358,83 @@ func TestGroupDeleteApplyRecomputes(t *testing.T) {
 	if c, b := g.applyGD(t, gdApplyBody(p, "team/sub", "sub")); c != 400 || v1Code(b) != "change_mismatch" {
 		t.Fatalf("id moved: %d %s", c, b)
 	}
-	// a project appeared meanwhile: refused before the broker call
+	// a project appeared meanwhile: the last segment no longer does (docs/55),
+	// refused before the broker call
 	g.setRows(gdRow("team/sub", 9, "ok", 1, 0, false))
-	if c, b := g.applyGD(t, gdApplyBody(p, "team/sub", "sub")); c != 409 || v1Code(b) != "group_not_empty" {
+	if c, b := g.applyGD(t, gdApplyBody(p, "team/sub", "sub")); c != 400 || v1Code(b) != "confirm_mismatch" {
 		t.Fatalf("not empty at apply: %d %s", c, b)
 	}
 	if len(g.deletes()) != 0 {
 		t.Fatal("reached delete_group")
+	}
+}
+
+// docs/55 (X-D4): propose puts the LIVE counts of describe_group into the
+// signed fields; apply recomputes them, and another count since the proposal
+// is change_mismatch before anything is sent. The client never sends counts.
+func TestGroupDeleteSignsTheLiveCounts(t *testing.T) {
+	g := newGDEnv(t)
+	g.setRows(gdRow("team/sub", 9, "ok", 3, 2, false))
+	c, b := g.proposeGD(t, "team/sub", "team/sub")
+	if c != 200 {
+		t.Fatalf("propose: %d %s", c, b)
+	}
+	var p w3cProposal
+	json.Unmarshal(b, &p)
+	want := map[string]any{"group_path": "team/sub", "group_id": "9", "confirm_name": "team/sub", "expected_projects": "3", "expected_subgroups": "2"}
+	if jsonBody(p.Fields) != jsonBody(want) {
+		t.Fatalf("fields %s", jsonBody(p.Fields))
+	}
+	if h, _ := registrymsg.ChangeHash(registrymsg.ActionDeleteGroup, "gl", want); p.Change != h {
+		t.Fatal("change")
+	}
+	var extra struct {
+		Group GroupDescView `json:"group"`
+	}
+	json.Unmarshal(b, &extra)
+	if extra.Group.ProjectCount != 3 || extra.Group.SubgroupCount != 2 {
+		t.Fatalf("group %s", b)
+	}
+	if len(p.Preview) != 4 || !strings.Contains(p.Preview[1], "프로젝트 3개") || !strings.Contains(p.Preview[1], "하위 그룹 2개") ||
+		!strings.Contains(p.Preview[1], "'team/sub'") || p.Preview[3] != deleteStamp {
+		t.Fatalf("preview %q", p.Preview)
+	}
+	// the counts are the server's: a body that carries them is refused
+	for _, extraKey := range []string{"expected_projects", "expected_subgroups"} {
+		if c, b := g.sockJSON(t, "POST", gdBase+"/delete/propose", jsonBody(map[string]any{"path": "team/sub", "confirm_name": "team/sub", extraKey: "3"})); c != 400 || v1Code(b) != "bad_request" {
+			t.Fatalf("propose with %s: %d %s", extraKey, c, b)
+		}
+		m := gdApplyBody(p, "team/sub", "team/sub")
+		m[extraKey] = "3"
+		if c, b := g.applyGD(t, m); c != 400 || v1Code(b) != "bad_request" {
+			t.Fatalf("apply with %s: %d %s", extraKey, c, b)
+		}
+	}
+	// the counts changed since the proposal, either way: change_mismatch
+	for _, n := range [][2]int{{4, 2}, {2, 2}, {3, 3}, {3, 1}, {1, 0}} {
+		g.setRows(gdRow("team/sub", 9, "ok", n[0], n[1], false))
+		if c, b := g.applyGD(t, gdApplyBody(p, "team/sub", "team/sub")); c != 400 || v1Code(b) != "change_mismatch" {
+			t.Fatalf("%v: %d %s", n, c, b)
+		}
+	}
+	// emptied meanwhile: an empty recorded group takes its last segment again
+	g.setRows(gdRow("team/sub", 9, "ok", 0, 0, false))
+	if c, b := g.applyGD(t, gdApplyBody(p, "team/sub", "team/sub")); c != 400 || v1Code(b) != "confirm_mismatch" {
+		t.Fatalf("emptied: %d %s", c, b)
+	}
+	if len(g.deletes()) != 0 {
+		t.Fatal("reached delete_group")
+	}
+	// the same counts: the broker gets them as the signed strings
+	g.setRows(gdRow("team/sub", 9, "ok", 3, 2, false))
+	c, b = g.applyGD(t, gdApplyBody(p, "team/sub", "team/sub"))
+	if c != 200 || string(b) != `{"deleted_projects":3,"deleted_subgroups":2,"group":"team/sub","provider":"gl","state":"requested"}`+"\n" {
+		t.Fatalf("apply: %d %s", c, b)
+	}
+	var args map[string]any
+	if calls := g.deletes(); len(calls) != 1 || json.Unmarshal(calls[0].Args, &args) != nil || args["expected_projects"] != "3" ||
+		args["expected_subgroups"] != "2" || args["confirm_name"] != "team/sub" {
+		t.Fatalf("broker args %v", args)
 	}
 }
 
@@ -365,7 +452,9 @@ func TestGroupDeleteBrokerCodes(t *testing.T) {
 		"provider_rate_limited":      {429, "provider_rate_limited"},
 		"rate_limited":               {429, "delete_rate_limited"},
 		"busy":                       {409, "busy"},
-		"group_not_empty":            {409, "group_not_empty"},
+		"group_not_empty":            {409, "group_not_empty"}, // an older broker
+		"group_changed":              {409, "group_changed"},
+		"group_too_large":            {409, "group_too_large"},
 		"group_in_use":               {409, "group_in_use"},
 		"not_created_by_tool":        {409, "not_created_by_tool"},
 		"remote_changed":             {409, "remote_changed"},
