@@ -199,9 +199,11 @@ function link() {
   return el('div', { class: 'tlink', 'aria-hidden': 'true' });
 }
 
-// renderOverview renders GET /api/v1/overview: a one-line summary, ONE
-// emphasised "needs a person" bar (only when something awaits approval) and
-// the pipeline as a vertical tree. Everything but the approval gate is quiet.
+// renderOverview renders GET /api/v1/overview: a one-line summary and the
+// pipeline as a vertical tree, with the counts by state beside it. It is the
+// lower part of the home (views/home.js): the page title and the "needs a
+// person" items (the 해야 할 일 cards) sit above it, so it has no h1 and no
+// approval bar of its own. Everything but the approval gate is quiet.
 export function renderOverview(ov) {
   ov = ov && typeof ov === 'object' ? ov : {};
   const by = ov.by_state && typeof ov.by_state === 'object' ? ov.by_state : {};
@@ -215,17 +217,6 @@ export function renderOverview(ov) {
   const lead = total === 0
     ? '아직 작업이 없습니다.'
     : '작업 ' + total + '건 중 ' + done + '건 완료' + (failed > 0 ? ', ' + failed + '건 실패' : '') + '.';
-
-  const first = todo.find((t) => t && typeof t.text === 'string');
-  const todoBar = pending > 0
-    ? el('div', { class: 'todo', role: 'status' }, [
-      el('span', {}, [
-        el('b', {}, '사람이 볼 것 ' + pending + '건'),
-        first ? ' · ' + first.text : null,
-      ]),
-      el('a', { href: '#/approvals', 'data-focus-key': 'todo-approvals' }, '승인 보기 →'),
-    ])
-    : null;
 
   const gate = el('div', { class: ['tnode', 'gate'], 'data-node': 'needs_approval' }, [
     el('span', { class: 't' }, '승인 대기'),
@@ -269,16 +260,13 @@ export function renderOverview(ov) {
     ]),
   ]);
 
-  // docs/51: page head, then the todo bar and the tree on the 16px card grid (.ws.ui-split)
+  // docs/51: the summary and the tree on the 16px card grid (.ws.ui-split); docs/58 phase 2: a section of the home
   return el('div', { class: ['ws', 'ui-split'] }, [
-    el('div', { class: ['panel', 'canvas', 'ui-overview'] }, [
-      el('div', { class: 'ui-page-head' }, [
-        el('div', {}, [
-          el('h1', { id: 'h-overview' }, '개요'),
-          el('p', { class: ['lead', 'ui-sub'] }, lead),
-        ]),
+    el('section', { class: ['panel', 'canvas', 'ui-overview'], 'aria-labelledby': 'h-overview' }, [
+      el('div', { class: 'ui-home-ovhead' }, [
+        el('h2', { id: 'h-overview' }, '작업 현황'),
+        el('p', { class: ['lead', 'ui-sub'] }, lead),
       ]),
-      todoBar,
       tree,
     ]),
     insp,

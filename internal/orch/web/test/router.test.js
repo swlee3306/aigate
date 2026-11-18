@@ -5,13 +5,15 @@ const { parseRoute, shouldRoute, registerView, getView, navItem } = await import
 
 test('parseRoute', () => {
   const eq = (h, name, params = []) => assert.deepEqual(parseRoute(h), { name, params }, h);
-  eq('', 'overview'); eq('#', 'overview'); eq('#/', 'overview');
-  eq('#/overview', 'overview'); eq('#/overview/', 'overview');
+  eq('', 'home'); eq('#', 'home'); eq('#/', 'home');
+  eq('#/home', 'home'); eq('#/home/', 'home'); eq('#/home/x', 'notfound');
+  // docs/58 phase 2: the old name is an alias of the home
+  eq('#/overview', 'home'); eq('#/overview/', 'home'); eq('#/overview/x', 'notfound');
   eq('#/tasks', 'tasks'); eq('#/tasks/38', 'task', ['38']);
   eq('#/approvals', 'approvals'); eq('#/diff/38', 'diff', ['38']); eq('#/diff/38/main.go', 'notfound'); eq('#/diff/38/x', 'notfound');
   eq('#/tasks/abc', 'notfound'); eq('#/tasks/1/2', 'notfound'); eq('#/nope', 'notfound');
   eq('#/diff/38/..', 'notfound'); eq('#/diff/38/a%2Fb', 'notfound'); eq('#/tasks/38?x=1', 'task', ['38']);
-  eq('#/tasks/' + '9'.repeat(30), 'notfound'); eq(undefined, 'overview');
+  eq('#/tasks/' + '9'.repeat(30), 'notfound'); eq(undefined, 'home');
   eq('#/new', 'new'); eq('#/new/plan', 'plan'); eq('#/new/plan/', 'plan'); eq('#/new/other', 'notfound'); eq('#/new/plan/x', 'notfound');
   assert.equal(navItem('task'), 'tasks');
   assert.equal(navItem('plan'), 'new');

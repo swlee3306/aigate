@@ -785,7 +785,7 @@ export function tokensView(ctx) {
       return el('div', { class: ['panel', 'canvas'] }, [
         el('h1', { id: 'h-tokens', 'data-focus-key': 'err' }, '불러오지 못했습니다'),
         el('p', { class: 'lead', role: 'alert' }, failureText(st.listFailed)),
-        el('p', {}, [el('button', { type: 'button', class: 'btn', 'data-focus-key': 'retry', on: { click: reload } }, '다시 시도'), ' ', el('a', { href: '#/overview' }, '← 개요')]),
+        el('p', {}, [el('button', { type: 'button', class: 'btn', 'data-focus-key': 'retry', on: { click: reload } }, '다시 시도'), ' ', el('a', { href: '#/home' }, '← 홈')]),
       ]);
     }
     const rows = st.list.map((r, i) => tokenRow(r, i));

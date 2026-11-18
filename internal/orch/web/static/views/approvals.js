@@ -231,7 +231,7 @@ export function approvalsView(ctx) {
       last = key;
       replaceContent(ctx.root, renderApprovals(items, details));
     } catch (err) {
-      if (!(ctx.signal && ctx.signal.aborted) && last === null) replaceContent(ctx.root, errorPane(err, '#/overview', '← 개요'));
+      if (!(ctx.signal && ctx.signal.aborted) && last === null) replaceContent(ctx.root, errorPane(err, '#/home', '← 홈'));
       throw err; // poll backs off
     }
   }, POLL_MS);

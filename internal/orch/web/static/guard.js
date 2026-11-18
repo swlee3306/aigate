@@ -28,7 +28,7 @@ export function makeHashGuard(env) {
       hold = false;
     }
     if (!hold) return false;
-    env.restore(env.current() || '#/overview');
+    env.restore(env.current() || '#/home');
     env.notice(text);
     return true;
   };

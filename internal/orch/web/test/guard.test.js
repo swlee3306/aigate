@@ -21,10 +21,10 @@ test('TestHashGuardRestoresHashAndTellsTheUser', () => {
   assert.deepEqual(a.log.restored, ['#/new/plan']);
   assert.deepEqual(a.log.notices, [LEAVE_BLOCKED_TEXT]);
   assert.match(LEAVE_BLOCKED_TEXT, /계획서 버리기/);
-  // no hash known: back to the overview, never an empty hash
+  // no hash known: back to the home, never an empty hash
   const b = env({ guard: () => () => true, current: () => '' });
   b.onChange();
-  assert.deepEqual(b.log.restored, ['#/overview']);
+  assert.deepEqual(b.log.restored, ['#/home']);
 });
 
 test('TestHashGuardReleasedOrAbsentNeverBlocks', () => {

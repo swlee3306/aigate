@@ -967,3 +967,43 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-gdel-reg > .ui-gdel-more { min-height: 44px; }
 }
 /* ---- end phase 9 ---- */
+/* ---- phase 10: home ---- */
+/* docs/58 phase 2: the home (views/home.js). One card on top with the page head, 시작하기 (four lines) and 해야 할 일
+   (cards), then the overview card grid as before. Tokens only; no movement of its own (the skeleton's shimmer is
+   the phase-1 rule, already off for reduced motion). */
+.ui-home { display: grid; gap: var(--sp-4); min-width: 0; }
+.ui-home-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-3); min-width: 0; }
+.ui-home-head > h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--muted); }
+.ui-home-steps, .ui-home-cards { list-style: none; margin: 0; padding: 0; }
+.ui-home-steps { display: grid; gap: var(--sp-2); }
+.ui-home-step { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--raised); border-radius: var(--r-md); min-width: 0; }
+.ui-home-mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--raised-2); color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.ui-home-step[data-status="done"] .ui-home-mark { background: var(--accent-bg); color: var(--accent); }
+.ui-home-step[data-status="failed"] .ui-home-mark { background: var(--amber-bg); color: var(--amber); }
+.ui-home-step-body { flex: 1 1 auto; min-width: 0; }
+.ui-home-step-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); margin: 0; }
+.ui-home-state { font-size: var(--fs-xs); color: var(--muted); }
+.ui-home-step[data-status="done"] .ui-home-state { color: var(--accent); }
+.ui-home-step[data-status="failed"] .ui-home-state { color: var(--amber); }
+.ui-home-step-body > .note, .ui-home-card-body > .note { margin: var(--sp-1) 0 0; }
+.ui-home-step > .btn, .ui-home-card > .btn { flex: none; white-space: nowrap; }
+.ui-home-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-3); }
+.ui-home-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-4); background: var(--raised); border-radius: var(--r-md); min-width: 0; }
+.ui-home-card-body { min-width: 0; }
+.ui-home-card > .btn { margin-top: auto; }
+.ui-home-num { font-size: var(--fs-xl); font-weight: 600; line-height: 1.2; }
+.ui-home-card[data-card="approvals"] .ui-home-num { color: var(--amber); }
+.ui-home-card-title { margin: 0; font-weight: 600; }
+.note.ui-home-empty, .note.ui-home-failed { margin: 0; }
+.ui-home-cards + .note.ui-home-failed { margin-top: var(--sp-3); }
+.ui-home-ovhead { margin: 0 0 var(--sp-4); }
+.ui-home-ovhead > h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--muted); }
+.ui-home-ovhead > .lead { margin: var(--sp-1) 0 0; }
+@media (max-width: 760px) {
+  .ui-home-step { flex-wrap: wrap; padding: var(--sp-3); }
+  .ui-home-step > .btn { margin-left: calc(24px + var(--sp-3)); }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .ui-home-step > .btn, .ui-home-card > .btn, .ui-home-toggle { display: inline-flex; align-items: center; min-height: 44px; }
+}
+/* ---- end phase 10 ---- */

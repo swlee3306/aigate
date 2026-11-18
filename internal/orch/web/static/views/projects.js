@@ -410,7 +410,7 @@ async function analyze(sent, resp) {
 
 // --- the view ----------------------------------------------------------------
 
-const MAX_ORPHANS = 50;
+export const MAX_ORPHANS = 50; // also the home's 중단된 생성·연결 count (views/home.js)
 // docs/51 D-5: a path or remote longer than this many characters is cut on its line (about what the
 // column holds at 1024px) and opens whole in a dialog; a shorter one is never a button.
 export const ID_FULL_AT = 11;
@@ -420,7 +420,7 @@ const ORPHAN_AT_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
 
 // validOrphan: a half-made project row of the registry list, every member checked
 // (they are shown as text, never as markup, and never become an attribute).
-function validOrphan(o) {
+export function validOrphan(o) {
   return isObj(o) && typeof o.provider === 'string' && PROVIDER_ID_RE.test(o.provider) && validRemotePath(o.project) &&
     (o.project_id === null || (Number.isSafeInteger(o.project_id) && o.project_id > 0)) && PARTIAL_STEPS.includes(o.step) &&
     typeof o.at === 'string' && ORPHAN_AT_RE.test(o.at);
@@ -2021,7 +2021,7 @@ export function projectsView(ctx) {
   }
 
   function renderList() {
-    if (st.list === null) return errorPane(st.listFailed, '#/overview', '← 개요');
+    if (st.list === null) return errorPane(st.listFailed, '#/home', '← 홈');
     triggers = new Map();
     menuRefs = null;
     const rows = st.list.map((p, i) => projectRow(p, i));
