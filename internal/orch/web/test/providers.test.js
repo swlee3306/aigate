@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, webcrypto } from 'node:crypto';
 import { findAll } from './dom-stub.js';
 import { menuItem } from './menu-helpers.js';
-import { fakeCtx, apiError } from './fake-ctx.js';
+import { fakeCtx, apiError, doc } from './fake-ctx.js';
 
 const fx = (n) => JSON.parse(readFileSync(new URL('./fixtures/' + n, import.meta.url), 'utf8'));
 const src = (n) => readFileSync(new URL('../static/' + n, import.meta.url), 'utf8');
@@ -1373,4 +1373,276 @@ test('TestRetryCloneAlreadyClonedNeedsChecking', async () => {
 test('TestEditWarningSaysNewTokenPermissionsApplyP2', () => {
   // fix round 1: replacing the token is a permission change, said in the visible warning
   assert.ok(P.EDIT_WARNING.includes('새 토큰의 권한이 적용됩니다') && P.EDIT_WARNING.includes('바로 적용'), P.EDIT_WARNING);
+});
+
+// ---- docs/59: the web address of a GitLab provider (U-D3 web part, U-D6) ----------------
+
+const WEB = 'http://192.168.0.100:18082';
+const CFG = 'https://cfg.example.com:8443';
+// GET /providers rows of a server after docs/59 (U-D5): one per source, a GitHub one, and the in-use flag
+const WU_ROWS = [
+  { id: 'gl-p', kind: 'gitlab', base_url: 'http://100.64.0.10:18082', ssh_url: 'ssh://git@100.64.0.10', token_ref: 'gl-admin', in_use: true, web_url: WEB, web_url_effective: WEB, web_url_source: 'provider' },
+  { id: 'gl-c', kind: 'gitlab', base_url: 'https://git.example.com', ssh_url: 'ssh://git@git.example.com:2222', token_ref: 'gl2-admin', in_use: false, web_url: '', web_url_effective: CFG, web_url_source: 'config' },
+  { id: 'gl-d', kind: 'gitlab', base_url: 'http://gitlab.example:18082', ssh_url: 'ssh://git@gitlab.example', token_ref: 'gitlab-main', in_use: false, web_url: '', web_url_effective: 'http://gitlab.example:18082', web_url_source: 'default' },
+  { id: 'gh', kind: 'github', base_url: 'https://api.github.com', ssh_url: 'ssh://git@github.com', token_ref: 'github-main', in_use: false, web_url: '', web_url_effective: '', web_url_source: 'default' },
+];
+// the token list plus a usable GitHub token (a GitHub provider of these tests can be signed)
+const WU_TOKENS = { ...TOKENS, tokens: [...TOKENS.tokens, { ref: 'github-main', kind: 'github', last4: 'Gh12', expires: '', set_at: '2026-10-01T09:00:00Z', source: 'store', days_left: null, usable: true }] };
+const mountWU = (over) => mountProviders({ '/api/v1/providers': { providers: WU_ROWS }, '/api/v1/settings/tokens': WU_TOKENS, ...(over || {}) });
+const wuLines = (root) => byData(root, 'web-url');
+const lineOf = (ctx, id) => wuLines(rowOf(ctx, id) || ctx.root);
+const proposed = (ctx) => JSON.parse(ctx.wire.filter((w) => w.name === 'pp').pop().json);
+async function editRow(ctx, id) {
+  click(byLabel(rowOf(ctx, id), '수정')[0]);
+  await until(() => byId(ctx.root, 'pv-id'), 'edit form');
+}
+const go = (ctx) => click(byLabel(ctx.root, '변경 내용 확인')[0]);
+const formProblemText = (ctx) => text(byData(ctx.root, 'problem', 'form')[0]);
+
+test('TestWebUrlRuleAcceptsAndRefuses', () => {
+  const host200 = 'http://' + ('a'.repeat(60) + '.').repeat(3) + 'a'.repeat(10);
+  assert.equal(host200.length, 200);
+  for (const good of ['', WEB, 'https://git.example.com:8443', 'http://gitlab.example', 'https://10.0.0.1', host200]) {
+    assert.equal(P.validWebUrl(good), true, JSON.stringify(good));
+    const f = { kind: 'gitlab', base_url: 'http://gitlab.example', ssh_url: 'ssh://git@gitlab.example', token_ref: 'gl-admin', web_url: good };
+    assert.equal(P.canonicalChange('set_provider', 'gl', f),
+      '{"action":"set_provider","fields":{"base_url":"http://gitlab.example","kind":"gitlab","ssh_url":"ssh://git@gitlab.example","token_ref":"gl-admin","web_url":' + JSON.stringify(good) + '},"subject":"gl"}');
+  }
+  for (const bad of ['http://gitlab.example/x', 'http://gitlab.example/', 'http://u@gitlab.example', 'http://u:p@gitlab.example', 'ftp://gitlab.example', host200 + 'a',
+    'http://gitlab.example\u0001', 'http://gitlab.example\u007f', 'http://gitlab.example?x=1', 'http://gitlab.example#top', 'http://git lab.example', ' http://gitlab.example',
+    'http://gitlab.example ', 'HTTP://gitlab.example', 'http://', 'https://', 'http://gitlab.example:', 'http://gitlab.example:0', 'http://gitlab.example:99999', 'http://gitlab.example:abc',
+    'gitlab.example', '//gitlab.example', 'http://[::1]:80', 'http://gitlab.example​', 'http://<img>', 7, null]) {
+    assert.equal(P.validWebUrl(bad), false, JSON.stringify(bad));
+    const f = { kind: 'gitlab', base_url: 'http://gitlab.example', ssh_url: 'ssh://git@gitlab.example', token_ref: 'gl-admin', web_url: bad };
+    assert.throws(() => P.canonicalChange('set_provider', 'gl', f), { name: 'ChangeError' }, JSON.stringify(bad));
+  }
+  // "" is allowed exactly for this field (EMPTY_OK); the field is required (absent = refused), nothing else is added
+  assert.ok(P.EMPTY_OK.includes('set_provider.web_url'));
+  assert.deepEqual([...P.EMPTY_OK].sort(), ['create_group.parent_path', 'create_project.description', 'set_provider.web_url']);
+  const four = { kind: 'gitlab', base_url: 'http://gitlab.example', ssh_url: 'ssh://git@gitlab.example', token_ref: 'gl-admin' };
+  assert.throws(() => P.canonicalChange('set_provider', 'gl', four), { name: 'ChangeError' }, 'web_url missing');
+  assert.throws(() => P.canonicalChange('set_provider', 'gl', { ...four, web_url: '', value: 'x' }), { name: 'ChangeError' }, 'extra field');
+  for (const k of ['kind', 'base_url', 'ssh_url', 'token_ref']) {
+    assert.throws(() => P.canonicalChange('set_provider', 'gl', { ...four, web_url: '', [k]: '' }), { name: 'ChangeError' }, k + ' still may not be empty');
+  }
+});
+
+// The vector padding also holds for a fixture the Go side has regenerated (set_provider vectors with web_url):
+// built here from the current one the way Go would write it (web_url "" added, sorted last).
+test('TestWebUrlVectorsWithRegeneratedFixture', async () => {
+  const { webUrlPad, WEB_URL_PAIR } = await import('./weburl-pad.js');
+  const sha = (s) => createHash('sha256').update(s).digest('hex');
+  const regen = VEC.change.map((c) => {
+    if (c.action !== 'set_provider') return c;
+    const canonical = c.canonical.replace('},"subject":', WEB_URL_PAIR + '},"subject":');
+    return { ...c, fields: { ...c.fields, web_url: '' }, canonical, change: sha(canonical) };
+  });
+  const pad = webUrlPad(regen);
+  assert.equal(pad.missing, false);
+  assert.equal(webUrlPad(VEC.change).missing, !VEC.change.some((c) => c.action === 'set_provider' && 'web_url' in c.fields));
+  for (const c of regen) {
+    assert.equal(pad.fill(c.action, c.fields), c.fields, 'nothing filled in: ' + c.name);
+    assert.equal(P.canonicalChange(c.action, c.subject, c.fields), c.canonical, c.name);
+    assert.equal(await P.computeChange(c.action, c.subject, c.fields), c.change, c.name);
+  }
+  // and a regenerated non-empty case, as Go's good list has it
+  const f = { ...regen.find((c) => c.action === 'set_provider').fields, web_url: WEB };
+  assert.equal(await P.computeChange('set_provider', 'gl', f), sha(P.canonicalChange('set_provider', 'gl', f)));
+});
+
+test('TestWebUrlFieldOnlyForGitLabAndToggles', async () => {
+  const ctx = await mountWU();
+  await openProviderForm(ctx);
+  const web = () => byId(ctx.root, 'pv-web');
+  assert.ok(web(), 'GitLab (the default kind) shows the input');
+  const label = findAll(ctx.root, (e) => e.tagName === 'LABEL' && e.getAttribute('for') === 'pv-web')[0];
+  assert.equal(text(label), '웹 주소(선택)');
+  assert.ok(text(web().parentNode).includes(P.WEB_URL_HINT));
+  assert.equal(P.WEB_URL_HINT, 'GitLab이 링크에 쓰는 주소가 위 주소와 다를 때 입력합니다(병합 요청 링크가 다른 주소로 나올 때). 비워 두면 위 주소와 같다고 봅니다.');
+  web().value = WEB;
+  const kind = byId(ctx.root, 'pv-kind');
+  kind.value = 'github';
+  fire(kind, 'change');
+  await until(() => !byId(ctx.root, 'pv-web'), 'input gone for GitHub');
+  assert.ok(!text(ctx.root).includes('웹 주소'));
+  // a GitHub provider signs "" even after a typed GitLab web address
+  fillProvider(ctx, { id: 'ghe', base: 'https://ghe.example.com', ssh: 'ssh://git@ghe.example.com', token: 'github-main' });
+  go(ctx);
+  await until(() => !!signBtn(ctx) || byData(ctx.root, 'warn', 'mismatch').length > 0 || formProblemText(ctx) !== '', 'confirm ' + text(ctx.root).slice(0, 400));
+  assert.equal(proposed(ctx).fields.web_url, '');
+  assert.equal(facts(ctx).web_url, '웹 주소: ' + P.WEB_URL_EMPTY);
+  // back to GitLab: the input is there again
+  const c2 = await mountWU();
+  await openProviderForm(c2);
+  const k2 = byId(c2.root, 'pv-kind');
+  k2.value = 'github';
+  fire(k2, 'change');
+  await until(() => !byId(c2.root, 'pv-web'), 'gone');
+  k2.value = 'gitlab';
+  fire(k2, 'change');
+  await until(() => !!byId(c2.root, 'pv-web'), 'back');
+  // an edit of a GitHub provider has no input either
+  const c3 = await mountWU();
+  await editRow(c3, 'github-main');
+  assert.equal(byId(c3.root, 'pv-web'), undefined);
+});
+
+test('TestWebUrlAddSignsTheValue', async () => {
+  const ctx = await mountWU();
+  await openProviderForm(ctx, GOOD_PROVIDER);
+  // checked before anything is sent
+  for (const bad of ['http://192.168.0.100:18082/', 'http://192.168.0.100:18082/gitlab', 'ftp://192.168.0.100', 'http://u@192.168.0.100']) {
+    byId(ctx.root, 'pv-web').value = bad;
+    go(ctx);
+    await sleep(5);
+    assert.match(formProblemText(ctx), /웹 주소/, bad);
+  }
+  assert.equal(posts(ctx, '/api/v1/providers/propose').length, 0);
+  byId(ctx.root, 'pv-web').value = '  ' + WEB + ' ';
+  go(ctx);
+  await waitSignable(ctx);
+  const body = proposed(ctx);
+  assert.deepEqual(body.fields, { kind: 'gitlab', base_url: GOOD_PROVIDER.base, ssh_url: GOOD_PROVIDER.ssh, token_ref: 'gitlab-main', web_url: WEB });
+  assert.equal(facts(ctx).web_url, '웹 주소: ' + WEB);
+  // signing stays on the screen (docs/51 D-8): no dialog, the button is in the view
+  assert.equal(doc.body.children.filter((c) => (c.getAttribute('class') || '').includes('ui-dialog')).length, 0);
+  click(signBtn(ctx));
+  await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'result');
+  const applied = JSON.parse(ctx.wire.find((w) => w.name === 'pa').json);
+  assert.equal(applied.fields.web_url, WEB);
+  assert.equal(applied.change, await P.computeChange('set_provider', 'gl3', body.fields));
+  // an empty value: the confirmation says what it means
+  const c2 = await mountWU();
+  await openProviderForm(c2, { ...GOOD_PROVIDER, id: 'gl4' });
+  go(c2);
+  await waitSignable(c2);
+  assert.equal(proposed(c2).fields.web_url, '');
+  assert.equal(facts(c2).web_url, '웹 주소: 기본값(위 주소와 같음)');
+});
+
+test('TestWebUrlEditFormFill', async () => {
+  // the registry's own value fills the input
+  const ctx = await mountWU();
+  await editRow(ctx, 'gl-admin');
+  assert.equal(byId(ctx.root, 'pv-web').value, WEB);
+  assert.equal(byData(ctx.root, 'web-hint', 'config').length, 0);
+  // in use, only the web address changes: allowed (U-D4), the old and new values are on the confirmation
+  byId(ctx.root, 'pv-web').value = '';
+  go(ctx);
+  await waitSignable(ctx);
+  assert.equal(proposed(ctx).fields.web_url, '');
+  assert.equal(facts(ctx).web_url, '웹 주소: ' + WEB + ' → 기본값(위 주소와 같음)');
+  // nothing changed: said on the form, nothing sent
+  const c0 = await mountWU();
+  await editRow(c0, 'gl-admin');
+  go(c0);
+  await sleep(5);
+  assert.match(formProblemText(c0), /바뀐 값이 없습니다/);
+  assert.equal(posts(c0, '/api/v1/providers/propose').length, 0);
+  // a value from the server's config file: the input stays empty, the help text names the value as code text
+  const c2 = await mountWU();
+  await editRow(c2, 'gl2-admin');
+  assert.equal(byId(c2.root, 'pv-web').value, '');
+  const hint = byData(c2.root, 'web-hint', 'config')[0];
+  assert.equal(text(hint), '서버 설정 파일에서 ' + CFG + '가 쓰이고 있습니다. 여기에 입력하면 그 값이 우선합니다');
+  assert.deepEqual(findAll(hint, (e) => e.getAttribute('class') === 'ui-code').map(text), [CFG]);
+  assert.ok(text(byId(c2.root, 'pv-web').parentNode).includes(P.WEB_URL_HINT));
+  // typing a value there: the confirmation shows what it replaces
+  byId(c2.root, 'pv-web').value = WEB;
+  go(c2);
+  await waitSignable(c2);
+  assert.equal(facts(c2).web_url, '웹 주소: ' + P.WEB_URL_EMPTY_CONFIG + ' → ' + WEB);
+  // a default row: empty input, the plain help text
+  const c3 = await mountWU();
+  await editRow(c3, 'gitlab-main');
+  assert.equal(byId(c3.root, 'pv-web').value, '');
+  assert.equal(byData(c3.root, 'web-hint', 'config').length, 0);
+  // an older server answer (no web_url): an empty input, and the edit signs ""
+  const c4 = await mountProviders();
+  await editRow(c4, 'gl2-admin');
+  assert.equal(byId(c4.root, 'pv-web').value, '');
+  byId(c4.root, 'pv-token').value = 'gl-admin';
+  go(c4);
+  await waitSignable(c4);
+  assert.equal(proposed(c4).fields.web_url, '');
+});
+
+test('TestWebUrlTableLinePerSource', async () => {
+  const ctx = await mountWU();
+  const one = (id) => { const l = lineOf(ctx, id); assert.ok(l.length <= 1, id); return l[0]; };
+  assert.equal(text(one('gl-admin')).replace(/\s+/g, ' '), '웹 주소: ' + WEB + ' (제공자 설정)');
+  assert.equal(one('gl-admin').getAttribute('data-web-url'), 'provider');
+  assert.equal(text(one('gl2-admin')).replace(/\s+/g, ' '), '웹 주소: ' + CFG + ' (서버 설정 파일)');
+  assert.equal(one('gitlab-main'), undefined, 'default: no line');
+  assert.equal(one('github-main'), undefined, 'GitHub: no line');
+  assert.equal(wuLines(ctx.root).length, 2);
+  // the line sits in the address cell, the value is a one-line code text that opens the whole value
+  const cell = findAll(rowOf(ctx, 'gl-admin'), (e) => e.tagName === 'TD' && e.getAttribute('data-label') === 'API 주소')[0];
+  assert.equal(byData(cell, 'web-url').length, 1);
+  const b = byTag(one('gl-admin'), 'button')[0];
+  assert.equal(b.getAttribute('aria-haspopup'), 'dialog');
+  assert.equal(findAll(b, (e) => e.getAttribute('class') === 'ui-code').length, 1);
+  const before = doc.body.children.length;
+  click(b);
+  const dlgs = doc.body.children.slice(before);
+  assert.equal(dlgs.length, 1, 'the full-text dialog');
+  assert.ok(text(dlgs[0]).includes(WEB));
+  // anything else: no line (wrong types, unknown source, empty value)
+  for (const odd of [{ web_url_source: 'elsewhere', web_url_effective: WEB }, { web_url_source: 'provider', web_url_effective: 7 }, { web_url_source: 'config', web_url_effective: '' },
+    { web_url_source: ['provider'], web_url_effective: WEB }, { web_url_source: 'provider' }, { web_url_effective: WEB }]) {
+    const { web_url_effective: _e, web_url_source: _s, ...plain } = WU_ROWS[0];
+    assert.equal(P.webUrlInfo({ ...plain, ...odd }), null, JSON.stringify(odd));
+  }
+});
+
+test('TestWebUrlOldServerAnswerRendersAsBefore', async () => {
+  const old = await mountProviders();
+  assert.equal(wuLines(old.root).length, 0);
+  // the same rows with source "default" render exactly the same
+  const withDefault = PROVIDERS.providers.map((p) => ({ ...p, web_url: '', web_url_effective: p.base_url, web_url_source: 'default' }));
+  const now = await mountProviders({ '/api/v1/providers': { providers: withDefault } });
+  assert.equal(text(now.root), text(old.root));
+  assert.equal(findAll(now.root, () => true).length, findAll(old.root, () => true).length);
+});
+
+test('TestWebUrlHostileStringsStayText', async () => {
+  const H = '<img src=x onerror=alert(1)> javascript:alert(1)';
+  const rows = [{ ...WU_ROWS[0], web_url: H, web_url_effective: H }, { ...WU_ROWS[1], id: 'gl-h', web_url_effective: '"><script>1</script>' + SECRET }];
+  const ctx = await mountProviders({ '/api/v1/providers': { providers: rows } });
+  assert.equal(findAll(ctx.root, (e) => ['IMG', 'SCRIPT', 'IFRAME', 'B'].includes(e.tagName)).length, 0);
+  assert.ok(text(ctx.root).includes(H) && text(ctx.root).includes('"><script>1</script>'));
+  for (const e of findAll(ctx.root, () => true)) {
+    for (const [k, v] of e.attrs) assert.ok(!/onerror|javascript:|<img|SERVER-WORDS|<script/.test(k + '=' + v), 'attribute ' + k + ' carries server text: ' + v);
+  }
+  // the edit form: the hostile config value only as text in the help line
+  await editRow(ctx, 'gl2-admin');
+  assert.equal(findAll(ctx.root, (e) => ['IMG', 'SCRIPT'].includes(e.tagName)).length, 0);
+  assert.ok(text(byData(ctx.root, 'web-hint', 'config')[0]).includes('"><script>1</script>'));
+});
+
+test('TestWebUrlEchoMismatchStopsBeforeSigning', async () => {
+  const cases = {
+    // an older server: four fields echoed (no web_url), its own consistent hash
+    'four fields': async (b) => {
+      const r = await proposeFor(b);
+      const { web_url: _w, ...f } = r.fields;
+      const canon = '{"action":"set_provider","fields":{' + Object.keys(f).sort().map((k) => JSON.stringify(k) + ':' + JSON.stringify(f[k])).join(',') + '},"subject":' + JSON.stringify(b.subject) + '}';
+      return { ...r, fields: f, change: createHash('sha256').update(canon).digest('hex') };
+    },
+    // another web address echoed, with a hash that matches it
+    'other web_url': async (b) => { const r = await proposeFor(b); const f = { ...r.fields, web_url: 'http://evil.example' }; return { ...r, fields: f, change: await P.computeChange(b.action, b.subject, f) }; },
+    // the right fields, a hash of other ones
+    'hash of other': async (b) => { const r = await proposeFor(b); return { ...r, change: await P.computeChange(b.action, b.subject, { ...r.fields, web_url: '' }) }; },
+  };
+  for (const [name, fn] of Object.entries(cases)) {
+    const ctx = await mountWU({ 'POST /api/v1/providers/propose': fn });
+    await openProviderForm(ctx, GOOD_PROVIDER);
+    byId(ctx.root, 'pv-web').value = WEB;
+    go(ctx);
+    await until(() => byData(ctx.root, 'warn', 'mismatch').length > 0 || !!signBtn(ctx), name);
+    assert.equal(byData(ctx.root, 'warn', 'mismatch').length, 1, name);
+    assert.equal(signBtn(ctx), undefined, name);
+    assert.equal(auth.gets.length, 0, name);
+    assert.equal(posts(ctx, '/api/v1/providers/apply').length, 0, name);
+  }
 });
