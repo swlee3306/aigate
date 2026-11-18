@@ -1,8 +1,11 @@
 package registrymsg
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/netip"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -236,6 +239,19 @@ func ValidName(s string) bool { return nameRE.MatchString(s) }
 // leading zero (docs/55 X-D1). 100 or more is never signed: such a group is
 // too large to bound exactly.
 func ValidExpectedCount(s string) bool { return expectedCountRE.MatchString(s) }
+
+// ValidSHA256 reports whether s is a SHA-256 as lowercase hex (64 digits).
+func ValidSHA256(s string) bool { return hashRE.MatchString(s) }
+
+// RegisteredSHA256 is delete_group's registered_sha256 (docs/56 Y-D1): the
+// SHA-256 (lowercase hex) of the project ids sorted bytewise and joined by
+// "\n". No id gives the hash of the empty input. ids is not modified.
+func RegisteredSHA256(ids []string) string {
+	sorted := append([]string(nil), ids...)
+	sort.Strings(sorted)
+	h := sha256.Sum256([]byte(strings.Join(sorted, "\n")))
+	return hex.EncodeToString(h[:])
+}
 
 // ValidGroupPath reports whether s is a slash-separated group path of 1 to
 // MaxGroupDepth segments, each a ValidName, with no leading, trailing or
