@@ -768,6 +768,10 @@ test('TestCloneRetryButtonNoSignature', async () => {
   click(signBtn(ctx));
   await until(() => byLabel(ctx.root, '다시 복제').length === 1, 'retry button');
   assert.ok(text(ctx.root).includes(P.CLONE_TEXT.host_not_pinned), 'the fixed sentence of the code, not the server\'s');
+  // docs/58 phase 4: the wizard does not open the project by itself while the clone needs attention; the button is there
+  await ctx.settle();
+  assert.deepEqual(ctx.nav, [], 'the result screen stays');
+  assert.equal(byLabel(ctx.root, '프로젝트 보기').length, 1);
   const gets = auth.gets.length;
   const btn = byLabel(ctx.root, '다시 복제')[0];
   click(btn); click(btn); click(btn);

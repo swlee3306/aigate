@@ -8,9 +8,9 @@
 import {
   el, clear, inline, idOf, errorPane, findHostile, sanitize,
 } from '../render.js';
-import { registerView } from '../router.js';
+import { registerView, PROJECT_ID_RE } from '../router.js';
 import { replaceContent } from '../shell.js';
-import { skeleton } from '../ui.js';
+import { skeleton, routeQuery } from '../ui.js';
 
 // MaxPromptBytes of the server (api.MaxPromptBytes): UTF-8 bytes, headers included.
 export const PROMPT_MAX_BYTES = 64 * 1024;
@@ -203,6 +203,14 @@ function renderNewForm(env) {
   h.repo = el('select', { id: 'f-repo', 'data-focus-key': 'repo', on: { change: () => { setBaseFromRepo(); recompute(); syncRepo(); } } },
     repos.map((r) => el('option', { value: r.path }, repoLabel(r.path))));
   h.repo.value = repos[0].path;
+  // docs/58 phase 4: #/tasks/new?project=<id> chooses the repository of that project. The project's folder path (from the
+  // registry) is the same real path as a repository of the list; when it is not in the list nothing is chosen and the note says so.
+  const pre = env.preselect && typeof env.preselect.id === 'string' ? env.preselect : null;
+  const preRepo = pre && typeof pre.path === 'string' ? repoByPath(pre.path) : null;
+  if (preRepo) h.repo.value = preRepo.path;
+  const preNote = pre === null ? null : preRepo
+    ? '프로젝트 ' + sanitize(pre.id) + '의 저장소를 골랐습니다'
+    : '프로젝트 ' + sanitize(pre.id) + '의 저장소를 이 목록에서 찾지 못했습니다. 직접 고르세요';
   h.base = el('input', {
     type: 'text', id: 'f-base', autocomplete: 'off', spellcheck: 'false', maxlength: '200', class: 'mono',
     'data-focus-key': 'base', on: { input: () => recompute(), change: () => recompute() },
@@ -457,7 +465,7 @@ function renderNewForm(env) {
       ]),
       el('div', { class: 'ui-section' }, [
         el('h2', {}, '어디에'),
-        labeled('f-repo', '저장소', h.repo),
+        labeled('f-repo', '저장소', h.repo, preNote),
         el('div', { class: 'field' }, [
           el('label', { for: 'f-base' }, '기준 커밋(base)'),
           h.base,
@@ -510,8 +518,14 @@ export async function newView(ctx) {
     if (busy) return;
     busy = true;
     try {
-      const [repos, policy] = await Promise.all([ctx.get('/api/v1/repos'), ctx.get('/api/v1/policy')]);
+      // docs/58 phase 4: ?project=<id> also reads the registry (a read; a failure only means no preselection)
+      const want = routeQuery().get('project');
+      const wantId = typeof want === 'string' && PROJECT_ID_RE.test(want) ? want : null;
+      const [repos, policy, reg] = await Promise.all([ctx.get('/api/v1/repos'), ctx.get('/api/v1/policy'),
+        wantId === null ? null : ctx.get('/api/v1/projects/registry').catch(() => null)]);
       if (ctx.signal && ctx.signal.aborted) return;
+      const proj = wantId !== null && reg && Array.isArray(reg.projects) ? reg.projects.find((p) => p && typeof p === 'object' && p.id === wantId) : null;
+      const preselect = wantId === null ? null : { id: wantId, path: proj && typeof proj.path === 'string' ? proj.path : null };
       if (cleanRepos(repos).length === 0) {
         replaceContent(ctx.root, el('div', { class: ['panel', 'canvas'] }, [
           el('h1', { id: 'h-new' }, '새 작업'),
@@ -520,7 +534,7 @@ export async function newView(ctx) {
         ]));
         return;
       }
-      replaceContent(ctx.root, renderNewForm({ repos, policy, get: ctx.get, post: ctx.post, navigate, signal: ctx.signal }));
+      replaceContent(ctx.root, renderNewForm({ repos, policy, preselect, get: ctx.get, post: ctx.post, navigate, signal: ctx.signal }));
     } catch (err) {
       if (ctx.signal && ctx.signal.aborted) return;
       const pane = errorPane(err, '#/tasks', '← 작업 목록');

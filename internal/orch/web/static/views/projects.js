@@ -909,7 +909,10 @@ export function createProjectsController(ctx, opts) {
         openLinkForm(want.provider, want.path);
         return;
       }
-      rp.note = why;
+      queryRepos();
+      rp.note = why; // after queryRepos (it clears the note): the picker opens with the reason
+      paintRepos();
+      return;
     }
     queryRepos();
   }

@@ -1043,3 +1043,66 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-tab { transition: none; }
 }
 /* ---- end docs/58 phase 3 ---- */
+
+/* ---- docs/58 phase 4: project screen, add wizard, task filters, clickable project rows ---- */
+/* the project list: a row opens the project (the id is a real link; a click elsewhere on the row goes there too) */
+.ptable tr.ui-row-link { cursor: pointer; }
+.ptable tr.ui-row-link:hover > td { background: var(--raised-2); }
+.ui-idlink { display: inline-block; max-width: 100%; color: var(--text); font-weight: 600; text-decoration: none; }
+.ui-idlink:hover { text-decoration: underline; }
+/* project screen */
+.ui-crumb { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.ui-project > .ui-section { margin-top: var(--sp-5); }
+.ui-project > .ui-page-head + .ui-section, .ui-project > .note + .ui-section { margin-top: var(--sp-5); }
+.ui-project > .ui-added { margin: 0 0 var(--sp-4); background: var(--accent-bg); }
+.ui-project > .ui-added p { margin: 0; }
+.ui-ptasks { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
+.ui-ptask { display: grid; grid-template-columns: 72px 128px minmax(0, 1fr) 96px; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); background: var(--raised); border-radius: var(--r-sm); min-width: 0; }
+.ui-ptask .ui-time { text-align: right; color: var(--muted); }
+.ui-ptask-text { min-width: 0; }
+.ui-clamp-1 { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ui-linkbtn { margin: 0; padding: 0; border: 0; background: none; color: var(--blue); font: inherit; cursor: pointer; }
+.ui-linkbtn:hover { text-decoration: underline; }
+.ui-switches { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-2); }
+.ui-switch { display: grid; grid-template-columns: minmax(0, 1fr) 96px minmax(0, auto) auto; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); background: var(--raised); border-radius: var(--r-sm); min-width: 0; }
+.ui-switch-name { min-width: 0; font-weight: 600; overflow-wrap: break-word; }
+.ui-switch .chip { justify-self: start; }
+.ui-switch-why { margin: 0; color: var(--amber); }
+.ui-switch-btn { grid-column: 4; justify-self: end; }
+.ui-switch-btn > .btn { min-width: 96px; }
+.ui-repo-actions { margin-top: var(--sp-3); }
+.ui-danger-zone { padding: var(--sp-4); border: 1px solid var(--red-bg); border-radius: var(--r-md); }
+.ui-danger-zone > h2 { color: var(--red); }
+.ui-danger-zone > .note { margin: var(--sp-2) 0 0; }
+/* add wizard: three source cards */
+.ui-source-cards { list-style: none; margin: 0 0 var(--sp-4); padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-4); }
+.ui-source-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); width: 100%; height: 100%; margin: 0; padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.ui-source-card:hover:not([disabled]) { background: var(--raised-2); border-color: var(--accent); }
+.ui-source-card[disabled] { opacity: .6; cursor: default; }
+.ui-source-title { font-size: var(--fs-lg); font-weight: 600; }
+.ui-source-text { color: var(--muted); overflow-wrap: break-word; }
+/* task list: the state chips, the project select and the search share the toolbar */
+.ui-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
+.ui-filters { align-items: center; }
+.ui-filter-select, .ui-filter-search { min-width: 0; max-width: 100%; }
+.ui-filter-select { width: 192px; }
+.ui-filter-search { width: 224px; }
+@media (max-width: 760px) {
+  .ui-ptask { grid-template-columns: auto minmax(0, 1fr); }
+  .ui-ptask .chip { justify-self: start; }
+  .ui-ptask-text { grid-column: 1 / -1; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .ui-ptask .ui-time { grid-column: 1 / -1; text-align: left; }
+  .ui-switch { grid-template-columns: minmax(0, 1fr) auto; }
+  .ui-switch-why { grid-column: 1 / -1; }
+  .ui-switch-btn { grid-column: 1 / -1; justify-self: start; }
+  .ui-filters { width: 100%; }
+  .ui-filter-select, .ui-filter-search { width: 100%; flex: 1 1 100%; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .ui-source-card, .ui-switch-btn > .btn, .ui-linkbtn, .ui-filter-select, .ui-filter-search { min-height: 44px; }
+  .ui-linkbtn { display: inline-flex; align-items: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-source-card { transition: none; }
+}
+/* ---- end docs/58 phase 4 ---- */
