@@ -888,10 +888,6 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 /* ---- phase 7: repo picker ---- */
 /* docs/54 R-D1: 프로젝트 추가 has two source tabs (서버 폴더 = the form as before, 제공자 저장소 = a list of the
    provider's repositories to pick from). Tokens only; no new movement (nothing to switch off for reduced motion). */
-.ui-rp-tabs { display: flex; gap: var(--sp-1); margin: 0 0 var(--sp-4); border-bottom: 1px solid var(--line); }
-.ui-rp-tab { border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; padding: var(--sp-2) var(--sp-3); cursor: pointer; }
-.ui-rp-tab:hover { color: var(--text); }
-.ui-rp-tab.is-on { color: var(--text); border-bottom-color: var(--accent); }
 .ui-rp-panel { min-width: 0; }
 .ui-rp-panel > .note { margin: 0 0 var(--sp-3); }
 .ui-rp-panel > .ui-skel-group { margin-bottom: var(--sp-4); }
@@ -913,12 +909,10 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-rp-panel > .ui-pager { margin: var(--sp-3) 0; }
 .ui-rp-foot { margin-top: var(--sp-4); }
 @media (max-width: 760px), (pointer: coarse) {
-  .ui-rp-tab { min-height: 44px; }
   .ui-rp-search { font-size: var(--fs-lg); min-height: 44px; }
 }
 @media (max-width: 639px) {
   .ui-rp-tools { grid-template-columns: minmax(0, 1fr); }
-  .ui-rp-tabs > .ui-rp-tab { flex: 1 1 0; }
   .ui-rp-pick { grid-template-columns: minmax(0, 1fr); }
   .ui-rp-badges { justify-content: flex-start; }
 }

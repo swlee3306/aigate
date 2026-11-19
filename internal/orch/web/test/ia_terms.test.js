@@ -73,8 +73,6 @@ const ALLOW_WONGYEOK = [
 ];
 const ALLOW_PRMR = [
   ['views/projects.js', 'PR 만들기', 'SWITCH_LABELS.pr = the Go switchLabels name of the switch (pinned by TestConstantsAgreeWithWeb)'],
-  ['views/projects.js', 'PR·AI 리뷰', 'the column of that switch family'],
-  ['views/projects.js', 'PR ', 'the row summary of that switch ("PR 켜짐")'],
   ['views/task.js', 'PR 만들기', 'names the switch (MR_SWITCH_TEXT)'],
   ['views/task.js', 'GitHub에서 병합 요청(PR)', 'provider-specific link label'],
   ['views/task.js', 'GitLab에서 병합 요청(MR)', 'provider-specific link label'],
@@ -157,19 +155,27 @@ test('TestIATokenRowsSay토큰삭제', async () => {
   ctx.leave();
 });
 
-test('TestIAProjectRowMenuSays프로젝트삭제And저장소연결', async () => {
+test('TestIAProjectScreenAndRowMenuSay프로젝트삭제And저장소연결', async () => {
   const P = await import('../static/views/projects.js');
   const { openMenu, menuItem } = await import('./menu-helpers.js');
   const ctx = fakeCtx({ '/api/v1/projects/registry': fx('projects-registry.json'), '/api/v1/settings/tokens': fx('tokens-list.json'), '/api/v1/auth/signers': { signers: [] } }, { session: SESSION });
   P.projectsView(ctx);
-  await until(() => byLabel(ctx.root, '프로젝트 추가').length > 0, 'projects');
+  await until(() => findAll(ctx.root, (e) => e.tagName === 'A' && e.getAttribute('data-focus-key') === 'add').length > 0, 'projects');
   await ctx.settle();
-  // calc has no repository: 저장소 연결 under the 저장소 section, and the delete item names the project
-  assert.ok(menuItem(ctx.root, 'calc', '저장소 연결'));
+  // docs/58 phase 4: the row menu holds the deletion only, and the delete item names the project
   assert.ok(menuItem(ctx.root, 'calc', '프로젝트 삭제…'));
+  assert.equal(menuItem(ctx.root, 'calc', '저장소 연결'), undefined, '저장소 연결 moved to the project screen');
   const m = openMenu(ctx.root, 'calc');
   const groups = findAll(m, (e) => e.getAttribute('role') === 'group').map((g) => g.getAttribute('aria-label'));
   assert.ok(groups.includes('프로젝트 삭제') && !groups.includes('삭제'), groups.join('|'));
   assert.ok(!text(m).includes('원격'), text(m));
   ctx.leave();
+  // calc has no repository: its project screen has 저장소 연결, and the danger zone names the project
+  const { mountDetail } = await import('./project-mounts.js');
+  const d = await mountDetail(fakeCtx({ '/api/v1/projects/registry': fx('projects-registry.json') }, { session: SESSION }), 'calc');
+  const names = findAll(d.root, (e) => e.tagName === 'BUTTON').map((b) => b.textContent.replace(/\s+/g, ' ').trim());
+  assert.ok(names.includes('저장소 연결 (calc)'), names.join('|'));
+  assert.ok(names.includes('프로젝트 삭제… (calc)') && names.includes('등록 정보만 지우기… (calc)'), names.join('|'));
+  assert.ok(!findAll(d.root, (e) => e.tagName === 'BUTTON').some((b) => /^삭제/.test(b.textContent.trim())), 'no bare 삭제');
+  d.leave();
 });

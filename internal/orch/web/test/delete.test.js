@@ -5,6 +5,7 @@ import { webcrypto, createHash } from 'node:crypto';
 import { findAll } from './dom-stub.js';
 import { menuItem } from './menu-helpers.js';
 import { fakeCtx, apiError } from './fake-ctx.js';
+import { listReady, mountDetail } from './project-mounts.js';
 
 // W3f (Task F4): the deletion screens. Golden facts come from Go (fixtures/w3f-vectors.json and
 // w3c-error-codes.json, both written from the real code). Written ALONGSIDE delete.js (not red-first);
@@ -178,9 +179,12 @@ const fkey = (ctx, k) => byTag(ctx.root, 'button').find((b) => b.getAttribute('d
 async function mountProjects(over) {
   const ctx = ctxFor(over);
   PR.projectsView(ctx);
-  await until(() => byLabel(ctx.root, '새 프로젝트 만들기').length > 0 || text(ctx.root).includes('불러오지 못했습니다'), 'projects list');
+  await until(() => listReady(ctx.root) || text(ctx.root).includes('불러오지 못했습니다'), 'projects list'); // docs/58 phase 4: 프로젝트 추가 is a link of the list head
   return ctx;
 }
+// docs/58 phase 4: the project screen (its 위험 구역 holds the same deletion; the clone button lives there too)
+async function mountProject(id, over) { return mountDetail(ctxFor(over), id); }
+const dz = (ctx, key) => findAll(ctx.root, (e) => e.tagName === 'BUTTON' && e.getAttribute('data-focus-key') === key)[0];
 async function openDelete(ctx, id) {
   click(menuItem(ctx.root, id, '프로젝트 삭제…')); // docs/44: in the row's menu
   await until(() => byData(ctx.root, 'choice').length > 0 || byData(ctx.root, 'choice', 'remote-not-offered').length > 0, 'choose screen');
@@ -260,12 +264,13 @@ test('TestDeleteMenuDisabledForBusy', async () => {
   // while the page is busy (a clone is running) the button is off, with the fixed reason in text
   let release;
   const gate = new Promise((r) => { release = r; });
-  const ctx2 = await mountProjects({ '/api/v1/projects/registry': REG({ projects: ROWS.map((r) => (r.id === 'mine' ? { ...r, cloned: false } : r)) }), 'POST /api/v1/projects/mine/clone': async () => { await gate; return { cloned: true }; } });
-  click(menuItem(ctx2.root, 'mine', '다시 복제'));
-  await until(() => menuItem(ctx2.root, 'toy', '프로젝트 삭제…').hasAttribute('disabled'), 'disabled while cloning');
-  const b2 = menuItem(ctx2.root, 'toy', '프로젝트 삭제…');
-  assert.equal(b2.getAttribute('aria-describedby'), 'del-busy-hint-toy', 'one hint per row');
-  assert.equal(text(byId(ctx2.root, 'del-busy-hint-toy')), D.DEL_TEXT.menuBusy);
+  const ctx2 = await mountProject('mine', { '/api/v1/projects/registry': REG({ projects: ROWS.map((r) => (r.id === 'mine' ? { ...r, cloned: false } : r)) }), 'POST /api/v1/projects/mine/clone': async () => { await gate; return { cloned: true }; } });
+  click(dz(ctx2, 'clone'));
+  await until(() => dz(ctx2, 'delete').hasAttribute('disabled'), 'disabled while cloning');
+  const b2 = dz(ctx2, 'delete');
+  assert.equal(b2.getAttribute('aria-describedby'), 'del-busy-hint', 'the one hint of the project screen');
+  assert.equal(text(byId(ctx2.root, 'del-busy-hint')), D.DEL_TEXT.menuBusy);
+  for (const k of ['delete-local', 'delete-remote']) if (dz(ctx2, k)) assert.ok(dz(ctx2, k).hasAttribute('disabled'), k);
   click(b2);
   assert.equal(byData(ctx2.root, 'choice').length, 0, 'a click on a disabled button opens nothing');
   release();
@@ -875,19 +880,17 @@ test('TestNoEmptyNotesAndUniqueDescribedByIds', async () => {
   assert.equal(new Set(ids).size, ids.length, 'ids are unique');
   let release;
   const gate = new Promise((r) => { release = r; });
-  const c3 = await mountProjects({ '/api/v1/projects/registry': REG({ projects: ROWS.map((r) => (r.id === 'mine' ? { ...r, cloned: false } : r)) }), 'POST /api/v1/projects/mine/clone': async () => { await gate; return { cloned: true }; } });
-  click(menuItem(c3.root, 'mine', '다시 복제'));
-  await until(() => menuItem(c3.root, 'toy', '프로젝트 삭제…').hasAttribute('disabled'), 'disabled');
-  // docs/44: one row menu is open at a time, so each row's hint is checked with its own menu open
-  for (const id of ['mine', 'toy']) {
-    const b = menuItem(c3.root, id, '프로젝트 삭제…');
-    const all = findAll(c3.root, (e) => e.hasAttribute('id')).map((e) => e.getAttribute('id'));
-    assert.equal(new Set(all).size, all.length, 'one hint per row, unique ids even while busy');
-    const d = b.getAttribute('aria-describedby');
+  const c3 = await mountProject('mine', { '/api/v1/projects/registry': REG({ projects: ROWS.map((r) => (r.id === 'mine' ? { ...r, cloned: false } : r)) }), 'POST /api/v1/projects/mine/clone': async () => { await gate; return { cloned: true }; } });
+  click(dz(c3, 'clone'));
+  await until(() => dz(c3, 'delete').hasAttribute('disabled'), 'disabled');
+  // docs/58 phase 4: the project screen has one hint, shared by its deletion buttons (unique ids even while busy)
+  const all = findAll(c3.root, (e) => e.hasAttribute('id')).map((e) => e.getAttribute('id'));
+  assert.equal(new Set(all).size, all.length, 'unique ids even while busy');
+  for (const k of ['delete', 'delete-local']) {
+    const d = dz(c3, k).getAttribute('aria-describedby');
     assert.ok(d && all.includes(d), 'describedby ' + d + ' exists');
   }
-  // the orphan button is off as well while a clone runs
-  for (const b of byLabel(c3.root, '기록 지우기')) assert.equal(b.hasAttribute('disabled'), true);
+  // the list's orphan button is off while a clone runs is no longer reachable: the clone button lives on the project screen
   release();
 });
 

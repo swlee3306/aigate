@@ -600,19 +600,19 @@ test('TestGroupMenuLeadsToFilledInFormsAndCopies', async () => {
   await openGl(ctx);
   click(menuBtn('team/sub', 'project'));
   assert.equal(drawer(), undefined);
-  assert.deepEqual(ctx.nav, ['#/projects?newproject=1&provider=gl&group=team%2Fsub']);
+  assert.deepEqual(ctx.nav, ['#/projects/add?source=new&provider=gl&group=team%2Fsub']); // docs/58 phase 4: the wizard's address
   ctx.leave();
   // 하위 그룹 만들기
   ctx = await mount();
   await openGl(ctx);
   click(menuBtn('team/sub', 'subgroup'));
-  assert.deepEqual(ctx.nav, ['#/projects?newgroup=1&provider=gl&parent=team%2Fsub']);
+  assert.deepEqual(ctx.nav, ['#/projects/add?source=new&provider=gl&parent=team%2Fsub']);
   ctx.leave();
   // the fixed foot: 새 그룹 만들기 (top level)
   ctx = await mount();
   await openGl(ctx);
   click(byLabel(drawer(), '새 그룹 만들기')[0]);
-  assert.deepEqual(ctx.nav, ['#/projects?newgroup=1&provider=gl']);
+  assert.deepEqual(ctx.nav, ['#/projects/add?source=new&provider=gl&parent=']);
   assert.equal(ctx.posts.length, 0);
   ctx.leave();
   // 경로 복사: the clipboard, else the path is selected and the panel says so

@@ -368,6 +368,16 @@ export function makeDelete(ctx, host) {
     host.paint();
   };
 
+  // startWith: the same as start, then straight to what the person named on the project screen (docs/58 phase 4:
+  // "등록 정보만 지우기", "저장소 삭제"). The preview, the facts and the signature that follow are the same ones.
+  api.startWith = (row, choice) => {
+    if (api.busy) return;
+    api.start(row);
+    if (d.step !== 'choose') return;
+    if (choice !== ACTION_REMOVE_PROJECT && choice !== ACTION_DELETE_REMOTE_REPO) return; // anything else stays on the choices
+    pickChoice(choice, false);
+  };
+
   api.startOrphan = (o, kind) => {
     if (api.busy || !isObj(o) || typeof o.provider !== 'string' || !PROVIDER_ID_RE.test(o.provider) || !validOrphanProject(o.project)) return;
     reset();

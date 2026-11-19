@@ -1404,17 +1404,18 @@ export function groupDelRequest(phase, sent, signed) {
   return { path: base + 'apply', body: { ...own, change: signed.change, request: signed.request, issued: signed.issued, signature: signed.signature }, timeoutMs: GROUP_DELETE_APPLY_TIMEOUT_MS };
 }
 
-// The addresses of the projects screen that open a form already filled in (docs/53 W-D4; projects.js reads
-// them). Built only from a checked provider id and group path; null otherwise.
+// The addresses of the add wizard that open a form already filled in (docs/53 W-D4, docs/58 phase 4; projects.js
+// reads them with parseAddQuery). Built only from a checked provider id and group path; null otherwise.
+// (The old #/projects?newproject=1&... addresses are translated to these by router.js.)
 export function newProjectHash(provider, group) {
   if (!PROVIDER_ID_RE.test(provider) || !validOwnerField(group)) return null;
-  return '#/projects?newproject=1&provider=' + encodeURIComponent(provider) + '&group=' + encodeURIComponent(group);
+  return '#/projects/add?source=new&provider=' + encodeURIComponent(provider) + '&group=' + encodeURIComponent(group);
 }
 export function newGroupHash(provider, parent) {
   if (!PROVIDER_ID_RE.test(provider)) return null;
-  if (parent === undefined || parent === '') return '#/projects?newgroup=1&provider=' + encodeURIComponent(provider);
+  if (parent === undefined || parent === '') return '#/projects/add?source=new&provider=' + encodeURIComponent(provider) + '&parent=';
   if (!validGroupPath(parent) || parent.split('/').length >= MAX_GROUP_DEPTH) return null;
-  return '#/projects?newgroup=1&provider=' + encodeURIComponent(provider) + '&parent=' + encodeURIComponent(parent);
+  return '#/projects/add?source=new&provider=' + encodeURIComponent(provider) + '&parent=' + encodeURIComponent(parent);
 }
 
 // countText: what a 개수 보기 answer says on its row.
@@ -2527,7 +2528,7 @@ export function providersView(ctx) {
         next
           ? el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'gv-after', on: { click: () => groupsAfterSave(s.subject) } }, '그룹 보기')
           : null,
-        next ? el('a', { class: 'btn', href: '#/projects', 'data-focus-key': 'next-project' }, '프로젝트 추가') : null,
+        next ? el('a', { class: 'btn', href: '#/projects/add', 'data-focus-key': 'next-project' }, '프로젝트 추가') : null,
       ]),
     ]);
   }

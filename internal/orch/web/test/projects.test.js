@@ -5,6 +5,7 @@ import { createHash, webcrypto } from 'node:crypto';
 import { findAll } from './dom-stub.js';
 import { menuItem } from './menu-helpers.js';
 import { fakeCtx, apiError } from './fake-ctx.js';
+import { mountAdd, openSource, cardsReady, listReady, mountDetail } from './project-mounts.js';
 
 const fxURL = (n) => new URL('./fixtures/' + n, import.meta.url);
 const fx = (n) => JSON.parse(readFileSync(fxURL(n), 'utf8'));
@@ -87,7 +88,7 @@ const SESSION = { principal: 'phone', kind: 'session', expires: '2026-11-10T00:0
 
 // mount builds the real view on a fake ctx. `over` replaces routes. A route
 // function gets (body, opts); every call is recorded on ctx.calls / ctx.posts.
-async function mount(over, extra) {
+function buildCtx(over, extra) {
   const events = (auth && auth.events) || [];
   const routes = {
     '/api/v1/projects/registry': REGISTRY,
@@ -100,14 +101,25 @@ async function mount(over, extra) {
     'POST /api/v1/projects/apply': () => { events.push('apply'); return APPLIED; },
     ...(over || {}),
   };
-  const ctx = fakeCtx(routes, { session: SESSION, ...(extra || {}) });
+  return fakeCtx(routes, { session: SESSION, ...(extra || {}) });
+}
+// docs/58 phase 4: registering a folder is a source of the add wizard (the flow and its screens are the same as
+// they were on the list); the list and the project screen are mounted for the tests of what those draw.
+async function mount(over, extra) {
+  return mountAdd(buildCtx(over, extra));
+}
+async function mountList(over, extra) {
+  const ctx = buildCtx(over, extra);
   P.projectsView(ctx);
-  await until(() => byLabel(ctx.root, '프로젝트 추가').length > 0 || text(ctx.root).includes('불러오지 못했습니다'), 'list');
+  await until(() => listReady(ctx.root) || text(ctx.root).includes('불러오지 못했습니다'), 'list');
   return ctx;
+}
+async function mountProject(id, over, extra) {
+  return mountDetail(buildCtx(over, extra), id);
 }
 
 async function openForm(ctx) {
-  click(byLabel(ctx.root, '프로젝트 추가')[0]);
+  openSource(ctx, 'folder');
   await until(() => byId(ctx.root, 'p-cand'), 'form');
 }
 async function toConfirm(ctx, o) {
@@ -118,6 +130,8 @@ async function toConfirm(ctx, o) {
   await until(() => !!byId(ctx.root, 'h-says') || findAll(ctx.root, (e) => e.getAttribute('data-warn') === 'mismatch').length > 0, 'confirm');
   await ctx.settle();
 }
+// docs/58 phase 4: the AI-transfer toggle is a button of the project screen (it was an item of the row menu)
+const aiToggle = (ctx, label) => findAll(ctx.root, (e) => e.tagName === 'BUTTON' && e.getAttribute('data-focus-key') === 'toggle-ai' && (label === undefined || text(e).replace(/\s+/g, ' ').trim().startsWith(label)))[0];
 const signBtn = (ctx) => byLabel(ctx.root, '패스키로 승인')[0];
 async function waitSignable(ctx) {
   await until(() => !!signBtn(ctx), 'sign button');
@@ -159,10 +173,13 @@ test('TestComputeChangeMatchesGoVector', async () => {
 test('TestProjectsListRendersAsText', async () => {
   const hostile = { id: SECRET, path: 'javascript:alert(1)', kind: '<b>x</b>', ai_context: true, gitlab: { project: SECRET, project_id: null }, auto_merge: { enabled: false } };
   const reg = { ...REGISTRY, projects: [...REGISTRY.projects, hostile] };
-  const ctx = await mount({ '/api/v1/projects/registry': reg });
+  const ctx = await mountList({ '/api/v1/projects/registry': reg });
   const all = findAll(ctx.root, () => true);
-  assert.equal(findAll(ctx.root, (e) => ['IMG', 'SCRIPT', 'IFRAME', 'A'].includes(e.tagName)).length, 0);
-  assert.equal(findAll(ctx.root, (e) => e.hasAttribute('href') || e.hasAttribute('src')).length, 0, 'no href/src at all');
+  assert.equal(findAll(ctx.root, (e) => ['IMG', 'SCRIPT', 'IFRAME'].includes(e.tagName)).length, 0);
+  // docs/58 phase 4: the only links are fixed addresses: 프로젝트 추가 and one per well-formed id; never a value of the hostile row
+  const hrefs = findAll(ctx.root, (e) => e.hasAttribute('href')).map((e) => e.getAttribute('href'));
+  assert.deepEqual(hrefs.sort(), ['#/projects/add', '#/projects/calc', '#/projects/docs']);
+  assert.equal(findAll(ctx.root, (e) => e.hasAttribute('src')).length, 0, 'no src at all');
   for (const e of all) {
     for (const [k, v] of e.attrs) {
       assert.ok(!/onerror|javascript:|<img|evil/i.test(k + '=' + v), 'attribute ' + k + '=' + v);
@@ -176,11 +193,10 @@ test('TestProjectsListRendersAsText', async () => {
   assert.match(t, /<img src=x onerror=alert\(1\)>/, 'markup stays literal text');
   // ai_context shown for every row
   assert.match(t, /AI 전송 허용/);
-  // a hostile id can not be proposed: no toggle for that row
-  // docs/44: the toggles are items of the row menus; the hostile row has no ⋯ menu at all
+  // a hostile id gets no menu and no link (docs/58: the row menu holds the deletion only)
   assert.equal(buttons(ctx.root).filter((b) => b.getAttribute('aria-haspopup') === 'menu').length, 2, 'a menu for the two well-formed rows only');
-  const toggles = ['docs', 'calc'].map((id) => menuItem(ctx.root, id, 'AI 전송')).filter(Boolean);
-  assert.equal(toggles.length, 2);
+  assert.equal(['docs', 'calc'].map((id) => menuItem(ctx.root, id, 'AI 전송')).filter(Boolean).length, 0, 'no AI toggle in the list any more');
+  assert.equal(['docs', 'calc'].map((id) => menuItem(ctx.root, id, '프로젝트 삭제')).filter(Boolean).length, 2, 'the deletion stays in the row menu');
   // read-only GitLab / auto merge placeholders
   assert.match(t, /team\/docs/);
   assert.match(t, /자동 병합/);
@@ -270,8 +286,8 @@ test('TestConfirmShowsEveryFieldBeingChanged', async () => {
   assert.match(text(emph[0]), /OpenAI/);
   assert.match(t2, /\[중요\]/);
   // a toggle shows the project, the flag and the new value
-  const tg = await mount();
-  click(menuItem(tg.root, 'docs', 'AI 전송 켜기'));
+  const tg = await mountProject('docs');
+  click(aiToggle(tg, 'AI 전송 켜기'));
   await until(() => /AI 전송 허용: 예/.test(text(tg.root)), 'flag confirm');
   assert.match(text(tg.root), /프로젝트 ID: docs/);
   assert.match(text(tg.root), /바꿀 설정: AI 전송 허용/);
@@ -300,8 +316,8 @@ test('TestToggleAIContextGoesThroughSignature', async () => {
     prop.fields.value = value;
     prop.change = await P.computeChange('set_flag', row, prop.fields);
     prop.message = prop.message.replace(/subject: \S+/, 'subject: ' + row).replace(/change: [0-9a-f]{64}/, 'change: ' + prop.change);
-    const ctx = await mount({ 'POST /api/v1/projects/propose': () => { auth.events.push('propose'); return prop; } });
-    const btns = [menuItem(ctx.root, row, label)].filter(Boolean); // docs/44: the toggle is in the row's menu
+    const ctx = await mountProject(row, { 'POST /api/v1/projects/propose': () => { auth.events.push('propose'); return prop; } });
+    const btns = [aiToggle(ctx, label)].filter(Boolean); // docs/58 phase 4: the toggle is a button of the project screen
     assert.equal(btns.length, 1, label);
     click(btns[0]);
     await until(() => !!signBtn(ctx), 'sign');
@@ -434,6 +450,9 @@ test('TestNoStorageAndNoNavigateTrap', async () => {
     'navigator.storage', 'ctx.navigate', 'navigate(', 'location.hash', 'setLeaveGuard', 'confirm(', 'alert(', 'innerHTML', 'Date.now', 'new Date']) {
     assert.ok(!code.includes(bad), 'projects.js uses ' + bad);
   }
+  // docs/58 phase 4: the address is written through go.js only, and only to a project (a row click, a finished add)
+  const gos = [...code.matchAll(/goTo\(ctx, ([^)]*)\)/g)].map((m) => m[1]);
+  assert.deepEqual(gos, ["'#/projects/' + id + '?added=1'", "'#/projects/' + id"], 'the only two addresses projects.js writes');
   assert.ok(!/(?:^|[^.\w])(?:confirm|alert|prompt)\s*\(/.test(code));
   assert.ok(!/\.setAttribute\(/.test(code), 'attributes go through el()');
   const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -444,12 +463,12 @@ test('TestNoStorageAndNoNavigateTrap', async () => {
     assert.equal(ctx.navigate, undefined, 'the real app context has no navigate');
     await toConfirm(ctx);
     await waitSignable(ctx);
+    assert.deepEqual(ctx.nav, [], 'nothing writes location.hash before the change is done');
     click(signBtn(ctx));
     await until(() => /등록했습니다/.test(text(ctx.root)), 'done');
-    // back to the list from the result: still no navigate, no hash written
-    click(byLabel(ctx.root, '목록으로')[0]);
-    await until(() => byLabel(ctx.root, '프로젝트 추가').length === 1, 'list again');
-    assert.deepEqual(ctx.nav, [], 'the flow never writes location.hash');
+    // docs/58 phase 4: a finished add opens the new project; that is the only address the flow writes
+    await until(() => ctx.nav.length === 1, 'the new project opens');
+    assert.deepEqual(ctx.nav, ['#/projects/notes?added=1'], 'only the new project, a fixed address with the id this page sent');
     assert.equal(ctx.guard, null, 'no leave guard: there is no unsent input');
   } finally {
     if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage;
@@ -457,7 +476,9 @@ test('TestNoStorageAndNoNavigateTrap', async () => {
   }
   // wiring through the REAL router / shell
   assert.deepEqual(parseRoute('#/projects'), { name: 'projects', params: [] });
-  assert.deepEqual(parseRoute('#/projects/x'), { name: 'notfound', params: [] });
+  assert.deepEqual(parseRoute('#/projects/x'), { name: 'project', params: ['x'] }); // docs/58 phase 4: the project screen
+  assert.deepEqual(parseRoute('#/projects/add'), { name: 'projects-add', params: [] });
+  assert.deepEqual(parseRoute('#/projects/X'), { name: 'notfound', params: [] });
   assert.equal(navItem('projects'), 'projects');
   assert.equal(typeof getView('projects'), 'function');
   assert.match(src('app.js'), /VIEW_MODULES = \[[^\]]*'projects'/);
@@ -543,7 +564,7 @@ test('TestCandidatesAndFormValidation', async () => {
   assert.equal(posts(ctx, '/api/v1/projects/propose')[0].body.subject, 'web-site');
   // nothing to register: fixed note, no form submit button
   const none = await mount({ '/api/v1/projects/candidates': { candidates: [], kinds: ['docs'] } });
-  click(byLabel(none.root, '프로젝트 추가')[0]);
+  openSource(none, 'folder');
   await until(() => /등록할 수 있는 저장소가 없습니다/.test(text(none.root)), 'empty');
   assert.equal(byLabel(none.root, '변경 내용 확인').length, 0);
 });
@@ -606,19 +627,21 @@ test('TestProjectsConstantsAndPathRule', () => {
 const gate = () => { let release; const p = new Promise((r) => { release = r; }); return { p, release }; };
 
 test('TestReloadDuringProposeDoesNotLockUp', async () => {
+  // docs/58 phase 4: the project screen has no reload button; what stays true is that a second click while a
+  // proposal is out sends nothing, and that the page is usable again when the proposal arrives
   const g = gate();
-  const ctx = await mount({ 'POST /api/v1/projects/propose': async (body) => { await g.p; return proposalFor(body); } });
-  click(menuItem(ctx.root, 'docs', 'AI 전송 켜기'));
+  const ctx = await mountProject('docs', { 'POST /api/v1/projects/propose': async (body) => { await g.p; return proposalFor(body); } });
+  click(aiToggle(ctx, 'AI 전송 켜기'));
   await until(() => posts(ctx, '/api/v1/projects/propose').length === 1, 'propose started');
   const before = ctx.calls.filter((c) => c === '/api/v1/projects/registry').length;
-  // the reload button is disabled while a change is being proposed, and a click does nothing
-  const rb = byLabel(ctx.root, '목록 새로고침')[0];
-  assert.ok(rb.hasAttribute('disabled'), 'reload disabled while busy');
-  click(rb);
+  const tb = aiToggle(ctx);
+  assert.ok(tb.hasAttribute('disabled'), 'the toggle is disabled while busy');
+  click(tb);
   await sleep(20); // not ctx.settle(): the gated proposal is still pending
+  assert.equal(posts(ctx, '/api/v1/projects/propose').length, 1, 'a click while busy proposes nothing');
   assert.equal(ctx.calls.filter((c) => c === '/api/v1/projects/registry').length, before, 'no reload while busy');
   g.release();
-  await until(() => !!signBtn(ctx), 'confirmation after a reload attempt');
+  await until(() => !!signBtn(ctx), 'confirmation');
   assert.ok(!signBtn(ctx).hasAttribute('disabled'), 'busy cleared: the sign button is usable');
   click(signBtn(ctx));
   await until(() => posts(ctx, '/api/v1/projects/apply').length === 1, 'apply');
@@ -626,13 +649,11 @@ test('TestReloadDuringProposeDoesNotLockUp', async () => {
 
 test('TestSlowListLoadDoesNotBlockPropose', async () => {
   // a list load that is still running when a change is proposed must not
-  // cancel the proposal or leave the page busy
-  let n = 0;
+  // cancel the proposal or leave the page busy (the wizard draws its first step before the list is read)
   const g = gate();
-  const ctx = await mount({ '/api/v1/projects/registry': async () => { n++; if (n === 2) await g.p; return structuredClone(REGISTRY); } });
-  click(byLabel(ctx.root, '목록 새로고침')[0]); // load #2 hangs
-  await until(() => n === 2, 'slow load');
-  click(menuItem(ctx.root, 'docs', 'AI 전송 켜기'));
+  const ctx = await mount({ '/api/v1/projects/registry': async () => { await g.p; return structuredClone(REGISTRY); } });
+  await openForm(ctx);
+  click(byLabel(ctx.root, '변경 내용 확인')[0]);
   await until(() => !!signBtn(ctx), 'confirmation while the list load is pending');
   assert.ok(!signBtn(ctx).hasAttribute('disabled'));
   g.release();
@@ -647,7 +668,7 @@ test('TestCancelDuringProposeDropsConfirmation', async () => {
   click(byLabel(ctx.root, '변경 내용 확인')[0]);
   await until(() => posts(ctx, '/api/v1/projects/propose').length === 1, 'propose in flight');
   click(byLabel(ctx.root, '취소')[0]);
-  await until(() => byLabel(ctx.root, '프로젝트 추가').length === 1, 'back at the list');
+  await until(() => cardsReady(ctx.root), 'back at the first step');
   g.release();
   await ctx.settle();
   await sleep(20);
@@ -656,33 +677,35 @@ test('TestCancelDuringProposeDropsConfirmation', async () => {
   assert.equal(auth.gets.length, 0);
   // the page is not stuck busy: a new change can be proposed
   g.release();
-  click(menuItem(ctx.root, 'docs', 'AI 전송 켜기'));
+  await openForm(ctx);
+  click(byLabel(ctx.root, '변경 내용 확인')[0]);
   await until(() => !!signBtn(ctx), 'a fresh proposal works after the cancel');
 });
 
 test('TestSlowListAfterApplyIsNotPainted', async () => {
-  let data = structuredClone(REGISTRY);
+  // load #2 is the read right after the apply: it answers late with the OLD list; load #3 (the way back) is fresh
   let n = 0;
   const g = gate();
-  const ctx = await mount({
-    '/api/v1/projects/registry': async () => { n++; const snap = structuredClone(data); if (n === 2) await g.p; return snap; },
-    'POST /api/v1/projects/apply': () => { data.projects[0].ai_context = true; return APPLIED; },
+  const ctx = await mountProject('docs', {
+    '/api/v1/projects/registry': async () => {
+      n++;
+      const snap = structuredClone(REGISTRY);
+      if (n === 2) { await g.p; return snap; } // stale: docs still off
+      if (n >= 3) snap.projects[0].ai_context = true;
+      return snap;
+    },
   });
-  const aiOf = () => [...findAll(ctx.root, (e) => e.tagName === 'TR')].map((r) => text(r)).join('|');
-  // docs/44: the toggles are in the row menus now; the 'AI 전송 허용' column says which rows are on
-  const aiYes = () => findAll(ctx.root, (e) => e.getAttribute('data-label') === 'AI 전송 허용' && text(e) === '예').length;
-  click(byLabel(ctx.root, '목록 새로고침')[0]); // load #2 (old data) hangs
-  await until(() => n === 2, 'slow load');
-  click(menuItem(ctx.root, 'docs', 'AI 전송 켜기'));
+  const docsOn = () => findAll(ctx.root, (e) => e.getAttribute('data-switch') === 'ai_context' && e.getAttribute('data-state') === 'on').length === 1;
+  click(aiToggle(ctx, 'AI 전송 켜기'));
   await until(() => !!signBtn(ctx), 'confirm');
   click(signBtn(ctx));
   await until(() => /변경했습니다/.test(text(ctx.root)), 'result');
-  click(byLabel(ctx.root, '목록으로')[0]);
-  await until(() => aiYes() === 2, 'fresh list shows docs on');
+  click(byLabel(ctx.root, '프로젝트로 돌아가기')[0]);
+  await until(() => docsOn(), 'fresh page shows AI transfer on');
   g.release(); // the old load finishes last
   await ctx.settle();
   await sleep(20);
-  assert.equal(aiYes(), 2, 'stale list did not repaint: ' + aiOf());
+  assert.ok(docsOn(), 'the stale read did not repaint the page');
 });
 
 test('TestLongPathOnConfirmation', async () => {
@@ -702,15 +725,15 @@ test('TestLongPathOnConfirmation', async () => {
 });
 
 test('TestSetFlagConfirmationShowsPathAndOldToNew', async () => {
-  const on = await mount();
-  click(menuItem(on.root, 'docs', 'AI 전송 켜기')); // docs: off -> on
+  const on = await mountProject('docs');
+  click(aiToggle(on, 'AI 전송 켜기')); // docs: off -> on
   await until(() => !!signBtn(on), 'confirm');
   let t = text(on.root);
   assert.match(t, /프로젝트 ID: docs/);
   assert.match(t, /경로: \/home\/orch\/repos\/docs/);
   assert.match(t, /AI 전송 허용: 아니오 → 예/);
-  const off = await mount();
-  click(menuItem(off.root, 'calc', 'AI 전송 끄기')); // calc: on -> off
+  const off = await mountProject('calc');
+  click(aiToggle(off, 'AI 전송 끄기')); // calc: on -> off
   await until(() => !!signBtn(off), 'confirm');
   t = text(off.root);
   assert.match(t, /경로: \/home\/orch\/repos\/calc/);
@@ -739,8 +762,8 @@ test('TestPreviewMustAgreeWithAILine', async () => {
     assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, name);
   }
   // a set_flag whose sentences contradict the new value
-  const ctx = await mount({ 'POST /api/v1/projects/propose': async (body) => ({ ...(await proposalFor(body)), preview: PROP_FLAG_OFF.preview }) });
-  click(menuItem(ctx.root, 'docs', 'AI 전송 켜기'));
+  const ctx = await mountProject('docs', { 'POST /api/v1/projects/propose': async (body) => ({ ...(await proposalFor(body)), preview: PROP_FLAG_OFF.preview }) });
+  click(aiToggle(ctx, 'AI 전송 켜기'));
   await until(() => findAll(ctx.root, (e) => e.getAttribute('data-warn') === 'mismatch').length === 1, 'set_flag contradiction');
   assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0);
 });
@@ -761,8 +784,8 @@ test('TestListReloadedAfterCheckTheListErrors', async () => {
     assert.equal(n(), reload ? 2 : 1, code + ' reload');
     // the way back always shows a freshly read list
     const before = n();
-    click(byLabel(ctx.root, '목록으로')[0]);
-    await until(() => byLabel(ctx.root, '프로젝트 추가').length === 1, 'list after ' + code);
+    click(byLabel(ctx.root, '처음으로')[0]); // docs/58 phase 4: a failed add goes back to the first step of the wizard
+    await until(() => cardsReady(ctx.root), 'first step after ' + code);
     assert.equal(n(), before + 1, code + ': the way back reads the list again');
   }
 });

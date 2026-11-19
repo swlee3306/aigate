@@ -1,11 +1,12 @@
-// docs/42: project switches on the projects screen. Off is one confirmation line and
-// POST /projects/disable (no passkey); on is the signed set_flag flow; the policy limits are shown.
+// docs/42: project switches. Off is one confirmation line and POST /projects/disable (no passkey); on is the signed
+// set_flag flow; the policy limits are shown. docs/58 phase 4: the switches are buttons of the project screen
+// (they were items of the row menu of the list); the flows behind the buttons are the same.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { findAll } from './dom-stub.js';
-import { openMenu } from './menu-helpers.js';
+import { mountDetail } from './project-mounts.js';
 import { fakeCtx, apiError, doc } from './fake-ctx.js';
 
 const fx = (n) => JSON.parse(readFileSync(new URL('./fixtures/' + n, import.meta.url), 'utf8'));
@@ -83,30 +84,33 @@ async function mount(over, reg, opts = {}) {
   };
   const ctx = fakeCtx(routes, { session: SESSION });
   ctx.state = state;
-  P.projectsView(ctx);
-  await until(() => byLabel(ctx.root, '프로젝트 추가').length > 0, 'list');
+  await mountDetail(ctx, 'webapp');
   await ctx.settle();
-  // docs/44: the switches are items of the row's ⋯ menu, drawn only while it is open
-  if (opts.open !== false) openMenu(ctx.root, 'webapp');
   return ctx;
 }
 
-const switchDivs = (root) => findAll(root, (e) => e.getAttribute('data-switch') !== null && e.tagName === 'DIV');
+// the four switches (not the AI-transfer row) and the button of one
+const switchDivs = (root) => findAll(root, (e) => e.tagName === 'LI' && e.getAttribute('data-switch') !== null && e.getAttribute('data-switch') !== 'ai_context');
+const swBtn = (ctx, flag) => findAll(ctx.root, (e) => e.tagName === 'BUTTON' && e.getAttribute('data-focus-key') === 'sw-' + flag)[0];
+const stateOf = (ctx, flag) => findAll(ctx.root, (e) => e.tagName === 'LI' && e.getAttribute('data-switch') === flag)[0].getAttribute('data-state');
 
 test('TestSwitchesShownWithPolicyLimits', async () => {
   const ctx = await mount();
   const sw = switchDivs(ctx.root);
   assert.deepEqual(sw.map((d) => d.getAttribute('data-switch')), ['pr', 'review_openai', 'review_claude', 'review_codex'], 'only the linked row has switches');
   assert.deepEqual(sw.map((d) => d.getAttribute('data-state')), ['off', 'on', 'on', 'on']);
-  assert.equal(byLabel(ctx.root, 'PR 만들기: 꺼짐').length, 1);
-  assert.equal(byLabel(ctx.root, 'AI 리뷰: OpenAI: 켜짐').length, 1);
-  assert.equal(byLabel(ctx.root, 'AI 리뷰: Claude: 켜짐').length, 1);
+  // each row: the name (병합 요청 만들기 on this screen), a state badge and one button; the button says the next state
+  assert.deepEqual(sw.map((d) => text(findAll(d, (e) => (e.getAttribute('class') || '') === 'ui-switch-name')[0])), ['병합 요청 만들기', 'AI 리뷰: OpenAI', 'AI 리뷰: Claude', 'AI 리뷰: Codex']);
+  assert.deepEqual(sw.map((d) => text(findAll(d, (e) => e.tagName === 'SPAN' && (e.getAttribute('class') || '').includes('chip'))[0])), ['꺼짐', '켜짐', '켜짐', '켜짐']);
+  assert.deepEqual(['pr', 'review_openai', 'review_claude', 'review_codex'].map((f) => text(swBtn(ctx, f)).replace(/\s+/g, ' ').split(':')[0].trim()), ['켜기', '끄기', '끄기', '끄기']);
   // codex is not in the policy's reviewer list: shown, disabled, one line why
-  const codex = byLabel(ctx.root, 'AI 리뷰: Codex: 켜짐')[0];
+  const codex = swBtn(ctx, 'review_codex');
   assert.ok(codex.hasAttribute('disabled'));
   assert.equal(attr(ctx.root, 'data-policy', 'off').length, 1);
   assert.match(text(sw[3]), /정책에서 허용되지 않음/);
-  assert.ok(!byLabel(ctx.root, 'PR 만들기: 꺼짐')[0].hasAttribute('disabled'));
+  assert.ok(!swBtn(ctx, 'pr').hasAttribute('disabled'));
+  // the AI-transfer row is next to them, with its own state and button
+  assert.equal(text(findAll(ctx.root, (e) => e.tagName === 'LI' && e.getAttribute('data-switch') === 'ai_context')[0]).includes('허용 안 함'), true);
   // no internal field names on screen
   assert.doesNotMatch(text(ctx.root), /review_|draft_pr|ai_review|switches/);
   // a policy without draft_pr: every switch is limited
@@ -116,6 +120,10 @@ test('TestSwitchesShownWithPolicyLimits', async () => {
   const ctx3 = await mount({ '/api/v1/policy': () => { throw apiError(503, 'x'); } });
   assert.equal(attr(ctx3.root, 'data-policy', 'off').length, 0);
   assert.ok(switchDivs(ctx3.root).every((d) => !findAll(d, (e) => e.tagName === 'BUTTON')[0].hasAttribute('disabled')));
+  // a project that is not linked to a provider has no switches, only the AI-transfer row, and says how to get them
+  const plain = await mountDetail(fakeCtx({ '/api/v1/projects/registry': registry(), '/api/v1/policy': POLICY }, { session: SESSION }), 'plain');
+  assert.equal(switchDivs(plain.root).length, 0);
+  assert.equal(attr(plain.root, 'data-note', 'no-switches').length, 1);
   // a row from an older server without `switches`: every switch reads as on
   const ctx4 = await mount(null, registry(null));
   assert.deepEqual(switchDivs(ctx4.root).map((d) => d.getAttribute('data-state')), ['on', 'on', 'on', 'on']);
@@ -126,34 +134,33 @@ const dialogs = () => doc.body.children.filter((c) => (c.getAttribute('class') |
 const askOf = () => dialogs().flatMap((d) => attr(d, 'data-ask', 'off'));
 const inDialog = (label) => dialogs().flatMap((d) => byLabel(d, label));
 const keyOn = (node, k) => { for (const f of node.listeners.keydown || []) f({ key: k, preventDefault() {} }); };
-const offItem = (ctx, label) => byLabel(openMenu(ctx.root, 'webapp'), label)[0];
+const offItem = (ctx, flag) => swBtn(ctx, flag);
 
 test('TestSwitchOffIsImmediateAfterOneLine', async () => {
   const ctx = await mount();
-  click(offItem(ctx, 'AI 리뷰: OpenAI: 켜짐'));
+  click(offItem(ctx, 'review_openai'));
   await until(() => askOf().length === 1, 'ask dialog');
   assert.match(text(askOf()[0]), /바로 꺼집니다/);
-  assert.equal(attr(ctx.root, 'role', 'menu').length, 0, 'the menu closed as the dialog opened');
   assert.equal(posts(ctx, '/api/v1/projects/disable').length, 0, 'nothing sent before the confirmation');
   // the dialog's own 취소 sends nothing
   click(inDialog('취소')[0]);
   await until(() => askOf().length === 0, 'cancelled');
   assert.equal(ctx.posts.length, 0);
-  assert.equal(doc.activeElement.getAttribute('data-focus-key'), 'menu-webapp', 'focus back on the row button');
+  assert.equal(doc.activeElement.getAttribute('data-focus-key'), 'sw-review_openai', 'focus back on the button that asked');
   // ESC sends nothing either
-  click(offItem(ctx, 'AI 리뷰: OpenAI: 켜짐'));
+  click(offItem(ctx, 'review_openai'));
   await until(() => askOf().length === 1, 'ask dialog again');
   keyOn(dialogs()[0].children[0], 'Escape');
   await until(() => askOf().length === 0, 'esc');
   assert.equal(ctx.posts.length, 0);
   // confirm: one disable call, no proposal, no passkey
-  click(offItem(ctx, 'AI 리뷰: OpenAI: 켜짐'));
+  click(offItem(ctx, 'review_openai'));
   await until(() => askOf().length === 1, 'ask dialog');
   assert.equal(dialogs().length, 1, 'one dialog');
   click(inDialog('끄기')[0]);
   await until(() => posts(ctx, '/api/v1/projects/disable').length === 1, 'disable');
   await ctx.settle();
-  await until(() => byLabel(openMenu(ctx.root, 'webapp'), 'AI 리뷰: OpenAI: 꺼짐').length === 1, 'list re-read');
+  await until(() => stateOf(ctx, 'review_openai') === 'off', 'list re-read');
   assert.deepEqual(posts(ctx, '/api/v1/projects/disable').map((p) => p.body), [{ id: 'webapp', flag: 'review_openai' }]);
   assert.equal(posts(ctx, '/api/v1/projects/disable')[0].opts.noRetry429, true);
   assert.deepEqual(auth.events, ['disable']);
@@ -171,7 +178,7 @@ test('TestSwitchOffFailureIsAFixedLine', async () => {
   ]) {
     const ctx = await mount({ 'POST /api/v1/projects/disable': () => { throw err; } });
     const reads = ctx.calls.filter((c) => c === '/api/v1/projects/registry').length;
-    click(offItem(ctx, 'AI 리뷰: Claude: 켜짐'));
+    click(offItem(ctx, 'review_claude'));
     await until(() => askOf().length === 1, 'ask');
     click(inDialog('끄기')[0]);
     await until(() => re.test(text(ctx.root)), String(re));
@@ -183,7 +190,7 @@ test('TestSwitchOffFailureIsAFixedLine', async () => {
 
 test('TestSwitchOffDialogClosesOnLeave', async () => {
   const ctx = await mount();
-  click(offItem(ctx, 'AI 리뷰: Claude: 켜짐'));
+  click(offItem(ctx, 'review_claude'));
   await until(() => askOf().length === 1, 'ask');
   ctx.leave();
   assert.equal(dialogs().length, 0, 'leaving the screen closes the question');
@@ -192,7 +199,7 @@ test('TestSwitchOffDialogClosesOnLeave', async () => {
 
 test('TestSwitchOnGoesThroughSignature', async () => {
   const ctx = await mount();
-  click(byLabel(ctx.root, 'PR 만들기: 꺼짐')[0]);
+  click(swBtn(ctx, 'pr'));
   await until(() => byLabel(ctx.root, '패스키로 승인').length === 1, 'sign button');
   assert.deepEqual(posts(ctx, '/api/v1/projects/propose')[0].body, { action: 'set_flag', subject: 'webapp', fields: { flag: 'pr', value: true } });
   const t = text(ctx.root);
@@ -226,13 +233,13 @@ test('TestSwitchPreviewMustSayTheSwitch', async () => {
     ['none', [scope, sign]],
   ]) {
     const ctx = await mount({ 'POST /api/v1/projects/propose': () => ({ ...structuredClone(PROP), preview }) });
-    click(byLabel(ctx.root, 'PR 만들기: 꺼짐')[0]);
+    click(swBtn(ctx, 'pr'));
     await until(() => attr(ctx.root, 'data-warn', 'mismatch').length === 1, name);
     assert.equal(byLabel(ctx.root, '패스키로 승인').length, 0, name);
   }
   // Go's own proposal passes
   const ok = await mount();
-  click(byLabel(ok.root, 'PR 만들기: 꺼짐')[0]);
+  click(swBtn(ok, 'pr'));
   await until(() => byLabel(ok.root, '패스키로 승인').length === 1, 'go proposal');
 });
 

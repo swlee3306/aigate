@@ -5,6 +5,7 @@ import { createHash, webcrypto } from 'node:crypto';
 import { findAll } from './dom-stub.js';
 import { menuItem } from './menu-helpers.js';
 import { fakeCtx, apiError } from './fake-ctx.js';
+import { mountAdd, openSource, mountDetail, listReady } from './project-mounts.js';
 
 // W3e (Task E5): the GitHub provider kind, the owner select, the visibility choice,
 // the per-repository deploy key, "기존 저장소 연결" (link_project) and "저장소 연결"
@@ -211,12 +212,28 @@ async function mountProviders(over) {
   await until(() => byLabel(ctx.root, '제공자 추가').length > 0 || text(ctx.root).includes('불러오지 못했습니다'), 'providers list');
   return ctx;
 }
+// docs/58 phase 4: the flows start on different screens now (create and link: the add wizard; attach: the project
+// screen; the orphan block and the rows: the list). mountProjects is lazy: the screen is mounted by the helper that
+// opens a flow (openCreateForm, openLinkForm, openAttachForm); mountProjectsList mounts the list at once.
 async function mountProjects(over) {
   const ctx = ctxFor(over);
-  PR.projectsView(ctx);
-  await until(() => byLabel(ctx.root, '새 프로젝트 만들기').length > 0 || text(ctx.root).includes('불러오지 못했습니다'), 'projects list');
+  ctx.hostKind = null;
   return ctx;
 }
+async function mountProjectsList(over) {
+  const ctx = ctxFor(over);
+  PR.projectsView(ctx);
+  ctx.hostKind = 'list';
+  await until(() => listReady(ctx.root) || text(ctx.root).includes('불러오지 못했습니다'), 'projects list');
+  return ctx;
+}
+async function ensureWizard(ctx) {
+  assert.ok(ctx.hostKind === null || ctx.hostKind === 'wizard', 'a ctx is one screen: ' + ctx.hostKind);
+  if (ctx.hostKind === 'wizard') return;
+  ctx.hostKind = 'wizard';
+  await mountAdd(ctx);
+}
+const dz = (ctx, key) => findAll(ctx.root, (e) => e.tagName === 'BUTTON' && e.getAttribute('data-focus-key') === key)[0];
 
 // provider form
 async function openProviderForm(ctx) {
@@ -235,7 +252,8 @@ const problemText = (ctx, what) => text(byData(ctx.root, 'problem', what || 'for
 
 // create form
 async function openCreateForm(ctx) {
-  click(byLabel(ctx.root, '새 프로젝트 만들기')[0]);
+  await ensureWizard(ctx);
+  openSource(ctx, 'new');
   await until(() => byId(ctx.root, 'cp-name'), 'create form');
   await until(() => byTag(byId(ctx.root, 'cp-group'), 'option').length > 1, 'groups');
 }
@@ -270,7 +288,10 @@ async function toCreateConfirm(ctx, provider, vals) {
 
 // link / attach forms
 async function openLinkForm(ctx) {
-  click(byLabel(ctx.root, '기존 저장소 연결')[0]);
+  await ensureWizard(ctx);
+  openSource(ctx, 'existing');
+  await until(() => !!dz(ctx, 'rp-direct'), 'the repository picker');
+  click(dz(ctx, 'rp-direct')); // 경로 직접 입력
   await until(() => byId(ctx.root, 'lk-remote'), 'link form');
 }
 function fillRemote(ctx, o) {
@@ -287,7 +308,10 @@ async function toLinkConfirm(ctx, vals) {
   await until(() => byData(ctx.root, 'warn', 'mismatch').length > 0 || !!signBtn(ctx) || byData(ctx.root, 'problem', 'form').some((e) => text(e) !== ''), 'link confirm');
 }
 async function openAttachForm(ctx, id) {
-  click(menuItem(ctx.root, id, '저장소 연결')); // docs/44: in the row's menu
+  assert.equal(ctx.hostKind, null, 'a ctx is one screen');
+  ctx.hostKind = 'detail';
+  await mountDetail(ctx, id);
+  click(dz(ctx, 'attach')); // 저장소 연결 on the project screen
   await until(() => byId(ctx.root, 'lk-remote'), 'attach form');
 }
 async function toAttachConfirm(ctx, id, vals) {
@@ -465,7 +489,8 @@ test('TestVisibilityNoDefaultWhenGitHubIsTheFirstProviderW3e', async () => {
   // a form that OPENS on a github provider has no choice either (not only after a provider switch)
   const ghFirst = { providers: [PROVIDERS_E.providers[1], PROVIDERS_E.providers[0]] };
   const ctx = await mountProjects({ '/api/v1/providers': ghFirst });
-  click(byLabel(ctx.root, '새 프로젝트 만들기')[0]);
+  await ensureWizard(ctx);
+  openSource(ctx, 'new');
   await until(() => byId(ctx.root, 'cp-visibility'), 'github form');
   assert.equal(byId(ctx.root, 'cp-visibility').value, '');
   await until(() => byTag(byId(ctx.root, 'cp-group'), 'option').length > 1, 'owners');
@@ -745,13 +770,16 @@ test('TestLinkProjectFlow', async () => {
 });
 
 test('TestAttachRemoteFlow', async () => {
+  // docs/58 phase 4: the button is on the project screen, only for a project without a remote; the list has none
+  const list = await mountProjectsList();
+  assert.equal(byLabel(rowOf(list, 'plain-app'), '저장소 연결').length, 0);
+  assert.equal(menuItem(list.root, 'plain-app', '저장소 연결'), undefined, 'not in the row menu any more');
+  list.leave();
+  for (const id of ['hello-world', 'app-one']) {
+    const d = await mountDetail(ctxFor(), id);
+    assert.equal(dz(d, 'attach'), undefined, id + ': a linked project has no 저장소 연결 button');
+  }
   const ctx = await mountProjects();
-  // the button exists only for a project without a remote
-  // docs/44: an item of the row's ⋯ menu, never a button in the row itself
-  assert.equal(byLabel(rowOf(ctx, 'plain-app'), '저장소 연결').length, 0);
-  assert.ok(menuItem(ctx.root, 'plain-app', '저장소 연결'));
-  assert.equal(menuItem(ctx.root, 'hello-world', '저장소 연결'), undefined, 'github-linked: no item');
-  assert.equal(menuItem(ctx.root, 'app-one', '저장소 연결'), undefined, 'gitlab-linked: no item');
   await openAttachForm(ctx, 'plain-app');
   assert.ok(text(byData(ctx.root, 'field', 'subject')[0]).includes('plain-app'), 'the project is fixed, not typed');
   assert.ok(!byId(ctx.root, 'lk-ai'), 'attach does not touch the AI setting: no such control');
@@ -869,7 +897,7 @@ test('TestAllNewErrorCodesFixedTextsW3e', async () => {
   click(signBtn(ke));
   await until(() => byData(ke.root, 'result', 'error').length === 1, 'key_expired');
   assert.match(text(ke.root), /다시 제안/);
-  assert.ok(byLabel(ke.root, '목록으로').length === 1);
+  assert.ok(byLabel(ke.root, '처음으로').length === 1); // docs/58 phase 4: a failed add goes back to the wizard's first step
   assert.equal(auth.gets.length, keSigned + 1, 'one signature, never reused on the stale data');
   // github create: the 502 github_refused shows the github wording; a gateway error without a code is unknown, not a refusal
   const gr = await mountProjects({ 'POST /api/v1/projects/create/apply': () => { throw apiError(502, 'github_refused', SECRET); } });
@@ -1051,11 +1079,13 @@ test('TestNoPasswordLikeMarkupW3e', async () => {
   const evil = SECRET + '‮\u0000';
   const hostileReg = { ...REG_E, projects: [...REG_E.projects, { id: 'ev', path: '/home/orch/repos/ev', kind: 'registered', ai_context: false, provider: null, gitlab: null, auto_merge: { enabled: false }, cloned: true }],
     orphans: [...REG_E.orphans, { provider: 'gh', project: 'octo/' + evil, project_id: null, step: 'protect', at: '2026-11-12T12:00:00Z', origin: 'created' }, { provider: 'gh', project: 'octo/ok', project_id: null, step: 'protect', at: '2026-11-12T12:00:00Z', origin: 'bogus' }] };
-  const ctx = await mountProjects({
+  const over = {
     '/api/v1/projects/registry': hostileReg,
     '/api/v1/providers/gh/groups': { groups: [{ path: evil, name: evil, kind: 'user' }, { path: 'fine', name: evil, kind: 'org' }], truncated: true },
     'POST /api/v1/projects/link/apply': () => { throw apiError(502, 'link_partial', evil, { detail: { ...LINK_PARTIAL.error.detail, project: 'octo/<img src=x onerror=alert(1)>' }, ...{} }); },
-  });
+  };
+  // docs/58 phase 4: the orphan block is on the list; the create and link forms are on the add wizard (same routes)
+  let ctx = await mountProjectsList(over);
   const scan = () => {
     assert.equal(findAll(ctx.root, (e) => ['IMG', 'SCRIPT', 'IFRAME', 'B'].includes(e.tagName) && text(e).includes('<')).length, 0);
     for (const e of findAll(ctx.root, () => true)) {
@@ -1071,12 +1101,14 @@ test('TestNoPasswordLikeMarkupW3e', async () => {
   const okRow = findAll(byData(ctx.root, 'orphans', 'list')[0], (e) => e.tagName === 'LI' && text(e).includes('octo/ok'))[0];
   assert.ok(okRow, 'unknown origin: row kept');
   assert.ok(text(okRow).includes(P.ORPHAN_UNKNOWN_NOTICE) && !/직접 지우세요/.test(text(okRow)));
+  ctx.leave();
+  ctx = await mountProjects(over);
   await openCreateForm(ctx);
   await pickProvider(ctx, 'gh');
   assert.deepEqual(optionValues(byId(ctx.root, 'cp-group')), ['', 'fine']);
   scan();
   click(byLabel(ctx.root, '취소')[0]);
-  await until(() => byLabel(ctx.root, '기존 저장소 연결').length > 0, 'list');
+  await until(() => byData(ctx.root, 'source').length === 3, 'the first step');
   await toLinkConfirm(ctx, { provider: 'gh', remote: 'octo/Hello-World' });
   await waitSignable(ctx);
   click(signBtn(ctx));
@@ -1090,7 +1122,7 @@ test('TestNoPasswordLikeMarkupW3e', async () => {
 // ---- the rest of the E5 contract ----------------------------------------------------
 
 test('TestOrphanOriginsRenderDifferentlyW3e', async () => {
-  const ctx = await mountProjects();
+  const ctx = await mountProjectsList();
   const box = byData(ctx.root, 'orphans', 'list')[0];
   assert.ok(box, 'the orphan block');
   const items = findAll(box, (e) => e.tagName === 'LI');
@@ -1158,8 +1190,10 @@ test('TestTimeoutsAndConstantsW3e', async () => {
   assert.equal(P.MAX_REMOTE_SEGMENTS, 5);
   assert.equal(P.MAX_REMOTE_SEGMENT_LEN, 100);
   assert.equal(P.MAX_REMOTE_PATH_LEN, 255);
-  // the page's own flow never touches the clock, the storage or the location
-  assert.deepEqual(ctx.nav, []);
+  // the page's own flow never touches the clock or the storage; the only address it writes is the new project's
+  // (docs/58 phase 4: a finished add opens the project), once the create is done
+  await until(() => ctx.nav.length === 1, 'the new project opens');
+  assert.deepEqual(ctx.nav, ['#/projects/hello-gh?added=1']);
 });
 
 test('TestGitHubOwnerWithUppercaseAndPublishDefaultsW3e', async () => {
@@ -1242,7 +1276,7 @@ test('TestOrphanOriginSafeDefaultsW3e', async () => {
     { provider: 'gh', project: 'octo/odd-origin', project_id: null, step: 'protect', at: '2026-11-12T12:00:00Z', origin: 'weird' },
     { provider: 'gh', project: 'octo/made-here', project_id: null, step: 'protect', at: '2026-11-12T12:00:00Z', origin: 'created' },
   ];
-  const ctx = await mountProjects({ '/api/v1/projects/registry': { ...REG_E, orphans: rows } });
+  const ctx = await mountProjectsList({ '/api/v1/projects/registry': { ...REG_E, orphans: rows } });
   const li = (n) => findAll(byData(ctx.root, 'orphans', 'list')[0], (e) => e.tagName === 'LI' && text(e).includes(n))[0];
   for (const n of ['octo/no-origin', 'octo/odd-origin']) {
     assert.ok(li(n), n + ' is kept');
@@ -1381,7 +1415,7 @@ test('TestAdversarialServerCannotAddOrDropFieldsW3e', async () => {
 test('TestAdversarialOrphanWithUnknownOriginNeverDroppedNorCalledCreatedW3e', async () => {
   const base = { provider: 'gh', project: 'octo/odd', project_id: null, step: 'protect', at: '2026-11-12T12:00:00Z' };
   for (const [name, origin] of Object.entries({ null: null, empty: '', number: 7, markup: '<b>created</b>', upper: 'CREATED', object: { a: 1 } })) {
-    const ctx = await mountProjects({ '/api/v1/projects/registry': { ...REG_E, orphans: [{ ...base, origin }] } });
+    const ctx = await mountProjectsList({ '/api/v1/projects/registry': { ...REG_E, orphans: [{ ...base, origin }] } });
     const li = findAll(byData(ctx.root, 'orphans', 'list')[0], (e) => e.tagName === 'LI' && text(e).includes('octo/odd'))[0];
     assert.ok(li, name + ': kept');
     assert.ok(text(li).includes('출처 불명'), name + ': says unknown');

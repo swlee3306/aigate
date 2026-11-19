@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { findAll } from './dom-stub.js';
 import { fakeCtx, apiError, doc } from './fake-ctx.js';
+import { mountAdd, openSource, cardsReady, byData as dataOf } from './project-mounts.js';
 
 const fx = (n) => JSON.parse(readFileSync(new URL('./fixtures/' + n, import.meta.url), 'utf8'));
 const src = (n) => readFileSync(new URL('../static/' + n, import.meta.url), 'utf8');
@@ -137,20 +138,18 @@ function ctxFor(over, repos) {
   ctx.repoCalls = repoCalls;
   return ctx;
 }
+// docs/58 phase 4: the sources are the cards of the add wizard (they were two tabs of the add screen on the list)
 async function mount(over, repos) {
-  const ctx = ctxFor(over, repos);
-  PR.projectsView(ctx);
-  await until(() => byLabel(ctx.root, '프로젝트 추가').length > 0, 'projects list');
-  return ctx;
+  return mountAdd(ctxFor(over, repos));
 }
-async function openAdd(ctx) {
-  click(byLabel(ctx.root, '프로젝트 추가')[0]);
-  await until(() => !!byId(ctx.root, 'rp-tab-folder') && (!!byId(ctx.root, 'p-cand') || byData(ctx.root, 'folder-note').length > 0), 'add screen');
+async function openAdd(ctx, source) {
+  openSource(ctx, source || 'folder');
+  if (source === 'existing') return;
+  await until(() => !!byId(ctx.root, 'p-cand') || byData(ctx.root, 'folder-note').length > 0, 'folder screen');
 }
 const rowsShown = (ctx) => byData(ctx.root, 'rp-row');
 async function openRepos(ctx, n) {
-  await openAdd(ctx);
-  click(byId(ctx.root, 'rp-tab-repos'));
+  await openAdd(ctx, 'existing');
   await until(() => rowsShown(ctx).length > 0 || byData(ctx.root, 'rp-error').length > 0 || byData(ctx.root, 'rp-empty').length > 0, 'repo rows');
   if (n !== undefined) assert.equal(ctx.repoCalls.length, n);
 }
@@ -168,38 +167,32 @@ const posts = (ctx, path) => ctx.posts.filter((p) => p.path === path);
 // ---- tests ------------------------------------------------------------------------
 
 test('TestAddScreenHasSourceTabsFolderFirst', async () => {
+  // docs/58 phase 4: no tabs. The first step has three cards (a name and one line each); each opens its own screen,
+  // and cancelling a screen returns to the first step
   const ctx = await mount();
-  await openAdd(ctx);
-  const tabs = findAll(ctx.root, (e) => e.getAttribute('role') === 'tab');
-  assert.deepEqual(tabs.map(text), ['서버 폴더', '제공자 저장소']);
-  assert.equal(tabs[0].getAttribute('aria-selected'), 'true', '서버 폴더 is the default');
-  assert.equal(tabs[1].getAttribute('aria-selected'), 'false');
-  assert.equal(findAll(ctx.root, (e) => e.getAttribute('role') === 'tablist').length, 1);
-  assert.equal(findAll(ctx.root, (e) => e.getAttribute('role') === 'tabpanel')[0].getAttribute('aria-labelledby'), 'rp-tab-folder');
-  assert.ok(byId(ctx.root, 'p-cand'), 'the folder form as before');
-  assert.equal(ctx.repoCalls.length, 0, 'nothing is read from the provider until the tab is chosen');
+  assert.equal(findAll(ctx.root, (e) => e.getAttribute('role') === 'tab' || e.getAttribute('role') === 'tablist').length, 0, 'no tabs');
+  const cards = dataOf(ctx.root, 'source').filter((e) => e.tagName === 'BUTTON');
+  assert.deepEqual(cards.map((c) => c.getAttribute('data-source')), ['new', 'existing', 'folder']);
+  assert.deepEqual(cards.map((c) => text(findAll(c, (e) => e.getAttribute('class') === 'ui-source-title')[0])), ['새 저장소 만들기', '기존 저장소 가져오기', '서버 폴더 등록']);
+  for (const c of cards) assert.ok(text(findAll(c, (e) => e.getAttribute('class') === 'ui-source-text')[0]).length > 10, 'one line of description');
+  assert.equal(ctx.repoCalls.length, 0, 'nothing is read from the provider until the card is chosen');
   assert.equal(ctx.calls.filter((c) => c === '/api/v1/providers').length, 0);
-  // to the provider tab and back: the folder form is the same one (no second candidates read)
-  const form = byId(ctx.root, 'p-cand');
-  byId(ctx.root, 'p-id').value = 'typed-id';
-  click(byId(ctx.root, 'rp-tab-repos'));
-  await until(() => rowsShown(ctx).length > 0, 'rows');
-  assert.equal(findAll(ctx.root, (e) => e.getAttribute('role') === 'tabpanel')[0].getAttribute('aria-labelledby'), 'rp-tab-repos');
-  click(byId(ctx.root, 'rp-tab-folder'));
-  assert.equal(byId(ctx.root, 'p-cand'), form);
-  assert.equal(byId(ctx.root, 'p-id').value, 'typed-id');
+  assert.equal(ctx.calls.filter((c) => c === '/api/v1/projects/candidates').length, 0);
+  // the folder card: the folder form as before; the address follows
+  openSource(ctx, 'folder');
+  await until(() => !!byId(ctx.root, 'p-cand'), 'folder form');
+  assert.deepEqual(ctx.setQueries, ['#/projects/add?source=folder']);
+  assert.equal(findAll(ctx.root, (e) => e.tagName === 'H1')[0].textContent, '서버 폴더 등록');
   assert.equal(ctx.calls.filter((c) => c === '/api/v1/projects/candidates').length, 1);
-  // arrow keys move between the tabs
-  fire(byId(ctx.root, 'rp-tab-folder'), 'keydown', { key: 'ArrowRight', preventDefault() {} });
-  assert.equal(byId(ctx.root, 'rp-tab-repos').getAttribute('aria-selected'), 'true');
-  assert.equal(doc.activeElement, byId(ctx.root, 'rp-tab-repos'));
-  fire(byId(ctx.root, 'rp-tab-repos'), 'keydown', { key: 'ArrowLeft', preventDefault() {} });
-  assert.equal(byId(ctx.root, 'rp-tab-folder').getAttribute('aria-selected'), 'true');
-  // cancel leaves for the list; the next visit starts on 서버 폴더 again
+  // cancel leaves for the first step; the repository card opens the picker
   click(byLabel(ctx.root, '취소')[0]);
-  await until(() => byLabel(ctx.root, '프로젝트 추가').length === 1, 'list');
-  await openAdd(ctx);
-  assert.equal(byId(ctx.root, 'rp-tab-folder').getAttribute('aria-selected'), 'true');
+  await until(() => cardsReady(ctx.root), 'first step');
+  assert.equal(ctx.setQueries[ctx.setQueries.length - 1], '#/projects/add', 'the first step has no query');
+  openSource(ctx, 'existing');
+  await until(() => rowsShown(ctx).length > 0, 'rows');
+  assert.equal(findAll(ctx.root, (e) => e.tagName === 'H1')[0].textContent, '기존 저장소 가져오기');
+  assert.equal(byLabel(ctx.root, '경로 직접 입력').length, 1, 'the direct entry is a secondary button');
+  assert.deepEqual(ctx.setQueries.slice(-1), ['#/projects/add?source=existing']);
   ctx.leave();
 });
 
@@ -215,8 +208,10 @@ test('TestFolderTabWithNothingKeepsTheProviderTab', async () => {
     assert.equal(byLabel(ctx.root, '변경 내용 확인').length, 0, name);
     assert.ok(!text(ctx.root).includes('SERVER-WORDS'), name);
     assert.equal(byLabel(ctx.root, '다시 시도').length, name === 'failed' ? 1 : 0, name);
-    click(byId(ctx.root, 'rp-tab-repos'));
-    await until(() => rowsShown(ctx).length > 0, name + ': the provider tab works');
+    click(byLabel(ctx.root, '취소')[0]);
+    await until(() => cardsReady(ctx.root), name + ': the first step');
+    openSource(ctx, 'existing');
+    await until(() => rowsShown(ctx).length > 0, name + ': the provider source works');
     ctx.leave();
   }
 });
@@ -225,8 +220,7 @@ test('TestRepoListReadsPageOneWithLongTimeoutAndShowsASkeleton', async () => {
   let release;
   const gate = new Promise((r) => { release = r; });
   const ctx = await mount(null, async (id, q) => { await gate; return serve(id, id === 'gh' ? GH : GL, q); });
-  await openAdd(ctx);
-  click(byId(ctx.root, 'rp-tab-repos'));
+  await openAdd(ctx, 'existing');
   await until(() => ctx.repoCalls.length === 1, 'first read');
   assert.equal(ctx.repoCalls[0].path, '/api/v1/providers/gl/repos?page=1', 'an empty search sends no key');
   assert.equal(ctx.repoCalls[0].opts.noRetry429, true);
@@ -388,8 +382,7 @@ test('TestRepoListFailureRetryAndBadAnswers', async () => {
   assert.equal(PR.repoFailWhy({ status: 500, code: SECRET }), '잠시 후 다시 시도하세요');
   // the providers read failing has its own retry
   const c2 = await mount({ '/api/v1/providers': () => { throw apiError(503, 'x', SECRET); } });
-  await openAdd(c2);
-  click(byId(c2.root, 'rp-tab-repos'));
+  await openAdd(c2, 'existing');
   await until(() => byData(c2.root, 'rp-error', 'providers').length === 1, 'providers failed');
   assert.equal(byLabel(c2.root, '다시 시도').length, 1);
   c2.leave();
@@ -415,7 +408,7 @@ test('TestPickOpensTheExistingLinkFormFilledIn', async () => {
   await openRepos(ctx, 1);
   click(byTag(byData(ctx.root, 'rp-row', 'team/sub/app-two')[0], 'button')[0]);
   await until(() => !!byId(ctx.root, 'lk-remote'), 'link form');
-  assert.equal(findAll(ctx.root, (e) => e.tagName === 'H1')[0].textContent, '기존 저장소 연결', 'the existing form');
+  assert.equal(findAll(ctx.root, (e) => e.tagName === 'H1')[0].textContent, '기존 저장소 가져오기', 'the existing form (absorbed by the wizard source)');
   assert.equal(byId(ctx.root, 'lk-provider').value, 'gl');
   assert.equal(byId(ctx.root, 'lk-remote').value, 'team/sub/app-two');
   assert.equal(byId(ctx.root, 'lk-name').value, 'app-two', 'a suggested project name');
@@ -447,7 +440,9 @@ test('TestPickedAndTypedLinkProposalsAreTheSame', async () => {
       click(byTag(byData(ctx.root, 'rp-row', 'SampleUser/Hello-World')[0], 'button')[0]);
       await until(() => !!byId(ctx.root, 'lk-remote'), 'link form');
     } else {
-      click(byLabel(ctx.root, '기존 저장소 연결')[0]);
+      openSource(ctx, 'existing');
+      await until(() => byLabel(ctx.root, '경로 직접 입력').length === 1, 'the picker');
+      click(byLabel(ctx.root, '경로 직접 입력')[0]);
       await until(() => !!byId(ctx.root, 'lk-remote'), 'link form');
       const sel = byId(ctx.root, 'lk-provider');
       sel.value = 'gh';
@@ -493,7 +488,7 @@ test('TestPickRefusesValuesTheFormWouldRefuse', async () => {
   await until(() => !!byId(ctx.root, 'lk-remote'), 'direct form');
   assert.equal(byId(ctx.root, 'lk-remote').value, '', 'nothing filled in');
   click(byLabel(ctx.root, '취소')[0]);
-  await until(() => byLabel(ctx.root, '프로젝트 추가').length === 1, 'list');
+  await until(() => cardsReady(ctx.root), 'first step');
   ctx.leave();
 });
 
@@ -508,7 +503,7 @@ test('TestRepoPickerCss', () => {
   const bare = block.replace(/\/\*[^]*?\*\//g, '');
   assert.doesNotMatch(bare, /animation|transition/, 'no new movement');
   assert.doesNotMatch(bare, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, 'colors are tokens');
-  for (const c of ['ui-rp-tabs', 'ui-rp-tab', 'ui-rp-list', 'ui-rp-pick', 'ui-rp-why', 'ui-rp-search']) assert.match(block, new RegExp('\\.' + c + '\\b[^{]*\\{'), c);
+  for (const c of ['ui-rp-list', 'ui-rp-pick', 'ui-rp-why', 'ui-rp-search']) assert.match(block, new RegExp('\\.' + c + '\\b[^{]*\\{'), c);
   assert.equal(css.slice(0, at).includes('.ui-rp-'), false, 'the ui-rp- prefix is new');
-  assert.match(block, /@media \(max-width: 760px\), \(pointer: coarse\) \{[^}]*\.ui-rp-tab \{ min-height: 44px; \}/, 'touch targets');
+  assert.doesNotMatch(block, /ui-rp-tab/, 'the tabs are gone (docs/58 phase 4: the wizard has cards)');
 });

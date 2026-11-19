@@ -1,15 +1,19 @@
 // router.js: hash routes and the view registry. It has no DOM access so views
 // (loaded by app.js) can import it without a cycle with app.js.
 //
-// Routes (docs/58 phase 3): #/home  #/tasks  #/tasks/ID  #/tasks/new  #/tasks/new/plan  #/projects  #/connections/tokens
-// #/connections/providers  #/server  #/approvals  #/approvals/ID  #/diff/ID. Old addresses (ALIASES below) still parse.
-// View names: home, tasks, task, new, plan, projects, providers, tokens, ops, approvals, approval, diff, login (and notfound).
+// Routes (docs/58 phases 3-4): #/home  #/tasks  #/tasks/ID  #/tasks/new  #/tasks/new/plan  #/projects  #/projects/add
+// #/projects/ID  #/connections/tokens #/connections/providers  #/server  #/approvals  #/approvals/ID  #/diff/ID.
+// Old addresses (ALIASES below, and the old projects queries translated by translateProjectsQuery) still parse.
+// View names: home, tasks, task, new, plan, projects, project, projects-add, providers, tokens, ops, approvals, approval, diff, login (and notfound).
 // tokens and providers are the two tabs of the 연결 screen; ops is the 서버·설정 screen.
 
 import { ID_RE } from './render.js';
 
 const views = new Map();
 const NAME_RE = /^[a-z][a-z-]{0,31}$/;
+// A project id (the same pattern as SUBJECT_RE in views/projects.js; a test pins that they agree). "add" fits it
+// and is the wizard, not a project: the wizard is matched first and a project can never be called "add" here.
+export const PROJECT_ID_RE = /^[a-z][a-z0-9-]{0,39}$/;
 
 // registerView(name, fn): fn(ctx) renders into ctx.root (see app.js for ctx).
 // Registering again replaces the earlier view.
@@ -65,7 +69,10 @@ export function parseRoute(hash) {
     case 'server':
       return rest.length === 0 ? { name: 'ops', params: [] } : bad;
     case 'projects':
-      return rest.length === 0 ? { name: 'projects', params: [] } : bad;
+      if (rest.length === 0) return { name: 'projects', params: [] };
+      if (rest.length !== 1) return bad;
+      if (rest[0] === 'add') return { name: 'projects-add', params: [] };
+      return PROJECT_ID_RE.test(rest[0]) ? { name: 'project', params: [rest[0]] } : bad;
     case 'diff':
       // The file shown is view state (a button), never part of the URL.
       return rest.length === 1 && ID_RE.test(rest[0]) ? { name: 'diff', params: rest } : bad;
@@ -96,7 +103,12 @@ export function canonicalHash(hash) {
   if (!r || r.name === 'notfound') return null;
   if (r.name === 'home') return hash === HOME_HASH ? null : HOME_HASH;
   const q = hash.indexOf('?');
-  const query = q >= 0 ? hash.slice(q) : '';
+  let query = q >= 0 ? hash.slice(q) : '';
+  if (r.name === 'projects') {
+    // docs/58 phase 4: #/projects?newproject=1&... and ?newgroup=1&... are the wizard's addresses now
+    const t = translateProjectsQuery(query);
+    if (t !== null) return '#/projects/add' + t;
+  }
   let segs = (q >= 0 ? hash.slice(0, q) : hash).slice(2).split('/');
   if (segs[segs.length - 1] === '') segs.pop();
   if (Object.prototype.hasOwnProperty.call(ALIASES, segs[0])) segs = [...ALIASES[segs[0]].split('/'), ...segs.slice(1)];
@@ -105,10 +117,36 @@ export function canonicalHash(hash) {
   return out === hash ? null : out;
 }
 
+// translateProjectsQuery turns the query of the old groups-panel links into the query of the wizard:
+//   ?newproject=1&provider=P&group=G   -> ?source=new&provider=P&group=G
+//   ?newgroup=1&provider=P[&parent=X]  -> ?source=new&provider=P&parent=X   (parent present, empty = top level: the new-group form)
+// Returns the new query string ('?...'), or null when the query is not one of these (the list keeps its address).
+// Only the shape is read here; the wizard checks every value against its own validators and ignores a bad one.
+export function translateProjectsQuery(query) {
+  if (typeof query !== 'string' || !query.startsWith('?')) return null;
+  let p;
+  try { p = new URLSearchParams(query.slice(1)); } catch { return null; }
+  const np = p.get('newproject');
+  const ng = p.get('newgroup');
+  const provider = p.get('provider');
+  if ((np === '1') === (ng === '1') || !provider) return null;
+  const out = new URLSearchParams();
+  out.set('source', 'new');
+  out.set('provider', provider);
+  if (np === '1') {
+    const group = p.get('group');
+    if (!group) return null;
+    out.set('group', group);
+  } else {
+    out.set('parent', p.get('parent') || '');
+  }
+  return '?' + out.toString();
+}
+
 // navItem is the main-menu entry a view name highlights.
 export function navItem(name) {
   return {
-    task: 'tasks', diff: 'tasks', new: 'tasks', plan: 'tasks', approval: 'approvals',
+    task: 'tasks', diff: 'tasks', new: 'tasks', plan: 'tasks', approval: 'approvals', project: 'projects', 'projects-add': 'projects',
     tokens: 'connections', providers: 'connections', ops: 'server',
   }[name] || name;
 }
