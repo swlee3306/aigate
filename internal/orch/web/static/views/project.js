@@ -183,7 +183,10 @@ function repository(p, ctl) {
     el('h2', { id: 'h-repo' }, '저장소'),
     el('dl', { class: 'ui-kv' }, kv),
     actions.length ? el('div', { class: ['ui-actions', 'ui-repo-actions'] }, actions) : null,
-    actions.length ? el('p', { class: 'note' }, '저장소 연결은 패스키 서명이 필요합니다. 다시 복제는 서명 없이 복제만 다시 합니다') : null,
+    actions.length ? el('p', { class: 'note' }, [
+      !isObj(p.gitlab) && (p.provider === null || p.provider === undefined) ? '저장소 연결은 패스키 서명이 필요합니다. ' : null,
+      provider !== null && !cloned ? '다시 복제는 서명 없이 복제만 다시 합니다' : null,
+    ]) : null,
   ]);
 }
 

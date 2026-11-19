@@ -1084,7 +1084,8 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 /* task list: the state chips, the project select and the search share the toolbar */
 .ui-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
 .ui-filters { align-items: center; }
-.ui-filter-select, .ui-filter-search { min-width: 0; max-width: 100%; }
+.ui-filter-select, .ui-filter-search { min-width: 0; max-width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text); padding: var(--sp-2) var(--sp-3); font: inherit; }
+.ui-danger-zone .ui-actions > .ui-danger { margin-left: 0; }
 .ui-filter-select { width: 192px; }
 .ui-filter-search { width: 224px; }
 @media (max-width: 760px) {
