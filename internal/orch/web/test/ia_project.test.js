@@ -302,7 +302,7 @@ test('TestProjectScreenHostileStringsAreText', async () => {
   assert.equal(findAll(weird.root, (e) => e.tagName === 'B').length, 0);
 });
 
-test('TestProjectScreenAddedHintAndFlowReturnsHere', async () => {
+test('TestProjectScreenAddedHint', async () => {
   const ctx = await mountDetail(ctxOf(), 'webapp', '#/projects/webapp?added=1');
   const hint = byData(ctx.root, 'added')[0];
   assert.ok(hint);
@@ -312,10 +312,23 @@ test('TestProjectScreenAddedHintAndFlowReturnsHere', async () => {
   assert.equal(byData(plain.root, 'added').length, 0, 'no hint without the query');
   const wrong = await mountDetail(ctxOf(), 'webapp', '#/projects/webapp?added=yes');
   assert.equal(byData(wrong.root, 'added').length, 0);
-  // a signed change started here ends here: facts screen, cancel, the same page again
+});
+
+test('TestProjectScreenFlowReturnsHere', async () => {
+  // a signed change started here ends here: the facts screen, cancel, the same project screen again
+  const ctx = await mountDetail(ctxOf({ 'POST /api/v1/projects/propose': async (body) => {
+    const change = await PRJ.computeChange(body.action, body.subject, body.fields);
+    const base = fx(body.fields.value ? 'projects-propose-setflag.json' : 'projects-propose-setflag-off.json');
+    return { action: body.action, subject: body.subject, fields: structuredClone(body.fields), change, request: base.request, issued: base.issued,
+      message: 'aigate-registry-v1\naction: ' + body.action + '\nsubject: ' + body.subject + '\nchange: ' + change + '\nrequest: ' + base.request + '\nissued: ' + base.issued + '\n', preview: base.preview.slice() };
+  } }), 'webapp');
   click(byKey(ctx.root, 'toggle-ai'));
-  await until(() => ctx.posts.length === 1, 'propose');
-  ctx.leave();
+  await until(() => byLabel(ctx.root, '패스키로 승인').length === 1, 'the facts screen');
+  assert.equal(findAll(ctx.root, (e) => e.tagName === 'H1')[0].textContent, '변경 내용 확인');
+  click(byLabel(ctx.root, '취소')[0]);
+  await until(() => byData(ctx.root, 'section', 'danger').length === 1, 'the project screen again');
+  assert.equal(findAll(ctx.root, (e) => e.tagName === 'H1')[0].textContent, 'webapp');
+  assert.equal(ctx.posts.filter((p) => p.path === '/api/v1/projects/apply').length, 0, 'nothing applied');
 });
 
 // ---- (c) the add wizard -------------------------------------------------------------
