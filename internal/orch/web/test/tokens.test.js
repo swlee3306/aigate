@@ -681,7 +681,7 @@ test('TestExpiryBannerWithin14DaysAndPast', async () => {
     '/api/v1/settings/tokens': () => { throw apiError(503, 'tokens_unavailable', SECRET); },
   }, { session: SESSION });
   P.projectsView(pfail);
-  await until(() => byLabel(pfail.root, '프로젝트 추가').length === 1, 'projects list');
+  await until(() => findAll(pfail.root, (e) => e.tagName === 'A' && e.getAttribute('data-focus-key') === 'add').length === 1, 'projects list'); // docs/58 phase 4: a link
   await pfail.settle();
   assert.equal(byData(pfail.root, 'banner', 'expiry').length, 0);
   assert.ok(!text(pfail.root).includes('SERVER-WORDS'));

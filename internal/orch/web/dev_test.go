@@ -100,6 +100,23 @@ func TestDevServer(t *testing.T) {
 		_ = stdjson.Unmarshal(fixture("tasks-actions.json"), &more)
 		rows = append(rows, more...)
 		hostile := "<img src=x onerror=alert(1)> \x1b[31mred\u202eevil\u0000"
+		// docs/58 phase 4: tasks of the registry's projects (the project screen and the ?project= filter map a task to its
+		// project by the folder it ran in): docs has four (one hostile), billing one, calc none
+		hostileReq := "<img src=x onerror=alert(1)> \x1b[31mred\u202eevil\u0000 " + strings.Repeat("긴 요청 ", 30)
+		for _, pt := range []struct {
+			id           int
+			repo, prompt string
+			state        string
+		}{
+			{70, "/home/orch/repos/docs", "README 오타를 고친다", "done"},
+			{71, "/home/orch/repos/docs", "설치 안내 문서를 새로 쓴다", "failed"},
+			{72, "/home/orch/repos/docs", hostileReq, "running"},
+			{73, "/home/orch/repos/docs", "링크 검사를 추가한다", "done"},
+			{74, "/home/orch/repos/billing", "청구서 반올림 오류를 고친다", "done"},
+		} {
+			rows = append(rows, map[string]any{"id": pt.id, "repo": pt.repo, "base": "main", "prompt": pt.prompt, "class": "docs",
+				"agent": "claude", "state": pt.state, "attempts": 1, "created_at": "2026-11-18T09:00:00Z", "updated_at": "2026-11-18T10:0" + strconv.Itoa(pt.id-70) + ":00Z"})
+		}
 		rows = append(rows, map[string]any{"id": 40, "repo": hostile, "base": "main", "prompt": hostile, "class": "docs",
 			"agent": "claude", "state": hostile, "attempts": 1, "created_at": "2026-11-09T11:00:00Z", "updated_at": "2026-11-09T11:00:00Z"})
 		b, _ := stdjson.Marshal(rows)
@@ -108,10 +125,23 @@ func TestDevServer(t *testing.T) {
 	// W2a: repos, policy classes, an in-progress task (41, cancellable), a
 	// retryable failed task (42) and the ops variants (select with
 	// /dev-set-ops?name=<fixture file>, default ops.json).
-	for _, n := range []string{"repos", "policy"} {
+	for _, n := range []string{"policy"} {
 		name := n + ".json"
 		mux.HandleFunc("/api/v1/"+n, func(w http.ResponseWriter, r *http.Request) { serve(w, fixture(name)) })
 	}
+	// docs/58 phase 4: the repository list also has the registry projects' folders, so 작업 만들기 on a project
+	// screen (#/tasks/new?project=<id>) can choose its repository
+	mux.HandleFunc("/api/v1/repos", func(w http.ResponseWriter, r *http.Request) {
+		var rows []map[string]any
+		if err := stdjson.Unmarshal(fixture("repos.json"), &rows); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"docs", "calc", "billing"} {
+			rows = append(rows, map[string]any{"path": "/home/orch/repos/" + name, "head": "0123456789abcdef0123456789abcdef01234567", "branch": "main", "branches": []string{"main"}})
+		}
+		b, _ := stdjson.Marshal(rows)
+		serve(w, b)
+	})
 	var opsMu sync.Mutex
 	opsName := "ops.json"
 	mux.HandleFunc("/api/v1/ops", func(w http.ResponseWriter, r *http.Request) {
@@ -316,6 +346,8 @@ func TestDevServer(t *testing.T) {
 		{"id": "docs", "path": "/home/orch/repos/docs", "kind": "docs", "ai_context": false, "gitlab": map[string]any{"project": "team/docs", "project_id": nil}, "auto_merge": map[string]any{"enabled": false}},
 		{"id": "calc", "path": "/home/orch/repos/calc", "kind": "code", "ai_context": true, "gitlab": nil, "auto_merge": map[string]any{"enabled": false}},
 		{"id": "billing", "path": "/home/orch/repos/billing", "kind": "registered", "ai_context": false, "provider": "gl", "gitlab": map[string]any{"project": "team/billing", "project_id": 77}, "auto_merge": map[string]any{"enabled": false}, "cloned": false},
+		// docs/58 phase 4: a project whose strings are hostile (the id is a valid id; the rest is text)
+		{"id": "odd-one", "path": "/home/orch/repos/<img src=x onerror=alert(1)>", "kind": "<b>kind</b>", "ai_context": true, "provider": "gl", "gitlab": map[string]any{"project": "team/<script>alert(1)</script>", "project_id": 5}, "auto_merge": map[string]any{"enabled": false}, "cloned": true, "switches": map[string]any{"pr": true, "review_openai": false, "review_claude": true, "review_codex": false}},
 	}
 	projPropose, projApply := "ok", "ok"
 	projStatus := map[string]int{"not_signed": 400, "bad_signature": 403, "unknown_signer": 403, "stale_signature": 403, "signers_unavailable": 503,

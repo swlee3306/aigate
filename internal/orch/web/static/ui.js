@@ -384,7 +384,7 @@ export function skeleton(lines, label) {
 // screen with one: the groups panel leads to a filled-in form of the projects
 // screen. Nothing is submitted by either; the address only preselects.
 
-const ROUTE_HASH_RE = /^#\/[a-z]{1,32}(\?[A-Za-z0-9=&%._-]{1,600})?$/;
+const ROUTE_HASH_RE = /^#\/[a-z]{1,32}(\/[a-z][a-z0-9-]{0,39})?(\?[A-Za-z0-9=&%._-]{1,600})?$/; // #/name, #/name/sub (#/projects/add), each with a query
 
 // routeQuery: the query of the current address (#/projects?a=1&b=2) as
 // URLSearchParams; empty when there is none. Values are still unchecked text.

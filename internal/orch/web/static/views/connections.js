@@ -15,7 +15,7 @@ export const GUIDE = [
   ['① 토큰을 등록하고', TAB_HASH.tokens],
   ['② 제공자에 연결한 뒤', TAB_HASH.providers],
   ['③ 그룹을 확인하고', TAB_HASH.providers],
-  ['④ 프로젝트를 추가합니다', '#/projects'],
+  ['④ 프로젝트를 추가합니다', '#/projects/add'],
 ];
 
 // connectionHead: the guide line and the tab bar for the active tab.

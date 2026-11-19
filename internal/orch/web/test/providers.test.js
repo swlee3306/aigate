@@ -5,6 +5,7 @@ import { createHash, webcrypto } from 'node:crypto';
 import { findAll } from './dom-stub.js';
 import { menuItem } from './menu-helpers.js';
 import { fakeCtx, apiError, doc } from './fake-ctx.js';
+import { mountAdd, openSource, mountDetail, listReady } from './project-mounts.js';
 
 const fx = (n) => JSON.parse(readFileSync(new URL('./fixtures/' + n, import.meta.url), 'utf8'));
 const src = (n) => readFileSync(new URL('../static/' + n, import.meta.url), 'utf8');
@@ -176,11 +177,25 @@ async function mountProviders(over) {
   await until(() => byLabel(ctx.root, '제공자 추가').length > 0 || text(ctx.root).includes('불러오지 못했습니다'), 'providers list');
   return ctx;
 }
+// docs/58 phase 4: the create form is a source of the add wizard. mountProjects is lazy (the helper that opens a flow
+// mounts its screen); mountProjectsList mounts the list at once.
 async function mountProjects(over) {
   const ctx = ctxFor(over);
-  PR.projectsView(ctx);
-  await until(() => byLabel(ctx.root, '새 프로젝트 만들기').length > 0 || text(ctx.root).includes('불러오지 못했습니다'), 'projects list');
+  ctx.hostKind = null;
   return ctx;
+}
+async function mountProjectsList(over) {
+  const ctx = ctxFor(over);
+  PR.projectsView(ctx);
+  ctx.hostKind = 'list';
+  await until(() => listReady(ctx.root) || text(ctx.root).includes('불러오지 못했습니다'), 'projects list');
+  return ctx;
+}
+async function ensureWizard(ctx) {
+  assert.ok(ctx.hostKind === null || ctx.hostKind === 'wizard', 'a ctx is one screen: ' + ctx.hostKind);
+  if (ctx.hostKind === 'wizard') return;
+  ctx.hostKind = 'wizard';
+  await mountAdd(ctx);
 }
 const rowOf = (ctx, needle) => findAll(ctx.root, (e) => e.tagName === 'TR' && text(e).includes(needle))[0];
 
@@ -200,7 +215,8 @@ const GOOD_PROVIDER = { id: 'gl3', base: 'http://gitlab.example:18082', ssh: 'ss
 
 // the project creation form
 async function openCreateForm(ctx, vals) {
-  click(byLabel(ctx.root, '새 프로젝트 만들기')[0]);
+  await ensureWizard(ctx);
+  openSource(ctx, 'new');
   await until(() => byId(ctx.root, 'cp-name'), 'create form');
   await until(() => byTag(byId(ctx.root, 'cp-group'), 'option').length > 1, 'groups');
   if (vals) fillCreate(ctx, vals);
@@ -368,7 +384,7 @@ test('TestAddProviderFlow', async () => {
   // docs/58 phase 3: a "다음" sentence, then 그룹 보기 and 프로젝트 추가
   assert.match(text(byData(ctx.root, 'next', 'projects')[0]), /^다음: 그룹을 확인하거나/);
   assert.equal(byLabel(ctx.root, '그룹 보기').length, 1);
-  const toProjects = byTag(ctx.root, 'a').filter((e) => e.getAttribute('href') === '#/projects');
+  const toProjects = byTag(ctx.root, 'a').filter((e) => e.getAttribute('href') === '#/projects/add');
   assert.equal(toProjects.length, 1);
   assert.equal(text(toProjects[0]), '프로젝트 추가');
   assert.equal(applied.action, 'set_provider');
@@ -725,7 +741,8 @@ test('TestCreatePartialShowsOrphanWithManualCleanupNotice', async () => {
   assert.ok(!text(ctx.root).includes('SERVER-WORDS'));
   // the id is unknown
   const signed0 = auth.gets.length;
-  const c2 = await mountProjects({ 'POST /api/v1/projects/create/apply': () => { throw apiError(502, 'create_partial', SECRET, { detail: { ...CREATE_PARTIAL.error.detail, project_id: null, step: 'project' } }); } });
+  const over2 = { 'POST /api/v1/projects/create/apply': () => { throw apiError(502, 'create_partial', SECRET, { detail: { ...CREATE_PARTIAL.error.detail, project_id: null, step: 'project' } }); } };
+  const c2 = await mountProjects(over2);
   await toCreateConfirm(c2);
   await waitSignable(c2);
   click(signBtn(c2));
@@ -736,9 +753,11 @@ test('TestCreatePartialShowsOrphanWithManualCleanupNotice', async () => {
   assert.equal(posts(c2, '/api/v1/projects/create/apply').length, 1);
   assert.equal(auth.gets.length, signed0 + 1, 'one signature for this change');
   // the list afterwards (a re-read) shows the orphan badge from the registry
-  click(byLabel(c2.root, '목록으로')[0]);
-  await until(() => byData(c2.root, 'orphans').length === 1, 'orphan badge');
-  const badge = text(byData(c2.root, 'orphans')[0]);
+  click(byLabel(c2.root, '처음으로')[0]); // docs/58 phase 4: a failed add goes back to the first step of the wizard
+  await until(() => byData(c2.root, 'source').length === 3, 'first step');
+  const lst = await mountProjectsList(over2);
+  await until(() => byData(lst.root, 'orphans').length === 1, 'orphan badge');
+  const badge = text(byData(lst.root, 'orphans')[0]);
   assert.ok(badge.includes('team/lost-app') && badge.includes('team/lost-two') && badge.includes('이 도구는 지우지 않습니다'));
 });
 
@@ -749,6 +768,10 @@ test('TestCloneRetryButtonNoSignature', async () => {
   click(signBtn(ctx));
   await until(() => byLabel(ctx.root, '다시 복제').length === 1, 'retry button');
   assert.ok(text(ctx.root).includes(P.CLONE_TEXT.host_not_pinned), 'the fixed sentence of the code, not the server\'s');
+  // docs/58 phase 4: the wizard does not open the project by itself while the clone needs attention; the button is there
+  await ctx.settle();
+  assert.deepEqual(ctx.nav, [], 'the result screen stays');
+  assert.equal(byLabel(ctx.root, '프로젝트 보기').length, 1);
   const gets = auth.gets.length;
   const btn = byLabel(ctx.root, '다시 복제')[0];
   click(btn); click(btn); click(btn);
@@ -792,11 +815,12 @@ test('TestCloneRetryButtonNoSignature', async () => {
   await until(() => c2.calls.filter((c) => c === '/api/v1/projects/registry').length > reads, 're-read');
   // the list row of a project that is not cloned has the same button (no signature)
   const regUncloned = { ...REG, projects: [{ ...REG.projects[0], cloned: false }] };
-  const c3 = await mountProjects({ '/api/v1/projects/registry': regUncloned });
-  // docs/44: the row's button is an item of its ⋯ menu
-  assert.ok(menuItem(c3.root, 'app-one', '다시 복제'));
+  const c3 = await mountDetail(ctxFor({ '/api/v1/projects/registry': regUncloned }), 'app-one');
+  // docs/58 phase 4: the button is on the project screen (it was an item of the row's ⋯ menu)
+  const cb = findAll(c3.root, (e) => e.tagName === 'BUTTON' && e.getAttribute('data-focus-key') === 'clone')[0];
+  assert.ok(cb);
   const signedBefore = auth.gets.length;
-  click(menuItem(c3.root, 'app-one', '다시 복제'));
+  click(cb);
   await until(() => posts(c3, '/api/v1/projects/app-one/clone').length === 1, 'row retry');
   assert.equal(auth.gets.length, signedBefore, 'no signature for the row button either');
 });
@@ -982,9 +1006,9 @@ test('TestNoStorageNoNavigateTrap', async () => {
     await waitSignable(ctx);
     click(signBtn(ctx));
     await until(() => byData(ctx.root, 'result', 'ok').length === 1, 'done');
-    click(byLabel(ctx.root, '목록으로')[0]);
-    await until(() => byLabel(ctx.root, '새 프로젝트 만들기').length === 1, 'list again');
-    assert.deepEqual(ctx.nav, [], 'the flow never writes location.hash');
+    // docs/58 phase 4: a finished add opens the new project; that is the only address the flow writes
+    await until(() => ctx.nav.length === 1, 'the new project opens');
+    assert.deepEqual(ctx.nav, ['#/projects/' + posts(ctx, '/api/v1/projects/create/propose')[0].body.subject + '?added=1']);
     const pc = await mountProviders();
     assert.deepEqual(pc.nav, []);
   } finally {
@@ -1061,14 +1085,12 @@ test('TestListsShowClonedAndOrphanBadge', async () => {
     projects: [...REG.projects, hostile, { id: 'plain', path: '/home/orch/repos/plain', kind: 'docs', ai_context: false, provider: null, gitlab: null, auto_merge: { enabled: false } }],
     orphans: [...REG.orphans, { provider: 'gl', project: SECRET, project_id: null, step: 'project', at: '2026-11-09T14:00:00Z' }, { provider: 'gl', project: 'team/ok-one', project_id: -3, step: 'project', at: 'x' }],
   };
-  const ctx = await mountProjects({ '/api/v1/projects/registry': reg });
+  const ctx = await mountProjectsList({ '/api/v1/projects/registry': reg });
   assert.match(text(rowOf(ctx, 'app-one')), /복제됨/);
   assert.match(text(rowOf(ctx, 'x-y')), /복제 안 됨/);
-  // docs/44: the clone cell is a status chip only; "다시 복제" is an item of the row's menu
+  // docs/58 phase 4: the clone cell is a status chip only; "다시 복제" is a button of the project screen, not of the list
   assert.equal(byLabel(rowOf(ctx, 'x-y'), '다시 복제').length, 0, 'no button in the row itself');
-  assert.ok(menuItem(ctx.root, 'x-y', '다시 복제'));
-  assert.equal(menuItem(ctx.root, 'app-one', '다시 복제'), undefined, 'cloned: no item');
-  assert.equal(menuItem(ctx.root, 'plain', '다시 복제'), undefined, 'a project without a provider is not clonable');
+  assert.equal(menuItem(ctx.root, 'x-y', '다시 복제'), undefined, 'not in the row menu any more');
   // orphans: only well-formed rows, as text, with the notice
   const badge = byData(ctx.root, 'orphans')[0];
   assert.ok(badge, 'badge shown');
@@ -1078,8 +1100,13 @@ test('TestListsShowClonedAndOrphanBadge', async () => {
   assert.ok(t.includes('이 도구는 지우지 않습니다'));
   for (const e of findAll(ctx.root, () => true)) for (const [, v] of e.attrs) assert.ok(!/SERVER-WORDS|onerror/.test(v));
   // the old screens keep working with a registry that has no cloned/orphans/providers
-  const old = await mountProjects({ '/api/v1/projects/registry': { projects: [{ id: 'docs', path: '/a', kind: 'docs', ai_context: false, gitlab: null, auto_merge: { enabled: false } }], auto_merge_global: {} } });
+  const old = await mountProjectsList({ '/api/v1/projects/registry': { projects: [{ id: 'docs', path: '/a', kind: 'docs', ai_context: false, gitlab: null, auto_merge: { enabled: false } }], auto_merge_global: {} } });
   assert.equal(byData(old.root, 'orphans').length, 0);
+  // the project screen has the clone button (docs/58 phase 4)
+  const cloneBtn = async (id) => findAll((await mountDetail(ctxFor({ '/api/v1/projects/registry': reg }), id)).root, (e) => e.tagName === 'BUTTON' && e.getAttribute('data-focus-key') === 'clone')[0];
+  assert.ok(await cloneBtn('x-y'), 'the project screen has it');
+  assert.equal(await cloneBtn('app-one'), undefined, 'cloned: no button');
+  assert.equal(await cloneBtn('plain'), undefined, 'a project without a provider is not clonable');
 });
 
 test('TestNoRetry429AndTimeouts', async () => {
@@ -1098,7 +1125,8 @@ test('TestNoRetry429AndTimeouts', async () => {
   assert.ok(gl >= 0);
   // a 429 on the group list: fixed text, not repeated
   const c429 = await mountProjects({ '/api/v1/providers/gl/groups': () => { throw apiError(429, 'project_rate_limited', SECRET); } });
-  click(byLabel(c429.root, '새 프로젝트 만들기')[0]);
+  await ensureWizard(c429);
+  openSource(c429, 'new');
   await until(() => text(c429.root).includes(P.ERROR_TEXT.project_rate_limited), 'group 429');
   assert.equal(c429.calls.filter((c) => c === '/api/v1/providers/gl/groups').length, 1);
   // the real api layer honours noRetry429 for these calls
@@ -1231,7 +1259,8 @@ test('TestUnknownOutcomeForStatusZeroAndGatewayAndNoCode5xx', async () => {
 test('TestGroupListFailureRetryButtonAndDebouncedProviderSelect', async () => {
   let n = 0;
   const ctx = await mountProjects({ '/api/v1/providers/gl/groups': () => { n++; if (n === 1) throw apiError(503, 'broker_unavailable', SECRET); return GROUPS; } });
-  click(byLabel(ctx.root, '새 프로젝트 만들기')[0]);
+  await ensureWizard(ctx);
+  openSource(ctx, 'new');
   await until(() => byId(ctx.root, 'cp-name') && text(ctx.root).includes(P.ERROR_TEXT.broker_unavailable), 'group error');
   assert.ok(!text(ctx.root).includes('SERVER-WORDS'));
   assert.equal(byLabel(ctx.root, '다시 불러오기').length, 1);

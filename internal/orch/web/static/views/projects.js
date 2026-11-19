@@ -15,11 +15,16 @@
 // Every string from the server is a text node (el()); the server's error
 // words are never shown, only fixed sentences chosen by code. Nothing is
 // stored in the browser, and this view never navigates or reads the clock.
-// docs/53 W-D4: its address may carry a query from the groups panel
-// (#/projects?newproject=1&provider=<id>&group=<path> or
-// #/projects?newgroup=1&provider=<id>&parent=<path>) that opens the create
-// form or the new-group form with those values chosen; nothing is sent, and a
-// value that is unknown or of the wrong shape leaves the normal list.
+// docs/53 W-D4: the groups panel links open the create form or the new-group form with values chosen
+// (nothing is sent; an unknown or wrong-shaped value leaves the plain wizard). docs/58 phase 4: those links
+// are #/projects/add?source=new&provider=<id>&group=<path> and ...&parent=<path>; the old
+// #/projects?newproject=1&... / ?newgroup=1&... addresses are translated by router.js.
+//
+// One controller (createProjectsController) holds all the state and the signed-change machinery (propose,
+// confirmation, passkey signature, apply, result, the create/link/attach flows, the deletion screens). Three
+// screens use it and differ only in what they draw as their home (opts.renderHome): the list (projectsView
+// here), the project detail (views/project.js) and the add wizard (views/projects-add.js). The flow screens
+// are the same for all three.
 
 import { el, inline, clear, findHostile, errorPane, whyBox, sanitize } from '../render.js';
 import { registerView } from '../router.js';
@@ -36,6 +41,7 @@ import {
   ERROR_TEXT as W3C_ERROR_TEXT, failureText as w3cFailureText, errorWhy as w3cErrorWhy, isUnknown, cloneText, CLONE_TEXT, CLONE_TIMEOUT_MS, PROVIDER_TIMEOUT_MS, FLOW_TEXT, GROUP_SETTLE_MS,
 } from './providers.js';
 import { makeDelete, DEL_TEXT } from './delete.js';
+import { goTo } from './go.js';
 
 // --- constants shared with the server (TestConstantsAgreeWithWeb compares them) ---
 
@@ -55,6 +61,9 @@ export const FLAG_AI_CONTEXT = 'ai_context';
 export const SWITCH_FLAGS = ['pr', 'review_openai', 'review_claude', 'review_codex'];
 export const SET_FLAG_NAMES = ['ai_context', 'pr', 'review_openai', 'review_claude', 'review_codex'];
 export const SWITCH_LABELS = { pr: 'PR 만들기', review_openai: 'AI 리뷰: OpenAI', review_claude: 'AI 리뷰: Claude', review_codex: 'AI 리뷰: Codex' };
+// The detail screen's own names for the switches (docs/58 glossary: 병합 요청). SWITCH_LABELS above keeps the
+// server's name (the signed confirmation names the switch the way the server's sentences do).
+export const SWITCH_DETAIL_LABELS = { pr: '병합 요청 만들기', review_openai: 'AI 리뷰: OpenAI', review_claude: 'AI 리뷰: Claude', review_codex: 'AI 리뷰: Codex' };
 // Marks of the server's switch sentences (internal/orch/api switchPreview).
 export const SWITCH_ON_MARK = '스위치를 켭니다';
 export const SWITCH_OFF_MARK = '스위치를 끕니다';
@@ -101,6 +110,35 @@ export function parseProjectsQuery(params) {
   if (parent === null || parent === '') return { mode: 'group', provider, parent: '' };
   if (!validGroupPath(parent) || parent.split('/').length >= MAX_GROUP_DEPTH) return null;
   return { mode: 'group', provider, parent };
+}
+
+// ADD_SOURCES: the three sources of the add wizard (docs/58 phase 4), in card order.
+export const ADD_SOURCES = ['new', 'existing', 'folder'];
+
+// parseAddQuery: what a #/projects/add address asks for (params: URLSearchParams), or null for the plain first step.
+// {source: 'new'|'existing'|'folder', provider: id|null, group: string|null, parent: string|null (present, '' = top level), path: string|null}.
+// Only shapes are checked here; the provider, the group and the path must also fit the lists and the provider kind read later.
+// An unknown source, or none, is the first step (never an error); a value of the wrong shape is dropped.
+export function parseAddQuery(params) {
+  if (!params || typeof params.get !== 'function') return null;
+  const source = params.get('source');
+  if (!ADD_SOURCES.includes(source)) return null;
+  const pv = params.get('provider');
+  const provider = typeof pv === 'string' && PROVIDER_ID_RE.test(pv) ? pv : null;
+  const out = { source, provider, group: null, parent: null, path: null };
+  if (provider === null) return out;
+  if (source === 'new') {
+    const g = params.get('group');
+    if (typeof g === 'string' && (validGroupPath(g) || validGitHubOwner(g))) out.group = g;
+    else if (params.has('parent')) {
+      const par = params.get('parent');
+      if (par === '' || (validGroupPath(par) && par.split('/').length < MAX_GROUP_DEPTH)) out.parent = par;
+    }
+  } else if (source === 'existing') {
+    const path = params.get('path');
+    if (typeof path === 'string' && validRemotePath(path)) out.path = path;
+  }
+  return out;
 }
 
 // --- docs/54 R-D1: 프로젝트 추가 → 제공자 저장소 (a read-only list to pick a repository from) ---------
@@ -448,14 +486,22 @@ export function policyLimits(r) {
 }
 
 // switchesOf: a row's switches; a row without them (an older server) reads every switch as on.
-function switchesOf(p) {
+export function switchesOf(p) {
   const sw = isObj(p.switches) ? p.switches : {};
   const out = {};
   for (const f of SWITCH_FLAGS) out[f] = sw[f] !== false;
   return out;
 }
 
-export function projectsView(ctx) {
+// createProjectsController(ctx, opts): the state and the flows of the three project screens.
+//   opts.mode        'list' (default) | 'detail' | 'add'
+//   opts.renderHome  (ctl) => node: what the screen draws when no flow is open (step 'list'); the list draws its table here
+//   opts.renderLoading (ctl) => node, optional
+//   opts.setQuery    (hash) => void, add mode: the wizard writes its address (pushState); tests inject
+// It returns ctl: the handle the home renderers use; ctl.ready resolves when the first read is done.
+export function createProjectsController(ctx, opts) {
+  opts = opts || {};
+  const mode = opts.mode === 'detail' || opts.mode === 'add' ? opts.mode : 'list';
   ctx.setCrumb('프로젝트');
   const st = {
     step: 'loading', // loading | list | candidates | form | confirm | result
@@ -505,6 +551,7 @@ export function projectsView(ctx) {
     page: 1,
     want: 1,
     seq: 0,
+    want0: null, // {provider, path} from the address, used once the providers are read
   };
   let repoTimer = null; // the settle timer of the search input and the provider select
   // W3c: a new group or project (providers.js holds the signed-change flow). W3e: `lk` is the
@@ -540,7 +587,7 @@ export function projectsView(ctx) {
   let triggers = new Map(); // docs/44: row id -> its ⋯ button as last painted
   let menuRefs = null; // {id, trigger, menu, wrap, items} of the open menu as last painted
   let menuEvt = null; // the last click that went through the open menu (not an outside click)
-  {
+  if (mode === 'list') {
     const d = globalThis.document, w = globalThis.window;
     const opt = ctx.signal ? { signal: ctx.signal } : undefined;
     if (d && typeof d.addEventListener === 'function') {
@@ -634,12 +681,12 @@ export function projectsView(ctx) {
       body: el('p', { 'data-ask': 'off' }, [
         el('span', { class: 'mono' }, inline(p.id, 64)), ' 프로젝트에서 바로 꺼집니다. 다시 켜려면 패스키 승인이 필요합니다',
       ]),
-      returnFocusTo: triggers.get(p.id),
+      returnFocusTo: triggers.get(key),
       actions: [{ label: '취소' }, { label: '끄기', kind: 'primary', onClick: () => { confirmOff(); } }],
       onClose: () => {
         offDlg = null;
         if (!st.offBusy) st.offAsk = null;
-        const t = triggers.get(p.id);
+        const t = triggers.get(key);
         if (t && typeof t.focus === 'function' && !gone()) t.focus();
       },
     });
@@ -664,13 +711,17 @@ export function projectsView(ctx) {
     st.offBusy = false;
     st.offAsk = null;
     paint();
-    focusTrigger(ask.id);
+    focusTrigger(ask.key);
     await loadList();
   }
 
   // backToList is the way out of a result: it always shows a freshly read list.
   async function backToList() {
     toList();
+    if (mode === 'add') { // the wizard returns to its first step at once; the list is still read again (the kinds of providers, the added marks)
+      await loadList();
+      return;
+    }
     st.step = 'loading';
     paint();
     await loadList();
@@ -701,7 +752,34 @@ export function projectsView(ctx) {
     st.busy = false;
     st.form = null;
     if (!st.offBusy) st.offAsk = null;
+    if (mode === 'add' && typeof opts.setQuery === 'function') opts.setQuery('#/projects/add'); // the first step has no query
     paint();
+  }
+
+  // goDetail: a finished add opens the new project (docs/58 phase 4); the id is the one this page sent and passed SUBJECT_RE.
+  function goDetail(id) {
+    if (typeof id !== 'string' || !SUBJECT_RE.test(id)) return;
+    goTo(ctx, '#/projects/' + id + '?added=1');
+  }
+
+  // The button that leaves a result screen. The list and the detail reload what they show; the add wizard goes to the new
+  // project after a success and back to its first step after a failure.
+  function backButton(ok, subject) {
+    if (mode === 'add' && ok) {
+      return el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: () => goDetail(subject) } }, '프로젝트 보기')]);
+    }
+    const label = mode === 'list' ? '목록으로' : mode === 'detail' ? '프로젝트로 돌아가기' : '처음으로';
+    return el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, label)]);
+  }
+
+  // A finished add with nothing left to look at goes to the new project by itself (docs/58 phase 4). A clone that failed,
+  // an attach key that could not be placed or a failed result stays on its screen, with the button above.
+  function maybeGoDetail(sent, ok) {
+    if (mode !== 'add' || !ok || gone()) return;
+    if (sent.action === ACTION_CREATE_GROUP) return;
+    if ((sent.action === ACTION_CREATE_PROJECT || sent.action === ACTION_LINK_PROJECT) && !(cp.clone && cp.clone.state === 'ok')) return;
+    if (sent.action === ACTION_ATTACH_REMOTE && cp.keyFailed) return;
+    goDetail(sent.subject);
   }
 
   // ---- register: candidates and form ----
@@ -748,39 +826,14 @@ export function projectsView(ctx) {
     paint();
   }
 
-  // ---- docs/54 R-D1: the source tabs and the 제공자 저장소 picker ----
-  function showFolder() {
-    if (st.source === 'folder') return;
-    clearRepoTimer();
-    st.source = 'folder';
-    st.note = null;
-    if (st.form || st.folderNote) st.step = 'form';
-    else if (st.busy) st.step = 'candidates';
-    else {
-      startRegister();
-      return;
-    }
-    paint();
-  }
-
+  // ---- docs/54 R-D1: the 제공자 저장소 picker (step 2 of the add wizard, source 'existing') ----
   function showRepos() {
-    if (st.source === 'provider') return;
+    if (st.source === 'provider' && st.step === 'repos') return;
     st.source = 'provider';
     st.note = null;
     st.step = 'repos';
     paint();
     if (rp.provStatus === 'idle' || rp.provStatus === 'failed') loadRepoProviders();
-  }
-
-  // Arrow keys, Home and End move between the two tabs (the WAI-ARIA tabs pattern); the new tab gets focus.
-  function onTabKey(e) {
-    const k = e && e.key;
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(k)) return;
-    if (typeof e.preventDefault === 'function') e.preventDefault();
-    const toFolder = k === 'Home' || ((k === 'ArrowLeft' || k === 'ArrowRight') && st.source === 'provider');
-    if (toFolder) showFolder();
-    else showRepos();
-    focusKey(toFolder ? 'tab-folder' : 'tab-repos');
   }
 
   function focusKey(key) {
@@ -810,7 +863,7 @@ export function projectsView(ctx) {
     rp.seq++;
     Object.assign(rp, {
       provStatus: 'idle', provErr: null, status: 'idle', err: null, note: null, sel: null, input: null, query: null,
-      rows: [], seen: new Set(), apiPage: 0, hasMore: false, truncated: false, capped: false, dropped: 0, page: 1, want: 1,
+      rows: [], seen: new Set(), apiPage: 0, hasMore: false, truncated: false, capped: false, dropped: 0, page: 1, want: 1, want0: null,
     });
   }
 
@@ -847,6 +900,20 @@ export function projectsView(ctx) {
       on: { input: scheduleRepos, keydown: onSearchKey },
     });
     rp.input.value = rp.search;
+    // an address that named a repository (?source=existing&provider=&path=): the link form opens filled in when both fit
+    const want = rp.want0;
+    rp.want0 = null;
+    if (want) {
+      const why = repoPickProblem(cp.providers, want.provider, want.path);
+      if (!why) {
+        openLinkForm(want.provider, want.path);
+        return;
+      }
+      queryRepos();
+      rp.note = why; // after queryRepos (it clears the note): the picker opens with the reason
+      paintRepos();
+      return;
+    }
     queryRepos();
   }
 
@@ -986,11 +1053,16 @@ export function projectsView(ctx) {
       return;
     }
     clearRepoTimer();
+    openLinkForm(rp.query.id, row.path);
+  }
+
+  // openLinkForm: the existing link form (기존 저장소 가져오기) with the provider and the path filled in.
+  function openLinkForm(providerId, path) {
     lk.mode = 'link';
     lk.row = null;
     lk.f = buildRemoteForm();
-    lk.f.provider.value = rp.query.id;
-    lk.f.remote.value = row.path;
+    lk.f.provider.value = providerId;
+    lk.f.remote.value = path;
     st.note = null;
     st.step = 'lk_form';
     updateDerived(); // the project name: suggested from the repository name, editable
@@ -1159,6 +1231,7 @@ export function projectsView(ctx) {
     };
     paint();
     await loadList();
+    if (cur.sent.action === ACTION_REGISTER) maybeGoDetail(cur.sent, true);
   }
 
   // ---- W3c: new project and new group ----
@@ -1204,6 +1277,7 @@ export function projectsView(ctx) {
     if (!result.ok && result.unknown) reads.push(reloadProviders());
     await Promise.all(reads);
     if (!gone() && st.step === 'x_result') paint();
+    maybeGoDetail(sent, result.ok);
   }
 
   async function reloadProviders() {
@@ -1245,14 +1319,21 @@ export function projectsView(ctx) {
     return provs;
   }
 
-  async function startCreate() {
+  async function startCreate(want) {
     if (st.busy || flow.busy) return;
     const provs = await readProviders();
     if (provs === null) return;
+    openCreateForm(provs, want);
+  }
+
+  // openCreateForm: the create form (새 저장소 만들기) with the provider `want` chosen when it is one of the list.
+  function openCreateForm(provs, want) {
     cp.f = buildCreateForm();
+    const id = provs.some((p) => p.id === want) ? want : provs[0].id;
+    cp.f.provider.value = id;
     st.step = 'cp_form';
     paint();
-    loadGroups(provs[0].id, null);
+    loadGroups(id, null);
   }
 
   function buildCreateForm() {
@@ -1545,7 +1626,7 @@ export function projectsView(ctx) {
     const field = (labelText, id, control, hint) => el('div', { class: 'field' }, [el('label', { for: id }, labelText), control, hint ? el('span', { class: 'hint', id: id + '-hint' }, hint) : null]);
     const needVisibility = gh && !VISIBILITIES.includes(f.visibility.value);
     return el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-projects' }, '새 프로젝트 만들기'),
+      el('h1', { id: 'h-projects' }, '새 저장소 만들기'),
       el('p', { class: 'lead' }, gh
         ? 'GitHub에 빈 저장소를 만들어 이 서버에 복제하고 등록합니다(첫 커밋, main 보호, 전용 배포 키)'
         : 'GitLab에 빈 프로젝트를 만들어 이 서버에 복제하고 등록합니다(첫 커밋, main 보호, 배포 키)'),
@@ -1763,7 +1844,7 @@ export function projectsView(ctx) {
           ? el('p', {}, [el('button', { type: 'button', class: 'btn', 'data-focus-key': 'reclone', disabled: cp.cloneBusy, on: { click: () => retryClone(s.subject, 'result') } }, '다시 복제'), ' ',
             el('span', { class: 'note' }, '서명 없이 복제만 다시 합니다')])
           : null,
-        el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로')]),
+        backButton(true, s.subject),
       ]);
     }
     // a failure
@@ -1780,7 +1861,7 @@ export function projectsView(ctx) {
       partial ? orphanBlock(info, kind) : null,
       partial && info.step === null ? el('p', { class: 'note' }, '멈춘 단계를 알 수 없습니다. ' + host + '에서 위 경로를 확인하세요') : null,
       r.unknown ? el('p', { class: 'note' }, '다시 만들기 전에 ' + host + '에 같은 이름의 ' + (kind === 'github' ? '저장소' : '프로젝트') + '가 생겼는지, 목록의 알림을 확인하세요') : null,
-      el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로')]),
+      backButton(false),
     ]);
   }
 
@@ -1814,7 +1895,7 @@ export function projectsView(ctx) {
           ? el('p', {}, [el('button', { type: 'button', class: 'btn', 'data-focus-key': 'reclone', disabled: cp.cloneBusy, on: { click: () => retryClone(s.subject, 'result') } }, '다시 복제'), ' ',
             el('span', { class: 'note' }, '서명 없이 복제만 다시 합니다')])
           : null,
-        el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로')]),
+        backButton(true, s.subject),
       ]);
     }
     const partial = r.err && r.err.code === 'link_partial';
@@ -1827,11 +1908,11 @@ export function projectsView(ctx) {
       partial ? orphanBlock(info, kind) : null,
       partial && info.step === null ? el('p', { class: 'note' }, '멈춘 단계를 알 수 없습니다. ' + host + '에서 위 저장소의 배포 키를 확인하세요') : null,
       r.unknown ? el('p', { class: 'note' }, host + ' 저장소의 Deploy keys에 이 서버의 배포 키(제목 orchd…)가 붙었는지 확인하세요\n확인하기 전에는 같은 저장소를 다시 연결하지 마세요') : null,
-      el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로')]),
+      backButton(false),
     ]);
   }
 
-  // ---- link ("기존 저장소 연결") and attach ("저장소 연결") ----
+  // ---- link ("기존 저장소 가져오기") and attach ("저장소 연결") ----
   async function startRemote(mode, row) {
     if (st.busy || flow.busy) return;
     const provs = await readProviders();
@@ -1942,7 +2023,7 @@ export function projectsView(ctx) {
     const confirmBtn = el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'confirm', disabled: flow.busy || blocked,
       'aria-describedby': blocked ? 'lk-name-hint' : null, on: { click: submitRemote } }, '변경 내용 확인');
     return el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-projects' }, link ? '기존 저장소 연결' : '저장소 연결'),
+      el('h1', { id: 'h-projects' }, link ? '기존 저장소 가져오기' : '저장소 연결'),
       el('p', { class: 'lead' }, link
         ? '이미 있는 저장소를 새 프로젝트로 가져옵니다. 저장소에는 배포 키만 등록합니다'
         : '등록된 프로젝트에 저장소를 연결합니다. 저장소에는 배포 키만 등록합니다'),
@@ -2002,9 +2083,9 @@ export function projectsView(ctx) {
       case 'del':
         return del.render();
       case 'list':
-        return renderList();
+        return opts.renderHome ? opts.renderHome(ctl) : renderList();
       default:
-        return renderLoading();
+        return opts.renderLoading ? opts.renderLoading(ctl) : renderLoading();
     }
   }
 
@@ -2038,28 +2119,25 @@ export function projectsView(ctx) {
         el('thead', {}, [el('tr', {}, [
           th('ui-pc-id', 'ID'), th('ui-pc-path', '경로'), th('ui-pc-kind', '종류'),
           th('ui-pc-ai', 'AI 전송 허용'), th('ui-pc-remote', '저장소 연결 · 복제'),
-          th('ui-pc-merge', '자동 병합'), th('ui-pc-sw', 'PR·AI 리뷰'), th('ui-pc-menu', el('span', { class: 'sr' }, '관리')),
+          th('ui-pc-merge', '자동 병합'), th('ui-pc-sw', '병합 요청·AI 리뷰'), th('ui-pc-menu', el('span', { class: 'sr' }, '관리')),
         ])]),
         el('tbody', {}, rows),
       ]),
     ]);
-    const busy = st.busy || flow.busy;
     return el('div', { class: ['panel', 'canvas', 'ui-list-page'] }, [
       pageHead(st.list.length === 0 ? '등록된 프로젝트가 없습니다.'
-        : st.list.length + '개 · 변경은 패스키 서명이 필요합니다(스위치 끄기는 바로 적용)',
-      el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'create', disabled: busy, on: { click: startCreate } }, '새 프로젝트 만들기')),
+        : st.list.length + '개 · 행을 누르면 프로젝트 화면이 열립니다',
+      el('a', { class: ['btn', 'primary'], href: '#/projects/add', 'data-focus-key': 'add' }, '프로젝트 추가')),
       expiry ? expiryBanner(expiry.rows, expiry.warn, { link: true, state: folds.expiry }) : null,
       orphansBlock(),
       el('div', { class: 'ui-toolbar', role: 'group', 'aria-label': '프로젝트 목록 동작' }, [
-        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'add', on: { click: startRegister } }, '프로젝트 추가'),
-        el('button', { type: 'button', class: 'btn', 'data-focus-key': 'link', disabled: busy, on: { click: () => startRemote('link', null) } }, '기존 저장소 연결'),
         el('div', { class: 'ui-toolbar-end' }, [
           el('button', { type: 'button', class: 'btn', 'data-focus-key': 'reload', disabled: st.busy, on: { click: reload } }, '목록 새로고침'),
         ]),
       ]),
       noteNode(),
       st.list.length > 0 ? table : null,
-      el('p', { class: 'note' }, '저장소가 연결되지 않은 프로젝트는 "저장소 연결"로 연결합니다. 자동 병합은 여기서 바꾸지 않습니다'),
+      el('p', { class: 'note' }, '스위치와 AI 전송 변경, 저장소 연결은 프로젝트 화면에서 합니다. 자동 병합은 여기서 바꾸지 않습니다'),
     ]);
   }
 
@@ -2076,8 +2154,8 @@ export function projectsView(ctx) {
     const ai = p.ai_context === true;
     const gl = isObj(p.gitlab) && typeof p.gitlab.project === 'string' ? codeCell(p.gitlab.project, 120, REMOTE_FULL_AT, '저장소', 'remote-' + i, false) : '연결 없음';
     const clone = cloneCell(p);
-    return el('tr', {}, [
-      el('td', { class: 'mono', 'data-label': 'ID' }, codeCell(p.id, 64, ID_FULL_AT, '프로젝트 ID', 'id-' + i, false)),
+    return el('tr', idOk ? { class: 'ui-row-link', 'data-project': p.id, on: { click: (ev) => rowClick(ev, p.id) } } : {}, [
+      el('td', { class: 'mono', 'data-label': 'ID' }, idOk ? idLink(p.id, i) : codeCell(p.id, 64, ID_FULL_AT, '프로젝트 ID', 'id-' + i, false)),
       el('td', { 'data-label': '경로' }, codeCell(p.path, MAX_PATH_BYTES, PATH_FULL_AT, '프로젝트 경로', 'path-' + i, true)),
       el('td', { 'data-label': '종류' }, el('span', { class: 'ui-code' }, inline(p.kind, 64))),
       el('td', { 'data-label': 'AI 전송 허용' }, el('span', { class: ['chip', ai ? 'c-wait' : 'c-idle'] }, ai ? '예' : '아니오')),
@@ -2086,9 +2164,25 @@ export function projectsView(ctx) {
         clone === '-' ? null : el('div', { class: 'ui-pc-line', 'data-label': '복제' }, clone),
       ]),
       el('td', { 'data-label': '자동 병합' }, isObj(p.auto_merge) && p.auto_merge.enabled === true ? '켜짐' : '꺼짐'),
-      el('td', { 'data-label': 'PR·AI 리뷰', 'data-summary': 'switches' }, switchSummary(p, idOk)),
+      el('td', { 'data-label': '병합 요청·AI 리뷰', 'data-summary': 'switches' }, switchSummary(p, idOk)),
       el('td', { class: 'rowmenu-cell' }, idOk ? rowMenu(p, i) : el('span', { class: 'note' }, '-')),
     ]);
+  }
+
+  // The id is a real link to the project screen (keyboard and screen readers); a click anywhere else on the row goes there
+  // too, except on a button or link of the row (the long-value dialogs, the ⋯ menu).
+  function idLink(id, i) {
+    return el('a', { class: ['ui-code', 'ui-idlink'], href: '#/projects/' + id, 'data-focus-key': 'open-' + i, 'aria-label': '프로젝트 ' + inline(id, 64) + ' 열기' }, inline(id, 64));
+  }
+  function rowClick(ev, id) {
+    let n = ev && ev.target;
+    while (n && n.nodeType === 1) {
+      const t = n.tagName;
+      if (t === 'A' || t === 'BUTTON' || t === 'INPUT' || t === 'SELECT') return;
+      if (n.getAttribute && n.getAttribute('data-project') === id) break;
+      n = n.parentNode;
+    }
+    goTo(ctx, '#/projects/' + id);
   }
 
   // codeCell: a path-like value on one line (ui-code). Longer than `at` characters it is a quiet
@@ -2113,7 +2207,7 @@ export function projectsView(ctx) {
     const sw = switchesOf(p);
     const revs = SWITCH_FLAGS.filter((f) => f !== 'pr' && sw[f]).map((f) => SWITCH_LABELS[f].replace('AI 리뷰: ', ''));
     // unbreakable parts, so a narrow column breaks only between them (never inside "PR 켜짐")
-    return [el('span', { class: 'rowsum-part' }, 'PR ' + (sw.pr ? '켜짐' : '꺼짐') + ' ·'), ' ',
+    return [el('span', { class: 'rowsum-part' }, '병합 요청 ' + (sw.pr ? '켜짐' : '꺼짐') + ' ·'), ' ',
       el('span', { class: 'rowsum-part' }, 'AI 리뷰'), ' ',
       revs.length ? revs.map((r, k) => [k ? ' ' : null, el('span', { class: 'rowsum-part' }, r + (k < revs.length - 1 ? ',' : ''))]) : el('span', { class: 'rowsum-part' }, '없음')];
   }
@@ -2146,62 +2240,17 @@ export function projectsView(ctx) {
   // No SVG nodes here: el() builds HTML only and this view never calls setAttribute itself.
   const dotsIcon = () => el('span', { class: 'rowmenu-icon', 'aria-hidden': 'true' });
 
-  // menuSections: 스위치, AI 전송, 저장소, then the danger section under a separator (M-D2). A section
-  // without items is not drawn. `items` collects the focusable entries in order (↑↓ Home End).
+  // menuSections: the ⋯ menu holds the deletion only (docs/58 phase 4: the switches, AI transfer and the repository
+  // actions are on the project screen). `items` collects the focusable entries in order (↑↓ Home End).
   function menuSections(p, i, items) {
     const item = (attrs, children) => {
       const b = el('button', { type: 'button', role: 'menuitem', tabindex: '-1', ...attrs, class: ['rowmenu-item', attrs.class] }, children);
       items.push(b);
       return b;
     };
-    const section = (name, body) => (body.length === 0 ? null : el('div', { class: 'rowmenu-sec', role: 'group', 'aria-label': name }, [
-      el('div', { class: 'rowmenu-h', 'aria-hidden': 'true' }, name), body,
-    ]));
     const out = [];
-    if (linked(p, true)) out.push(section('스위치', switchItems(p, i, item)));
-    const ai = p.ai_context === true;
-    out.push(section('AI 전송', [item({
-      'data-focus-key': 'toggle-' + i,
-      on: { click: closeThen(() => { if (!st.busy) propose({ action: ACTION_SET_FLAG, subject: p.id, fields: { flag: FLAG_AI_CONTEXT, value: !ai } }, { path: typeof p.path === 'string' ? p.path : '', old: ai }); }) },
-    }, [ai ? 'AI 전송 끄기' : 'AI 전송 켜기', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')])]));
-    const remote = [];
-    // a project with no remote of its own can get one (a static --git-remote-for entry is invisible here: the server refuses it)
-    if (!isObj(p.gitlab) && (p.provider === null || p.provider === undefined)) {
-      remote.push(item({ 'data-focus-key': 'attach-' + i, disabled: st.busy || flow.busy, on: { click: closeThen(() => startRemote('attach', { id: p.id })) } },
-        ['저장소 연결', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]));
-    }
-    if (typeof p.provider === 'string' && p.cloned !== true) {
-      remote.push(item({ 'data-focus-key': 'clone-' + p.id, disabled: cp.cloneBusy, on: { click: closeThen(() => retryClone(p.id, 'list')) } },
-        ['다시 복제', el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')')]));
-    }
-    out.push(section('저장소', remote));
-    out.push(el('div', { class: 'rowmenu-sep', role: 'separator' }));
     out.push(el('div', { class: 'rowmenu-sec', role: 'group', 'aria-label': '프로젝트 삭제' }, deleteItem(p, item)));
     return out;
-  }
-
-  // The four switches of a provider-linked row (docs/42): name and state on one line; a switch the
-  // policy does not allow is off-limits with the reason inside the item.
-  function switchItems(p, i, item) {
-    const sw = switchesOf(p);
-    return SWITCH_FLAGS.map((f) => {
-      const on = sw[f];
-      const allowed = st.policy ? st.policy[f] === true : null;
-      const label = SWITCH_LABELS[f];
-      const key = 'sw-' + f + '-' + i;
-      const onClick = closeThen(() => onSwitch(p, f, on, key));
-      return el('div', { class: 'rowmenu-swi', 'data-switch': f, 'data-state': on ? 'on' : 'off' }, [
-        item({
-          role: 'menuitemcheckbox', 'aria-checked': on ? 'true' : 'false', 'data-focus-key': key,
-          disabled: st.busy || st.offBusy || flow.busy || allowed === false, on: { click: onClick },
-        }, [
-          el('span', { class: 'rowmenu-name' }, label), el('span', { class: 'sr' }, ': '),
-          el('span', { class: ['rowmenu-state', on ? 'on' : 'off'] }, on ? '켜짐' : '꺼짐'),
-          el('span', { class: 'sr' }, ' (' + inline(p.id, 64) + ')'),
-          allowed === false ? [' ', el('span', { class: 'rowmenu-why', 'data-policy': 'off' }, '정책에서 허용되지 않음')] : null,
-        ]),
-      ]);
-    });
   }
 
   // W3f: "프로젝트 삭제…" opens the deletion screens (delete.js). It is off while anything else of this page runs.
@@ -2323,26 +2372,20 @@ export function projectsView(ctx) {
     m.style.left = Math.round(Math.max(edge, Math.min(b.right - mw, vw - mw - edge))) + 'px';
   }
 
-  // addPage: 프로젝트 추가 with its two source tabs (docs/54 R-D1) above the content of the chosen one.
+  // addPage: step 2 of the add wizard for the sources that list things (서버 폴더 등록, 기존 저장소 가져오기). The first step
+  // (three cards) is views/projects-add.js; `취소` in the content goes back to it.
   function addPage(content) {
     const folder = st.source !== 'provider';
-    const tab = (key, label, on, go) => el('button', {
-      type: 'button', role: 'tab', id: 'rp-tab-' + key, class: ['ui-rp-tab', on ? 'is-on' : null], 'aria-selected': on ? 'true' : 'false',
-      'aria-controls': 'rp-panel', tabindex: on ? '0' : '-1', 'data-focus-key': 'tab-' + key, on: { click: go, keydown: onTabKey },
-    }, label);
     return el('div', { class: ['panel', 'canvas'] }, [
-      el('h1', { id: 'h-projects' }, '프로젝트 추가'),
+      el('h1', { id: 'h-projects' }, folder ? '서버 폴더 등록' : '기존 저장소 가져오기'),
+      el('p', { class: 'ui-sub' }, '프로젝트 추가 · 2단계'),
       el('p', { class: 'lead' }, folder ? '허용된 폴더 안의 저장소를 프로젝트로 등록합니다'
-        : '제공자(GitLab·GitHub)에 있는 저장소를 골라 기존 저장소 연결로 가져옵니다'),
-      el('div', { class: 'ui-rp-tabs', role: 'tablist', 'aria-label': '저장소 출처' }, [
-        tab('folder', '서버 폴더', folder, showFolder),
-        tab('repos', '제공자 저장소', !folder, showRepos),
-      ]),
-      el('div', { class: 'ui-rp-panel', role: 'tabpanel', id: 'rp-panel', 'aria-labelledby': folder ? 'rp-tab-folder' : 'rp-tab-repos' }, content),
+        : '제공자(GitLab·GitHub)에 있는 저장소를 골라 프로젝트로 가져옵니다. 목록에 없으면 경로를 직접 입력하세요'),
+      el('div', { class: 'ui-rp-panel', id: 'rp-panel' }, content),
     ]);
   }
 
-  // The 제공자 저장소 tab: provider and search on top, then the rows of one screen page, the pager and the
+  // The 제공자 저장소 screen: provider and search on top, then the rows of one screen page, the pager and the
   // notes. Every server string is a text node; the path is also the title of its one-line code box.
   function renderRepos() {
     const tail = el('div', { class: ['ui-actions', 'ui-rp-foot'] }, [
@@ -2524,7 +2567,7 @@ export function projectsView(ctx) {
     return el('div', { class: ['panel', 'canvas'] }, [
       el('h1', { id: 'h-projects' }, r.pending ? '적용하는 중' : r.error ? '변경하지 못했습니다' : '완료'),
       el('p', { class: r.error ? ['note', 'err'] : ['note', 'ok'], role: r.error ? 'alert' : 'status', 'data-result': r.error ? 'error' : r.pending ? 'pending' : 'ok' }, r.text),
-      r.pending ? null : el('p', {}, [el('button', { type: 'button', class: ['btn', 'primary'], 'data-focus-key': 'back', on: { click: backToList } }, '목록으로')]),
+      r.pending ? null : backButton(!r.error, st.sent ? st.sent.subject : ''),
     ]);
   }
 
@@ -2536,7 +2579,9 @@ export function projectsView(ctx) {
     const p = provs.find((x) => x.id === pre.provider);
     const fits = !!p && (pre.mode === 'project' ? validOwnerForKind(p.kind, pre.group) : p.kind === 'gitlab');
     if (!fits) {
-      paint(); // an unknown provider or a value of the wrong kind: the normal list
+      // an unknown provider or a value of the wrong kind: the plain create form (the wizard) or the list
+      if (mode === 'add') openCreateForm(provs, pre.provider);
+      else paint();
       return;
     }
     cp.f = buildCreateForm();
@@ -2563,15 +2608,81 @@ export function projectsView(ctx) {
     paint();
   }
 
-  const prefill = parseProjectsQuery(routeQuery());
-  ctx.root.append(renderLoading());
-  // One read per visit and after each change: the page never polls, so a
-  // refresh can not wipe a confirmation.
-  loadExpiry();
+  // ---- the add wizard: choosing a source (docs/58 phase 4) ----
+  // startSource opens the screen of a source. q is what parseAddQuery gives (or {source} from a card).
+  async function startSource(q) {
+    if (!q || !ADD_SOURCES.includes(q.source) || st.busy || flow.busy) return;
+    if (q.source === 'folder') return startRegister();
+    if (q.source === 'new') {
+      if (q.provider && q.group) return applyPrefill({ mode: 'project', provider: q.provider, group: q.group });
+      if (q.provider && q.parent !== null && q.parent !== undefined) return applyPrefill({ mode: 'group', provider: q.provider, parent: q.parent });
+      return startCreate(q.provider || undefined);
+    }
+    if (q.provider) rp.provider = q.provider;
+    rp.want0 = q.provider && q.path ? { provider: q.provider, path: q.path } : null;
+    showRepos();
+  }
+
+  // chooseSource: a card was pressed. The address follows (pushState: Back goes to the first step), then the source opens.
+  function chooseSource(source) {
+    if (!ADD_SOURCES.includes(source) || st.busy || flow.busy) return Promise.resolve();
+    if (typeof opts.setQuery === 'function') opts.setQuery('#/projects/add?source=' + source);
+    return startSource({ source, provider: null, group: null, parent: null, path: null });
+  }
+
+  const ctl = {
+    mode,
+    ctx,
+    st,
+    cp,
+    flow,
+    del,
+    ready: null,
+    get policy() { return st.policy; },
+    get busy() { return st.busy || st.offBusy || flow.busy || cp.cloneBusy || del.busy; },
+    paint: () => paint(),
+    gone,
+    loadList,
+    reload,
+    toHome: () => toList(),
+    onSwitch,
+    propose,
+    startRemote,
+    retryClone,
+    startCreate,
+    startRegister,
+    chooseSource,
+    startSource,
+    noteNode,
+    resetTriggers: () => { triggers = new Map(); },
+    setTrigger: (key, node) => { triggers.set(key, node); },
+    focusTrigger,
+    renderList,
+    renderLoading,
+    kindFor,
+    ACTION_SET_FLAG,
+    FLAG_AI_CONTEXT,
+  };
+
+  // One read per visit and after each change: the page never polls, so a refresh can not wipe a confirmation.
+  if (mode === 'add') {
+    st.step = 'list'; // the first step (the cards) is drawn at once; the registry is read in the background
+    ctx.root.append(render());
+    const q = parseAddQuery(routeQuery());
+    ctl.ready = loadList().then(() => (q ? startSource(q) : undefined));
+    return ctl;
+  }
+  ctx.root.append(render());
+  if (mode === 'list') loadExpiry();
   loadPolicy();
-  const listed = loadList();
-  if (prefill) listed.then(() => applyPrefill(prefill));
-  return listed;
+  ctl.ready = loadList();
+  return ctl;
+}
+
+// projectsView: the list (#/projects). It returns the promise of its first read.
+export function projectsView(ctx) {
+  const ctl = createProjectsController(ctx, { mode: 'list' });
+  return ctl.ready;
 }
 
 // resolveSigner: the passkey of the logged-in principal (this tab's login, or

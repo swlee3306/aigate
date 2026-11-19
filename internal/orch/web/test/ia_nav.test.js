@@ -119,7 +119,7 @@ test('TestConnectionsTabsAndGuide', async () => {
     const guide = findAll(ctx.root, (e) => e.getAttribute('data-conn') === 'guide')[0];
     assert.equal(text(guide), '① 토큰을 등록하고 ② 제공자에 연결한 뒤 ③ 그룹을 확인하고 ④ 프로젝트를 추가합니다');
     assert.deepEqual(findAll(guide, (e) => e.tagName === 'A').map((a) => a.getAttribute('href')),
-      ['#/connections/tokens', '#/connections/providers', '#/connections/providers', '#/projects']);
+      ['#/connections/tokens', '#/connections/providers', '#/connections/providers', '#/projects/add']);
     // the existing screen is inside the tab, with its own heading and add button
     assert.equal(findAll(ctx.root, (e) => e.tagName === 'H1').map(text).join(), active === 'tokens' ? '토큰' : '제공자');
     ctx.leave();

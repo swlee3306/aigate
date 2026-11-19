@@ -102,7 +102,7 @@ test('TestChecklistEveryCombination', () => {
   const no = { tokens: ok({ tokens: [] }), providers: ok({ providers: [] }), registry: ok({ projects: [{ id: 'local', provider: null, gitlab: null }] }), tasks: ok([]) };
   const keys = ['tokens', 'providers', 'registry', 'tasks'];
   const steps = ['tokens', 'providers', 'projects', 'tasks'];
-  const hrefs = { tokens: '#/connections/tokens', providers: '#/connections/providers', projects: '#/projects', tasks: '#/tasks/new' };
+  const hrefs = { tokens: '#/connections/tokens', providers: '#/connections/providers', projects: '#/projects/add', tasks: '#/tasks/new' }; // docs/58 phase 4: 프로젝트 추가 is the wizard
   for (let m = 0; m < 16; m++) {
     const src = {};
     keys.forEach((k, i) => { src[k] = (m >> i) & 1 ? yes[k] : no[k]; });

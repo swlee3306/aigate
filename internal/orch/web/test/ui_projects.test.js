@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { findAll, allElements } from './dom-stub.js';
 import { fakeCtx, doc, apiError } from './fake-ctx.js';
+import { listReady, mountDetail } from './project-mounts.js';
 
 const fx = (n) => JSON.parse(readFileSync(new URL('./fixtures/' + n, import.meta.url), 'utf8'));
 const src = (n) => readFileSync(new URL('../static/' + n, import.meta.url), 'utf8');
@@ -51,7 +52,7 @@ async function mountProjects(over) {
     ...(over || {}),
   }, { session: SESSION });
   P.projectsView(ctx);
-  await until(() => byLabel(ctx.root, '프로젝트 추가').length > 0, 'list');
+  await until(() => listReady(ctx.root), 'list'); // docs/58 phase 4: 프로젝트 추가 is a link of the list head
   await ctx.settle();
   return ctx;
 }
@@ -112,6 +113,10 @@ test('TestProjectsBannersFoldAndKeepTheirButtons', async () => {
   const order = page.children.map((c) => (cls(c).includes('ui-page-head') ? 'head' : c.getAttribute('data-banner') ? 'expiry'
     : c.getAttribute('data-orphans') ? 'orphans' : cls(c).includes('ui-toolbar') ? 'toolbar' : cls(c).includes('tscroll') ? 'table' : 'other'));
   assert.deepEqual(order.filter((x) => x !== 'other'), ['head', 'expiry', 'orphans', 'toolbar', 'table']);
+  // docs/58 phase 4: the head holds one 프로젝트 추가 link to the wizard, and the toolbar only the reload button
+  const addLinks = findAll(page.children[0], (e) => e.tagName === 'A');
+  assert.deepEqual(addLinks.map((a) => [text(a), a.getAttribute('href')]), [['프로젝트 추가', '#/projects/add']]);
+  assert.deepEqual(buttons(findAll(ctx.root, (e) => cls(e).includes('ui-toolbar'))[0]).map(text), ['목록 새로고침']);
   ctx.leave();
 });
 
@@ -127,7 +132,7 @@ test('TestProjectsTableColumns', async () => {
   const table = findAll(ctx.root, (e) => e.tagName === 'TABLE')[0];
   for (const c of ['ptable', 'ui-table', 'ui-ptable']) assert.ok(cls(table).includes(c), c);
   const heads = findAll(table, (e) => e.tagName === 'TH').map(text);
-  assert.deepEqual(heads, ['ID', '경로', '종류', 'AI 전송 허용', '저장소 연결 · 복제', '자동 병합', 'PR·AI 리뷰', '관리']);
+  assert.deepEqual(heads, ['ID', '경로', '종류', 'AI 전송 허용', '저장소 연결 · 복제', '자동 병합', '병합 요청·AI 리뷰', '관리']);
   const ths = findAll(table, (e) => e.tagName === 'TH');
   assert.ok(ths.every((th) => cls(th).some((c) => c.startsWith('ui-pc-'))), 'every column has a role width');
   const rows = findAll(table, (e) => e.tagName === 'TR' && e.parentNode.tagName === 'TBODY');
@@ -189,9 +194,9 @@ test('TestListsShowASkeletonWhileLoading', async () => {
 // ---- signed flows stay inline ----
 
 test('TestSignedFlowsStayInline', async () => {
-  // AI transfer (a signed set_flag): the confirmation screen is the page itself, no dialog
-  const ctx = await mountProjects({ 'POST /api/v1/projects/propose': () => fx('projects-propose-register.json') });
-  click(byLabel(openMenu(ctx.root, 'docs'), 'AI 전송 켜기')[0]);
+  // AI transfer (a signed set_flag, a button of the project screen): the confirmation screen is the page itself, no dialog
+  const ctx = await mountDetail(fakeCtx({ '/api/v1/projects/registry': REG, '/api/v1/auth/signers': { signers: [] }, 'POST /api/v1/projects/propose': () => fx('projects-propose-register.json') }, { session: SESSION }), 'docs');
+  click(findAll(ctx.root, (e) => e.tagName === 'BUTTON' && e.getAttribute('data-focus-key') === 'toggle-ai')[0]);
   await until(() => findAll(ctx.root, (e) => e.tagName === 'H1' && text(e) === '변경 내용 확인').length === 1, 'inline confirmation');
   assert.equal(dialogs().length, 0);
   assert.equal(findAll(ctx.root, (e) => cls(e).includes('pfacts')).length, 1, 'the fact lines are in the page');

@@ -40,17 +40,17 @@ const many = (n, extra) => Array.from({ length: n }, (_, i) => ({
 // ---- hash query ----
 
 test('TestTasksQueryParseAndFallbacks', () => {
-  assert.deepEqual(parseTasksQuery('#/tasks'), { page: 1, filter: 'all' });
-  assert.deepEqual(parseTasksQuery('#/tasks?page=2&state=failed'), { page: 2, filter: 'failed' });
-  assert.deepEqual(parseTasksQuery('#/tasks?state=other'), { page: 1, filter: '?' });
-  assert.deepEqual(parseTasksQuery('#/tasks?state=needs_approval&page=12'), { page: 12, filter: 'needs_approval' });
+  assert.deepEqual(parseTasksQuery('#/tasks'), { page: 1, filter: 'all', project: '', q: '' }); // docs/58 phase 4: the project and the search are part of the query
+  assert.deepEqual(parseTasksQuery('#/tasks?page=2&state=failed'), { page: 2, filter: 'failed', project: '', q: '' });
+  assert.deepEqual(parseTasksQuery('#/tasks?state=other'), { page: 1, filter: '?', project: '', q: '' });
+  assert.deepEqual(parseTasksQuery('#/tasks?state=needs_approval&page=12'), { page: 12, filter: 'needs_approval', project: '', q: '' });
   for (const bad of ['0', '-1', '1.5', '2e3', 'abc', '', ' 2', '02', '99999', '2&page=3x']) {
     assert.equal(parseTasksQuery('#/tasks?page=' + bad).page, bad === '2&page=3x' ? 2 : 1, 'page ' + bad);
   }
   for (const bad of ['FAILED', '?', 'all', '<img>', 'constructor', '__proto__', 'toString', '']) {
     assert.equal(parseTasksQuery('#/tasks?state=' + encodeURIComponent(bad)).filter, 'all', 'state ' + bad);
   }
-  for (const h of [null, undefined, 7, {}, '', '#/tasks?']) assert.deepEqual(parseTasksQuery(h), { page: 1, filter: 'all' });
+  for (const h of [null, undefined, 7, {}, '', '#/tasks?']) assert.deepEqual(parseTasksQuery(h), { page: 1, filter: 'all', project: '', q: '' });
 });
 
 test('TestTasksQuerySerialize', () => {
@@ -64,7 +64,7 @@ test('TestTasksQuerySerialize', () => {
   assert.equal(tasksQueryHash(null), '#/tasks');
   // round trip
   for (const q of [{ page: 3, filter: 'done' }, { page: 1, filter: '?' }, { page: 7, filter: 'all' }]) {
-    assert.deepEqual(parseTasksQuery(tasksQueryHash(q)), q);
+    assert.deepEqual(parseTasksQuery(tasksQueryHash(q)), { ...q, project: '', q: '' });
   }
 });
 

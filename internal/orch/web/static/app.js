@@ -29,7 +29,7 @@ import { homeView } from './views/home.js';
 export { registerView };
 
 // Files under /views/ that register views (added by later tasks).
-const VIEW_MODULES = ['tasks', 'task', 'new', 'plan', 'projects', 'providers', 'tokens', 'ops', 'diff', 'approvals', 'login'];
+const VIEW_MODULES = ['tasks', 'task', 'new', 'plan', 'projects', 'project', 'projects-add', 'providers', 'tokens', 'ops', 'diff', 'approvals', 'login'];
 
 const $ = (id) => document.getElementById(id);
 
