@@ -1462,3 +1462,7 @@ docs/58 4단계, 웹만(Go 서버·서명 메시지·서명 흐름·API 의미 �
 **캡처**(`/Users/sampleuser/.claude/jobs/7017a766/tmp/ia4-shots/`, ego-browser, 모의 서버): 프로젝트 목록·상세(작업 있음 docs / 없음 calc / 연결됨 billing / 적대 odd-one)·마법사 1단계와 세 출처·작업 목록(`?project=`, `?q=`) × 1280·1024·390. `documentElement.scrollWidth == clientWidth`(가로 스크롤 0)와 잘림 0(말줄임 제외)을 `getBoundingClientRect`로 확인(1024 목록의 화면 밖 요소 하나는 `.ui-code-tail` 안의 경로 `<span>`: 앞을 자르는 긴 경로가 오른쪽 기준으로 놓여 왼쪽이 −17px로 나가고 `overflow: hidden` 상자가 가리는 기존의 의도된 동작, 보이는 글자는 잘리지 않음). 실제 클릭: 행 클릭 → `#/projects/docs`, 카드 클릭 → `?source=folder`와 폼, `작업 만들기` → `#/tasks/new?project=docs`에서 저장소가 `/home/orch/repos/docs`로 선택되고 안내 문장이 보임. 캡처 중 고친 것: 위험 구역 단추가 `ui-danger`의 자동 여백으로 흩어짐, 작업 목록의 선택·검색 입력이 기본 스타일이던 것, 저장소 섹션 안내 문장이 해당 단추가 없을 때도 나오던 것.
 
 **못 본 것**: 실제 서버(배포 안 함: 경로 일치가 실서버의 등록 경로와 `/repos` 경로에서 실제로 같은지, 작업 `repo`와 프로젝트 `path`가 같은지), 브라우저에서의 실제 패스키 서명(시험은 가짜 자격 증명), 키보드 포커스 순서의 실기 확인, 감소 모션 켠 상태의 캡처(CSS는 카드 전환을 끔).
+
+### 서버 반영: 콘솔 개선 4단계 (2026-11-20 00:08 KST)
+main(`e513d8f`)을 **orchd만** 교체해 반영(사용자 승인 "반영"; broker·등록부·정책·설정 불변). 비종료 작업 0개 확인, orchd `29827e15…` → `555defbc…`(로컬 빌드와 일치), 등록부 sha256 불변, 정책 해시 `2a98350f…` 불변, orchd·broker active, 시작 로그 오류 없음, `/views/project.js`·`projects-add.js`·`go.js`·`router.js` 200. 백업 `/root/backup-ia4/`(`orchd.before`, `registry.json.before`). 되돌리기: `orchd.before` 복원 후 orchd 재시작.
+**못 본 것**: 로그인 뒤 화면 전부(3단계의 옛 주소 이동·연결 탭·토큰 표 열, 4단계의 프로젝트 상세·추가 마법사·작업 필터). 확인 시점에 브라우저 세션이 만료돼 로그인 화면이었고 패스키 로그인은 사용자가 해야 한다. 프로젝트 `path`와 `/repos` `path`(미리 선택·필터가 의존)의 실서버 일치도 미확인.
