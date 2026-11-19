@@ -1466,3 +1466,7 @@ docs/58 4단계, 웹만(Go 서버·서명 메시지·서명 흐름·API 의미 �
 ### 서버 반영: 콘솔 개선 4단계 (2026-11-20 00:08 KST)
 main(`e513d8f`)을 **orchd만** 교체해 반영(사용자 승인 "반영"; broker·등록부·정책·설정 불변). 비종료 작업 0개 확인, orchd `29827e15…` → `555defbc…`(로컬 빌드와 일치), 등록부 sha256 불변, 정책 해시 `2a98350f…` 불변, orchd·broker active, 시작 로그 오류 없음, `/views/project.js`·`projects-add.js`·`go.js`·`router.js` 200. 백업 `/root/backup-ia4/`(`orchd.before`, `registry.json.before`). 되돌리기: `orchd.before` 복원 후 orchd 재시작.
 **못 본 것**: 로그인 뒤 화면 전부(3단계의 옛 주소 이동·연결 탭·토큰 표 열, 4단계의 프로젝트 상세·추가 마법사·작업 필터). 확인 시점에 브라우저 세션이 만료돼 로그인 화면이었고 패스키 로그인은 사용자가 해야 한다. 프로젝트 `path`와 `/repos` `path`(미리 선택·필터가 의존)의 실서버 일치도 미확인.
+
+### 실서버 확인: 콘솔 개선 3·4단계 (2026-11-20, 로그인된 브라우저)
+사용자가 패스키로 로그인한 뒤 확인(읽기만, 서명·변경 없음). 사이드바 6개(홈·작업·프로젝트·연결·승인·서버·설정). 옛 주소 자동 이동: `#/providers`→`#/connections/providers`, `#/tokens`→`#/connections/tokens`, `#/new`→`#/tasks/new`, `#/ops`→`#/server`, `#/overview`→`#/home`. `연결 > 토큰`에 `사용하는 제공자` 열과 ①~④ 안내, `연결 > 제공자`에 `example-group-gitlab`과 `웹 주소: http://192.168.0.100:18082 (제공자 설정)`. 프로젝트 목록 5행과 `프로젝트 추가` 링크, 상세(`#/projects/toy`)에 최근 작업·기능 스위치·저장소·위험 구역·작업 만들기, `#/projects/add` 카드 3개, 작업 화면에 `새 작업` 버튼·프로젝트 선택·검색 입력. `#/tasks/new?project=repair-test`와 `?project=toy`가 새 작업 폼의 저장소를 각각 `/home/orch/repos/repair-test`, `/home/orch/repos/toy`로 미리 선택(프로젝트 `path`와 `/repos` `path`가 실서버에서 일치). `#/projects/repair-test`의 최근 작업에 실제 작업 #71·#70·#69·#68이 보임.
+**못 본 것**: 실제 서명 흐름(삭제·스위치 켜기·마법사로 프로젝트 만들기 끝까지)은 이번에 실행하지 않았다. 심볼릭 링크로 등록된 프로젝트의 경로 불일치 경우는 현재 서버에 해당 프로젝트가 없어 보지 못했다.
