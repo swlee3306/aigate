@@ -743,7 +743,13 @@ func TestChatSourceReachesNoWriteSurface(t *testing.T) {
 	if strings.Count(string(src), "h.broker.Do(") != 1 {
 		t.Errorf("chat.go must call the broker in exactly one place")
 	}
-	// routes: the chat routes are exactly these five
+	// the runtime switch (docs/62 갱신) lives in its own file: one broker call, only set_chat_switch
+	sw, _ := os.ReadFile("chat_switch.go")
+	if strings.Count(string(sw), "h.broker.Do(") != 1 || !strings.Contains(string(sw), "broker.OpSetChatSwitch") ||
+		strings.Contains(string(sw), "OpChatTurn") || strings.Contains(string(sw), "h.st.") {
+		t.Errorf("chat_switch.go must make exactly one broker call (set_chat_switch) and touch no store")
+	}
+	// routes: the chat routes are exactly these six (the five of P1 plus POST /chat/switch)
 	v1, _ := os.ReadFile("v1.go")
 	var routes []string
 	for _, l := range strings.Split(string(v1), "\n") {
@@ -751,7 +757,7 @@ func TestChatSourceReachesNoWriteSurface(t *testing.T) {
 			routes = append(routes, strings.TrimSpace(l))
 		}
 	}
-	if len(routes) != 5 {
+	if len(routes) != 6 {
 		t.Fatalf("chat routes: %v", routes)
 	}
 	for _, r := range routes {
