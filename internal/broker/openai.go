@@ -34,6 +34,22 @@ const (
 // request text, no key. Callers map it to the fixed code upstream_error.
 var errUpstream = errors.New("upstream error")
 
+// Reason codes for an answer the API delivered but the caller cannot use. A
+// fixed set: only the code is ever logged, never any text of the answer.
+const (
+	reasonTruncated = "truncated" // status incomplete (output cap reached)
+	reasonEmpty     = "empty"     // no output text
+	reasonRefusal   = "refusal"   // the API reported a refusal / content filter
+)
+
+// answerError is errUpstream with a fixed reason code. It carries no text.
+// errors.Is(err, errUpstream) stays true, so callers that only test for an
+// error keep their behavior.
+type answerError struct{ Reason string }
+
+func (e *answerError) Error() string { return "upstream error" }
+func (e *answerError) Unwrap() error { return errUpstream }
+
 // OpenAIClient calls the Responses API. KeyFn supplies the API key for each
 // call (hot reload: a replaced key is used from the next call on; a call in
 // flight keeps the key it started with). The key is sent only in the
@@ -66,7 +82,10 @@ type openAIUsage struct {
 }
 
 type openAIResponse struct {
-	Status string `json:"status"`
+	Status            string `json:"status"`
+	IncompleteDetails *struct {
+		Reason string `json:"reason"`
+	} `json:"incomplete_details"`
 	Output []struct {
 		Type    string `json:"type"`
 		Content []struct {
@@ -149,6 +168,16 @@ func (c *OpenAIClient) CompleteWithKeyModel(ctx context.Context, key, model, sys
 	if out.Usage != nil {
 		u = Usage{InputTokens: out.Usage.InputTokens, OutputTokens: out.Usage.OutputTokens}
 	}
+	if out.Status == "incomplete" {
+		reason := ""
+		if out.IncompleteDetails != nil {
+			reason = out.IncompleteDetails.Reason
+		}
+		if reason == "content_filter" {
+			return "", u, &answerError{reasonRefusal}
+		}
+		return "", u, &answerError{reasonTruncated}
+	}
 	if out.Status != "completed" {
 		return "", u, errUpstream
 	}
@@ -163,13 +192,15 @@ func (c *OpenAIClient) CompleteWithKeyModel(ctx context.Context, key, model, sys
 			case "output_text":
 				text += p.Text
 				found = true
-			default: // refusal or anything unknown
+			case "refusal":
+				return "", u, &answerError{reasonRefusal}
+			default: // anything unknown
 				return "", u, errUpstream
 			}
 		}
 	}
-	if !found {
-		return "", u, errUpstream
+	if !found || strings.TrimSpace(text) == "" {
+		return "", u, &answerError{reasonEmpty}
 	}
 	return text, u, nil
 }

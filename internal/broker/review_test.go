@@ -82,6 +82,10 @@ func newRev(t *testing.T, cfg func(*testEnv, *testing.T)) *revEnv {
 			w.WriteHeader(st)
 			return
 		}
+		if raw, ok := strings.CutPrefix(text, "RAW:"); ok { // a whole API body, as is
+			io.WriteString(w, raw)
+			return
+		}
 		io.WriteString(w, respBody(text, 100, 50))
 	})
 	m.s.OpenAI.BaseURL = e.ai.URL
