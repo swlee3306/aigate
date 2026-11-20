@@ -2183,3 +2183,18 @@ print("removed", n, "switch fields; version 5")
 **반영 순서(broker와 orchd 둘 다 교체).** 비종료 작업 0 확인 → 새 broker `-check`(서비스 사용자로) → broker 교체·재시작 → orchd 교체·재시작. DB 마이그레이션은 없다. 반영 직후 상태는 파일이 없으므로 **꺼짐**이다. 켜는 것은 반영과 별개로 사용자가 콘솔에서 한다.
 
 **롤백.** broker와 orchd 두 바이너리를 직전 것으로 복원하고 `chat-switch.json`을 지운다. DB·등록부 변경이 없으므로 그 밖의 복원은 없다. 옛 broker는 `chat.enabled`를 bool로 읽으므로 키가 없으면 꺼짐, `true`면 켜짐이다(옛 방식으로 돌아간다). 옛 broker에 새 orchd를 붙이면 `set_chat_switch`가 `unknown_op`이라 콘솔은 `broker_unavailable`로 답하고(`chat/status`는 옛 필드만 오므로 카드가 나오지 않는다), 챗봇 자체는 옛 규칙을 따른다.
+
+## 26. 에이전트 마지막 출력: `tasks.agent_tail`, DB 스키마 v10 (**아직 서버에서 실행하지 않음**)
+
+**무엇을 저장하나.** 에이전트 실행이 끝날 때마다 래퍼가 돌려주는 출력 꼬리(최대 64KB)를 가려서 **마지막 2048바이트**만 `tasks.agent_tail`(TEXT, NULL 허용)에 저장한다. 비밀 모양 줄은 `redact.Mask`로 `[가림]`이 되고(자르기 전 전체에 적용), 제어 문자·터미널 이스케이프는 지우고, 룬 경계에서 자른다. 커밋 없음·시간 초과·종료 코드 0 아님·한도 초과와 성공한 실행 모두 저장한다. 작업당 2048바이트가 상한이고 새 에이전트 실행이 끝나면 교체되며, 재시도가 에이전트를 다시 돌리는 단계(`preparing`, `agent_running`)로 되돌릴 때 비워진다(`collecting`·`verifying`으로 되돌릴 때는 남는다).
+
+**어디에 보이나.** `GET /api/v1/tasks/{id}`와 `GET /api/v1/tasks/{id}/events`의 작업 객체 `agent_tail`(없으면 `""`), 그리고 콘솔 작업 화면의 접힌 `에이전트 마지막 출력` 구역(커밋 없이 실패한 작업은 열림). 목록·취소·재시도 응답과 chat 도구에는 없다.
+
+**어디에 없나.** 장부(`orchd.jsonl`, 해시 체인), `task_events` 메모, 보고서, 로그, 오류 문구에는 **절대** 넣지 않는다(시험이 이 출력들을 훑어 확인한다). `agent finished (rc=N)`·`agent made no commit` 메모는 그대로다. 가리기는 알려진 비밀 모양만 잡는 최선의 방어선이다: DB(0600)에는 가려진 텍스트만 있지만, 에이전트가 낯선 모양으로 출력한 비밀은 남을 수 있으므로 콘솔 접근자는 이 텍스트를 볼 수 있다고 본다.
+
+**마이그레이션.** v9 → v10은 `ALTER TABLE tasks ADD COLUMN agent_tail TEXT` 하나이며 기존 행은 NULL이다. SQLite에는 `ADD COLUMN IF NOT EXISTS`가 없으므로 컬럼이 이미 있으면 건너뛴다(`pragma_table_info` 확인), 그래서 버전만 9로 되돌렸다 다시 올려도 통과한다(시험으로 고정).
+
+**반영 순서(orchd만 교체; broker·등록부·정책 변경 없음).** 비종료 작업 0 확인 → orchd 정지 → **DB 백업** → 새 orchd 설치·시작(시작 때 v10 마이그레이션이 한 번 돈다) → 작업 하나를 열어 `agent_tail` 키가 오는지 확인.
+**백업 방법과 교훈.** 백업은 sqlite `.backup`으로 뜨거나(`sqlite3 <DB> ".backup '<대상>'"`) 정지한 뒤 `orchd.db`와 `-wal`·`-shm`을 **함께** 복사한다. 어느 쪽이든 **백업이 실제로 만들어졌는지 확인한다**: 파일 크기가 0이 아니고 원본과 비슷한지, `sqlite3 <백업> "SELECT version FROM schema_version; SELECT COUNT(*) FROM tasks;"`가 원본과 같은 값을 내는지, 테이블 수(`SELECT COUNT(*) FROM sqlite_master WHERE type='table'`)가 원본과 같은지 본다. 존재하지 않는 파일이나 빈 파일에 `integrity_check`를 돌리면 `ok`가 나오므로 그것만으로 무결성을 말하지 않는다(챗봇 v9 반영 때 전환 전 백업이 만들어지지 않았는데 `ok`를 백업 확인으로 잘못 적은 적이 있다). 백업 폴더는 root 0700.
+**롤백.** orchd 정지 → 직전 orchd 바이너리 복원 → `sudo -u <orchd 사용자> sqlite3 <DB> "UPDATE schema_version SET version = 9;"`(옛 orchd는 더 새로운 스키마의 DB를 열지 않는다; `agent_tail` 컬럼은 그대로 두며 옛 코드는 읽지 않는다. 다시 올리면 컬럼이 이미 있으니 건너뛰고 저장된 꼬리도 남는다) → orchd 시작. 꼬리를 아예 없애려면 같은 때 `UPDATE tasks SET agent_tail = NULL;`. 데이터를 지키려면 DB 복원보다 이 방법을 쓴다(복원은 그 사이의 작업·승인 기록이 함께 사라진다).
+**순서가 어긋나도 안전하다**: 새 웹이 옛 서버를 보면 필드가 없어 구역이 나오지 않을 뿐이다.
