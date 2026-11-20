@@ -1486,3 +1486,21 @@ docs/61의 Go 쪽만 구현했다(웹은 별도 작업). **읽기 전용**: 서�
 **게이트**(워크트리, 종료 코드 직접 확인): `gofmt -l internal cmd` 출력 없음, `go vet ./internal/... ./cmd/...` 0, `GOOS=linux` 0, `node --test "internal/orch/web/test/*.test.js"` 0 (536개 통과 0 실패). `go test ./internal/... ./cmd/... -count=1 -race -timeout 40m`: 첫 전체 실행은 `EXIT=1`이었고 FAIL은 위 broker op 목록 고정 시험 2개뿐(다른 패키지 전부 ok); 그 시험을 갱신한 뒤 broker 패키지만 `-race`로 다시 돌려 `EXIT=0`. 갱신 뒤 전체 트리 재실행은 하지 않았다(바뀐 것은 시험 2개의 기대 목록뿐).
 
 **못 본 것**: 실제 서버(배포 안 함: 실 broker.json·policy.yml·실 빌드 스탬프에서의 값), 실제 broker 바이너리와 orchd 사이 왕복(orchd 시험은 가짜 broker 소켓, broker 시험은 실제 서버 코드에 직접 호출이라 둘을 잇는 시험은 없음), `buildinfo.Current()`가 `go build` 산출물에서 내는 값(시험 바이너리는 리비전이 없어 `unknown`).
+
+## 콘솔 개선 5단계: 설정 보기 웹 (impl/settings-web)
+
+`#/server`(서버 상태) 화면 끝에 읽기 전용 `설정 보기` 섹션을 더했다(docs/61 S-D4, S-D5). Go 쪽(`GET /api/v1/settings/server`)은 다른 작업이 만들며, 이 쪽은 고정된 응답 계약만 보고 짰다.
+
+**구성**: 새 파일 `static/views/settings-view.js`(`ops.js`가 불러온다). 맨 위 한 줄 "이 화면은 보기 전용입니다. 변경은 서버의 설정 파일에서 합니다", 카드 넷(켜진 기능 / 병합 요청 댓글 명령 / 웹 주소 고정 / 빌드), 아래 "서버를 시작할 때 읽은 값입니다…" 한 줄. 켜진 기능 카드: 기능 여섯 개의 한국어 이름과 켜짐/꺼짐 배지, AI 리뷰어, 제한(10분·동시 1개·커밋 최대 50개·가져오기 최대 20MB), 기본 등급, 저장소 루트 수, 정책 해시 12자(code), 저장소 등급 표. 댓글 명령 카드: 고정 문장 두 개, 허용 사용자 수, GitLab 구성원 최소 권한(0=꺼짐, 10 Guest, 20 Reporter, 30 Developer, 40 Maintainer, 50 Owner), 시간당 조회 한도. broker가 `unavailable`이면 명령·웹 주소 카드의 값은 "확인하지 못했습니다".
+
+**읽기만**: 화면에 들어올 때 GET 한 번(폴링 틱에는 다시 읽지 않음, 빠른 폴러 없음). 섹션 노드는 한 번 만들어 페이지가 다시 그려져도 그대로 붙인다. 쓰기 요청 0건(시험이 `ctx.posts`와 소스 패턴으로 확인).
+
+**방어**: 모든 값은 텍스트 노드. 기능 id·리뷰어·등급 이름은 이름 규칙(`^[a-z][a-z_]{0,31}$`, 등급은 `^[a-z][a-z0-9-]{0,39}$`)을 통과하면 code로 보이고, 아니면 건너뛴다(등급은 건너뛴 수 안내). 숫자는 범위·정수 검사, 해시·빌드는 형식 검사, 통과 못 하면 그 값만 "확인하지 못했습니다". 404 등 4xx(429 제외)나 JSON이 아닌 응답이면 "이 서버는 설정 보기를 아직 지원하지 않습니다", 그 밖의 실패(5xx·네트워크·429)는 "설정 보기를 불러오지 못했습니다" 한 줄, 나머지 화면은 그대로.
+
+**CSS**: `style.css` 끝에 `/* ---- docs/61 settings view ---- */ … /* ---- end docs/61 settings view ---- */` 블록 하나(토큰만, 인라인 스타일 없음, 760px 이하 한 열, 모션 없음 + reduced-motion 블록).
+
+**모의 서버**: `dev_test.go`에 `/api/v1/settings/server`와 `ORCH_WEB_SETTINGS=full|nobroker|old|hostile`(실행 중에는 `/dev-set-settings?state=`). `old`는 HTML 404.
+
+**시험**: 새 `test/settings_view.test.js` 10개(카드 넷과 골든 값, 권한 이름 6개, 배지, nobroker, 옛 서버·실패 문구, 적대 문자열·이상한 값·잘못된 컨테이너, 단위 서식, GET만, 다시 그려도 유지, 용어표와 CSS 블록). 기존 시험 변경 1곳: `ops.test.js`의 "polls /ops only"가 `calls`를 `['/api/v1/ops']`로 비교했는데 이제 설정 읽기 한 번이 더해져 `['/api/v1/ops', '/api/v1/settings/server']`로 바꿨다. `web_test.go`의 정적 파일 목록에 새 파일 추가.
+
+**캡처**(`$CLAUDE_JOB_DIR/tmp/set-shots/`, ego-browser, 모의 서버): full·nobroker·old·hostile × 1280·1024·390. 모두 `scrollWidth == clientWidth`(가로 스크롤 0), 섹션 안 요소가 화면 밖으로 나간 것 0, 잘림 0.
