@@ -4,7 +4,7 @@
 // GET and DELETE /api/v1/chat/conversations/{id}, and nothing else. Every string from the server is a text node
 // (el() never parses HTML); an answer is cut into paragraphs and fenced code blocks of text, never links or images.
 // Server error text is never shown: each error code maps to one fixed Korean sentence. Conversation content is kept
-// in memory only (the only thing stored is the last conversation id, in sessionStorage, inside try/catch).
+// in memory only (no browser storage at all).
 // Keep this file free of top-level document/window access (tests stub them).
 
 import { el, clear, sanitize, clip } from '../render.js';
@@ -18,7 +18,6 @@ export const MAX_MESSAGE = 4000;
 const TURN_TIMEOUT_MS = 100000; // the server stops a question after 90 s
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
-const SESSION_KEY = 'orch-chat-last';
 const MAX_ANSWER = 60000;
 const MAX_FILES = 100;
 const MAX_TOOLS = 40;
@@ -174,7 +173,7 @@ function renderTools(tools, masked) {
 // ---- the chat ----
 
 // mountChat(deps) puts the launcher on the page and returns {unmount, open, close, state}.
-// deps: {request(method, path, body, opts) (api.js), getHash() (default: location.hash), parent (default: body), storage}
+// deps: {request(method, path, body, opts) (api.js), getHash() (default: location.hash), parent (default: body)}
 export function mountChat(deps) {
   const d = globalThis.document;
   const request = deps.request;
@@ -210,20 +209,11 @@ export function mountChat(deps) {
   }, LAUNCH_LABEL);
   parent.appendChild(launcher);
 
-  const remember = (id) => {
-    try {
-      const st = deps.storage !== undefined ? deps.storage : globalThis.sessionStorage;
-      if (!st) return;
-      if (id) st.setItem(SESSION_KEY, id); else st.removeItem(SESSION_KEY);
-    } catch { /* storage may be blocked */ }
-  };
-  const recalled = () => {
-    try {
-      const st = deps.storage !== undefined ? deps.storage : globalThis.sessionStorage;
-      const v = st ? st.getItem(SESSION_KEY) : null;
-      return typeof v === 'string' && ID_RE.test(v) ? v : '';
-    } catch { return ''; }
-  };
+  // The last conversation id is kept in memory only: the web console never uses browser storage
+  // (web_test.go forbids it), so a reload starts with a new conversation.
+  let lastId = '';
+  const remember = (id) => { lastId = id; };
+  const recalled = () => lastId;
 
   function showLauncher(v) {
     setHidden(launcher, !v);

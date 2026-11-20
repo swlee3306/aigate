@@ -49,7 +49,7 @@ async function setup(routes, opts) {
   };
   loc.hash = opts.hash || '#/home';
   if (current) current.unmount();
-  const chat = C.mountChat({ request, getHash: () => loc.hash, storage: opts.storage === undefined ? null : opts.storage });
+  const chat = C.mountChat({ request, getHash: () => loc.hash });
   current = chat;
   await flush();
   return { chat, calls, table };
@@ -426,25 +426,20 @@ test('TestChatOnlyAllowedEndpointsAndMethods', async () => {
   s.chat.close();
 });
 
-test('TestChatNoMoneyAmountsAndSessionStorageOnlyHoldsAnId', async () => {
-  const store = new Map();
-  const storage = { setItem: (k, v) => store.set(k, v), getItem: (k) => (store.has(k) ? store.get(k) : null), removeItem: (k) => store.delete(k) };
-  const s = await setup({ 'GET /api/v1/chat/status': { enabled: true, remaining_pct: 41, per_user_hour: 30 } }, { storage });
+test('TestChatNoMoneyAmountsAndNoBrowserStorage', async () => {
+  const s = await setup({ 'GET /api/v1/chat/status': { enabled: true, remaining_pct: 41, per_user_hour: 30 } });
   await openDrawer();
   typeIn('질문'); enter(); await flush();
   const root = findAll(doc.body, (e) => e.getAttribute('role') === 'dialog')[0];
   assert.match(text(one('budget')), /41%/);
-  assert.doesNotMatch(text(root).replace(/\$\{/g, ''), /[$₩]|USD|달러|\d+\s*원/, 'a percentage only');
-  assert.deepEqual([...store.keys()], ['orch-chat-last']);
-  assert.match(store.get('orch-chat-last'), /^[A-Za-z0-9_-]{1,40}$/, 'an id, not content');
+  assert.doesNotMatch(text(root), /[$₩]|USD|달러|\d+\s*원/, 'a percentage only');
+  assert.doesNotMatch(read('views/chat.js'), /localStorage|sessionStorage|indexedDB|document\.cookie/, 'no browser storage');
+  // the draft survives closing and reopening the drawer (memory only)
+  typeIn('쓰던 글');
   s.chat.close();
-  // a blocked storage must not break anything
-  const bad = { setItem() { throw new Error('blocked'); }, getItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
-  const t = await setup({}, { storage: bad });
   await openDrawer();
-  typeIn('질문'); enter(); await flush();
-  assert.equal(findAll(one('log'), (e) => e.getAttribute('data-role') === 'assistant').length, 1);
-  t.chat.close();
+  assert.equal(one('input').value, '쓰던 글');
+  s.chat.close();
 });
 
 test('TestChatParsersAreStrict', () => {
