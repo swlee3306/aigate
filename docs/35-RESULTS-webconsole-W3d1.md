@@ -1636,3 +1636,15 @@ main(`65dbc2f`)을 **broker와 orchd 둘 다** 교체해 반영(사용자 승인
 **되돌리기**: 두 `.before` 바이너리 복원 → `-check` → broker, orchd 시작(스키마 변경이 없어 DB 복원 불필요).
 **알아 둘 점**: 운영 `max_output_tokens`=4096이라 `truncated`는 재시도하지 않는다(출력 상한을 4000 초과로 늘릴 수 없음). 다음 `bad_review`가 나면 로그의 `review_mr: openai answer rejected (attempt=…, reason=…)`로 원인을 본다.
 **못 본 것**: 로그인한 화면의 파일 불러오기(실제 파일 선택 창·끌어놓기), 실제 OpenAI 리뷰 재시도 동작(가짜 서버 시험만).
+
+### 저장소에 맞춰 작업 등급 정하기 + 파일 머리글 `class:` (브랜치 `impl/task-class`, **main 병합·서버 반영 전**)
+새 작업 화면의 `종류`(등급) 칸이 항상 알파벳 첫 항목(`sample-app`)으로 시작해, film-cam 작업에 `sample-app`를 잘못 낸 일이 있었다. 웹만 바꿨다(서버·Go 운영 코드·API 변경 없음).
+
+**규칙**: 저장소가 바뀔 때(사람의 선택, 파일 가져오기, 처음 화면이 뜰 때의 기본 저장소) 등록부(`GET /api/v1/projects/registry`)에서 프로젝트 폴더가 선택한 저장소 경로와 같은 행을 찾는다. `kind: registered` → 등급 `registered`, `kind: legacy` → 프로젝트 id와 같은 이름의 등급(`toy`, `sample-app`). 목록(select)에 있는 등급만 고른다. 일치하는 프로젝트가 없거나 다른 kind이면 아무것도 바꾸지 않고 안내도 없다. 자동으로 고른 뒤에만 칸 옆에 `저장소에 맞춰 등급을 정했습니다`를 보인다(사람이 손으로 바꾸면 사라진다).
+**사람이 고른 등급은 절대 덮지 않는다**: `종류` 칸의 `change`/`input` 이벤트로 `classTouched`를 켠다. 자동 선택은 이벤트가 아니라 값을 직접 넣으므로 켜지 않는다. 등록부 응답이 늦게 와도(그 사이 사람이 고르거나 다른 저장소로 바꿨으면) 버린다.
+**등록부 읽기**: 폼마다 **한 번만** 느리게 읽고 결과(실패 포함)를 기억한다. `?project=` 미리 고르기가 이미 읽은 값은 그대로 넘겨 다시 읽지 않고, 파일 머리글 `project`의 조회도 같은 값을 쓴다. 읽기 실패·모양 이상은 "제안 없음"이며 오류를 보이지 않는다. 새 요청 종류는 없다(같은 GET 하나).
+**파일 머리글 `class: <이름>`**: 목록에 있는 이름(목록이 없는 자유 입력이면 `CLASS_RE`에 맞는 이름)일 때만 적용하고 상태 줄에 `등급 적용`, 아니면 무시하고 `등급 무시`(프로젝트·에이전트 줄과 같은 방식). 파일의 등급은 "고른 것"으로 쳐서 이후 저장소 변경이 덮지 못한다. `project`와 함께 있으면 프로젝트를 먼저 적용(등급이 자동으로 정해질 수 있음)한 뒤 파일의 등급을 적용해 파일이 이긴다. 이름은 대소문자를 구분해 그대로 비교한다(`Registered`는 무시).
+**자유 입력 모드**(정책에 등급 목록이 없을 때): 칸이 비어 있을 때만 채운다. 명세에 더해, 직전 **자동** 입력값이 그대로 남아 있으면(사람이 손대지 않음) 다음 자동 선택이 바꿀 수 있게 했다(select 모드와 같은 동작).
+**예시·문서**: `EXAMPLE_TEXT`(`형식 예시`)와 docs/10 27장 예시에 `class: registered`, 27장에 `class` 설명 한 문단. `new.js`의 API 상수 `const` 줄(`CLASS_RE` 등)은 건드리지 않았다.
+**기존 시험 변경(이유)**: 폼이 뜰 때 등록부를 한 번 읽게 되어 "요청 목록" 단언 4곳을 갱신했다: `new.test.js` `TestNewViewReposAndClassesFromApi`, `TestNewViewSyncUnsupportedIsSilent`(호출 목록에 `/api/v1/projects/registry` 추가), `taskimport.test.js` "import area ..."(같은 목록)·"project in the front matter ..."(잘못된 id는 조회를 늘리지 않음: 등록부 읽기 정확히 1회), `ia_project.test.js` `TestNewTaskPreselectsTheProjectsRepository`(쿼리 없을 때 "등록부 읽기 없음" → 폼의 읽기 1회, 쿼리가 있을 때 중복 읽기 없음, 잘못된 id도 1회). 의미 있는 단언(새 요청 종류 없음, 불필요한 반복 읽기 없음)은 오히려 더했다.
+**시험**: `taskclass.test.js` 18건(registered/legacy toy·sample-app/불일치·다른 kind/읽기 실패/한 번만 읽기/손으로 고른 등급 유지/자동 선택은 touched 아님/응답보다 먼저 고른 값/지난 저장소의 늦은 응답/없는 등급은 고르지 않음/자유 입력/제출 본문의 `class`/요청 종류 불변/파서/파일 등급 유효·무효·자유 입력/project+class).
