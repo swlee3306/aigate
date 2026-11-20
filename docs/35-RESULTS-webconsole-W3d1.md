@@ -1558,3 +1558,8 @@ docs/62(대시보드 챗봇, 읽기 전용 AI 질의응답) 서버 쪽을 구현
 **캡처**(`$CLAUDE_JOB_DIR/tmp/chat-shots/`, ego-browser, 모의 서버): on(런처·서랍·코드 블록과 파일 영역이 있는 답·삭제 확인)·hostile·off·old·errors × 1280·1024·390. 모든 경우 `scrollWidth == clientWidth`(가로 스크롤 0). 처음 한 번 적대 파일 경로가 목록 칸 밖으로 밀려 나가는 것을 찾아 `min-width: 0`으로 고쳤고, 고친 뒤 서랍 밖으로 나간 요소는 0(코드 블록 `pre`는 안에서 가로 스크롤). old는 런처 숨김 확인.
 
 **못 본 것**: 실제 서버(모의 서버만 봄: 실 응답 모양·지연·오류 코드 매핑·CSRF·세션 만료 중 요청), 실제 모바일 기기(CDP 에뮬레이션만), 스크린 리더 낭독, 실제 한글 IME 조합(시험은 `isComposing` 플래그로 흉내).
+
+### 서버 반영: 챗봇 P1·P2 (2026-11-20 13:59 KST)
+main(`d477ef0`)을 **broker와 orchd 둘 다** 교체해 반영(사용자 승인 "반영"). 비종료 작업 0개 확인(교체 직전에 한 번 더). 새 broker `-check`를 서비스 사용자 `orch-broker`로 통과(경고 1: `context_repos`·`gitlab.projects` 무시, 기존과 같음). broker `d5821bee…` → `acfe2601…`, orchd `c79ad6df…` → `e2dec8a5…`(로컬 빌드와 서버 설치본 일치). **orchd DB 스키마 8 → 9**(테이블 `chat_conversations`·`chat_messages` 추가, 작업 75건 보존), 정지 상태에서 DB 백업(`orchd.db.before` 무결성 `ok`). 등록부 v8 sha256 불변, `broker.json`·`policy.yml` sha256 불변(**`chat` 설정 블록 없음 = 챗봇 꺼짐**), 정책 해시 `2a98350f…` 불변, orchd·broker active, 시작 로그 오류 없음. 비로그인 `GET /api/v1/chat/status`·`/conversations` → 401, `/views/chat.js` 200. 백업 `/root/backup-chat/`(바이너리 둘, `registry.json`, `broker.json`, `policy.yml`, `orchd.db.before`(+wal/shm이 있으면)).
+**되돌리기**: orchd 정지 → broker 정지 → 두 `.before` 바이너리 복원 → **DB 복원(`orchd.db.before`) 또는 `UPDATE schema_version SET version = 8`**(옛 orchd는 더 새로운 스키마의 DB를 열지 않는다; 테이블은 `IF NOT EXISTS`라 버전만 되돌렸다 올려도 대화가 남는다) → `-check` → broker, orchd 시작. 절차는 docs/10 24장.
+**못 본 것**: 로그인 뒤 서랍 화면, 챗봇이 꺼진 상태 문구, **실제 OpenAI 호출 전체**(켜기 전까지 없음; 모델의 도구 호출 지원·추론 항목 되돌려 보내기·`model_no_tools` 판별은 추정), 브라우저 Origin으로 chat POST·DELETE가 통과하는지. 챗봇을 켜는 것은 `broker.json`에 `chat` 블록을 넣는 설정 변경이라 별도 승인이 필요하다.
