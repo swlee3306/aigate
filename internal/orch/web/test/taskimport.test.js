@@ -199,7 +199,8 @@ test('import area: a real button, a file input limited to .md/.txt, a status reg
   click(btn);
   assert.equal(opened, 1);
   // importing needs no request: the set of requests is what mounting made (repos, policy, one sync)
-  assert.deepEqual(ctx.calls.slice().sort(), ['/api/v1/policy', '/api/v1/repos']);
+  // (plus the form's one lazy registry read, for the class suggestion)
+  assert.deepEqual(ctx.calls.slice().sort(), ['/api/v1/policy', '/api/v1/projects/registry', '/api/v1/repos']);
   assert.equal(syncs(ctx), 1);
 });
 
@@ -346,7 +347,8 @@ test('project in the front matter: same change path as a user pick; unknown proj
   const ugly = await mount();
   await pick(ugly, mkFile('---\nproject: ../etc\n---\nGoal: A'));
   assert.ok(status(ugly).includes('프로젝트 무시'));
-  assert.ok(!ugly.calls.includes('/api/v1/projects/registry'), 'a malformed id is not looked up');
+  // the form reads the registry once at mount (class suggestion); a malformed id adds no lookup
+  assert.equal(ugly.calls.filter((c) => c === '/api/v1/projects/registry').length, 1, 'a malformed id is not looked up');
   // already on that project's repository: nothing to change, no extra sync
   const same = await mount();
   const s0 = syncs(same);
