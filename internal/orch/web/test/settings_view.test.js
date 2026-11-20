@@ -258,7 +258,8 @@ test('TestSettingsViewGlossaryAndCss', () => {
   const a = css.indexOf('/* ---- docs/61 settings view ---- */');
   const b = css.indexOf('/* ---- end docs/61 settings view ---- */');
   assert.ok(a > 0 && b > a, 'the marked block');
-  assert.equal(css.slice(b).trim(), '/* ---- end docs/61 settings view ---- */', 'the block is the end of the file');
+  const rest = css.slice(b + '/* ---- end docs/61 settings view ---- */'.length).trim();
+  assert.ok(rest === '' || rest.startsWith('/* ---- docs/62 chat drawer ---- */'), 'the block ends the file, or only the docs/62 block follows');
   const block = css.slice(a, b);
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, 'tokens only, no raw colors');
   assert.match(block, /@media \(max-width: 760px\)/);
