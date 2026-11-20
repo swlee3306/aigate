@@ -828,8 +828,9 @@ func TestOpAllowlistIncludesOnlyNewOps(t *testing.T) {
 	// docs/52 adds delete_group (signed) and list_created_groups (read);
 	// docs/53 adds list_provider_groups and describe_group (reads); docs/54
 	// adds list_provider_repos (read); docs/61 adds settings_view (read, counts
-	// and the build id only) and nothing else.
-	want := []string{"attach_remote", "authorize_repair", "clear_orphan", "create_group", "create_mr", "create_project", "delete_group", "delete_provider", "delete_remote_repo", "delete_token", "describe_group", "diagnose_base", "disable_flag", "link_project",
+	// and the build id only); docs/62 adds chat_turn (one model hop with the
+	// fixed read-only tool list) and chat_status (read) and nothing else.
+	want := []string{"attach_remote", "authorize_repair", "chat_status", "chat_turn", "clear_orphan", "create_group", "create_mr", "create_project", "delete_group", "delete_provider", "delete_remote_repo", "delete_token", "describe_group", "diagnose_base", "disable_flag", "link_project",
 		"list_commands", "list_created_groups", "list_groups", "list_provider_groups", "list_provider_repos", "post_notice", "post_review", "projects", "providers", "refine", "register_project", "remove_deploy_key", "remove_project", "review_mr", "set_flag", "set_provider", "set_token", "settings_view", "status", "tokens"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("ops = %v, want %v", got, want)

@@ -63,6 +63,12 @@ var fixedMessages = map[string]string{
 	"upstream_error":    "외부 서비스 호출에 실패했습니다.",
 	"bad_plan":          "AI 응답이 계획서 형식을 지키지 않았습니다.",
 
+	// docs/62: the dashboard chatbot (chat_turn). Reason codes only.
+	"chat_disabled":  "챗봇이 꺼져 있습니다(chat.enabled).",
+	"chat_blocked":   "비밀 값처럼 보이는 내용이 있어 이 왕복을 보내지 않았습니다.",
+	"bad_tool_call":  "AI가 허용되지 않은 도구나 올바르지 않은 인자를 요청했습니다.",
+	"model_no_tools": "설정된 AI 모델이 도구 호출을 지원하지 않습니다.",
+
 	// docs/38: review_mr (the AI review comment).
 	"pr_mismatch":    "열린 Draft PR이 요청과 다릅니다(번호, 커밋, 브랜치 또는 Draft 상태). 의견을 올리지 않았습니다.",
 	"already_posted": "이 작업과 커밋의 AI 리뷰 의견이 이미 PR에 있습니다.",
@@ -228,6 +234,11 @@ var defaultOpTimeouts = map[string]time.Duration{
 	// docs/54. list_provider_repos reads one GitLab page or at most five
 	// GitHub pages.
 	"list_provider_repos": 60 * time.Second,
+
+	// docs/62: one chat hop (the model call is bounded by the 55 s client
+	// limit); chat_status reads the config and the budget only.
+	"chat_turn":   90 * time.Second,
+	"chat_status": 5 * time.Second,
 }
 
 // State is the broker's mutable limit state.
@@ -262,6 +273,9 @@ type State struct {
 	// docs/52 (G-D6): delete_group, broker-wide per hour
 	// (limits.delete_group_per_hour, default 5; per-actor limits are orchd's).
 	DeleteGroup *HourlyLimiter
+
+	// docs/62: chat_turn model hops per hour (chat.per_hour, default 60).
+	Chat *HourlyLimiter
 }
 
 // Server is the broker socket server. Zero-valued tuning fields take their
@@ -391,6 +405,8 @@ func New(cfg Config, o Options) (*Server, error) {
 			DeleteLocal:    NewHourlyLimiter(maxLocalDeletePerHour, o.Clock),
 
 			DeleteGroup: NewHourlyLimiter(cfg.Limits.DeleteGroupPerHour, o.Clock),
+
+			Chat: NewHourlyLimiter(cfg.Chat.PerHour, o.Clock),
 		},
 	}
 	s.OpenAI = &OpenAIClient{KeyFn: s.currentOpenAIKey, Model: cfg.OpenAI.Model}
@@ -453,6 +469,10 @@ func New(cfg Config, o Options) (*Server, error) {
 		"describe_group":       s.describeGroupHandler,
 		// docs/54: the repository picker (read only).
 		"list_provider_repos": s.listProviderReposHandler,
+		// docs/62: the dashboard chatbot: one model hop (budget, hourly limit,
+		// master switch) and a read-only switch/budget view.
+		"chat_turn":   s.chatTurnHandler,
+		"chat_status": s.chatStatusHandler,
 	}
 	return s, nil
 }

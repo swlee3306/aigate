@@ -465,7 +465,11 @@ func TestOpAllowlist(t *testing.T) {
 		// docs/54: exactly this one more (read)
 		"list_provider_repos": true,
 		// docs/61: exactly this one more (read, counts and the build id)
-		"settings_view": true}
+		"settings_view": true,
+		// docs/62: exactly these two more. chat_turn is one model hop (the
+		// fixed tool list, budget, hourly limit, master switch, nothing written)
+		// and chat_status is a read of the switch and the budget percentage.
+		"chat_turn": true, "chat_status": true}
 	for op := range c.s.Handlers {
 		if !want[op] {
 			t.Fatalf("unexpected op registered: %s", op)
