@@ -2198,3 +2198,10 @@ print("removed", n, "switch fields; version 5")
 **백업 방법과 교훈.** 백업은 sqlite `.backup`으로 뜨거나(`sqlite3 <DB> ".backup '<대상>'"`) 정지한 뒤 `orchd.db`와 `-wal`·`-shm`을 **함께** 복사한다. 어느 쪽이든 **백업이 실제로 만들어졌는지 확인한다**: 파일 크기가 0이 아니고 원본과 비슷한지, `sqlite3 <백업> "SELECT version FROM schema_version; SELECT COUNT(*) FROM tasks;"`가 원본과 같은 값을 내는지, 테이블 수(`SELECT COUNT(*) FROM sqlite_master WHERE type='table'`)가 원본과 같은지 본다. 존재하지 않는 파일이나 빈 파일에 `integrity_check`를 돌리면 `ok`가 나오므로 그것만으로 무결성을 말하지 않는다(챗봇 v9 반영 때 전환 전 백업이 만들어지지 않았는데 `ok`를 백업 확인으로 잘못 적은 적이 있다). 백업 폴더는 root 0700.
 **롤백.** orchd 정지 → 직전 orchd 바이너리 복원 → `sudo -u <orchd 사용자> sqlite3 <DB> "UPDATE schema_version SET version = 9;"`(옛 orchd는 더 새로운 스키마의 DB를 열지 않는다; `agent_tail` 컬럼은 그대로 두며 옛 코드는 읽지 않는다. 다시 올리면 컬럼이 이미 있으니 건너뛰고 저장된 꼬리도 남는다) → orchd 시작. 꼬리를 아예 없애려면 같은 때 `UPDATE tasks SET agent_tail = NULL;`. 데이터를 지키려면 DB 복원보다 이 방법을 쓴다(복원은 그 사이의 작업·승인 기록이 함께 사라진다).
 **순서가 어긋나도 안전하다**: 새 웹이 옛 서버를 보면 필드가 없어 구역이 나오지 않을 뿐이다.
+
+## 27. OpenAI 리뷰 실패 이유 로그와 1회 재시도 (**아직 서버에서 실행하지 않음**)
+
+**로그 읽는 법.** `op=review_mr failed: code=bad_review`가 보이면 broker 로그에서 바로 앞의 `review_mr: openai answer rejected (attempt=N, reason=R, out_tokens=T, cap=C)` 줄을 찾는다. `R`은 `truncated`(출력 상한에서 잘림; `cap`을 올리거나 diff를 줄인다), `empty`(출력 없음), `json_invalid`(JSON 아님), `shape`(JSON은 맞지만 규칙 위반), `refusal`(모델이 거절) 중 하나다. 숫자만 있고 모델 답·diff·프롬프트 글은 로그에 **없다**. `no retry, ...` 줄은 재시도를 안 한 이유(상한이 더 커질 수 없음, 남은 시간 부족)다.
+**재시도 규칙.** `truncated`·`json_invalid`·`empty`면 같은 요청을 **한 번** 더 부른다(`truncated`는 상한 `min(2 x openai.max_output_tokens, 4000)`; 설정값이 이미 4000 이상이면 재시도 없음). `shape`·`refusal`은 재시도 없음. 시도마다 시간당 리뷰 제한과 주간 예산을 따로 쓰므로 **실패하는 리뷰는 모델 비용이 최대 두 배**다. 둘째가 제한·예산에 막히면 `rate_limited`/`budget_exceeded`가 나가고 첫 실패의 이유는 로그에 남는다. orchd가 받는 오류 코드는 그대로 `bad_review`다.
+**시간.** `review_mr` op 제한(85초)은 그대로다. 재시도는 남은 시간에서 10초를 뺀 만큼만(최대 60초) 쓰고, 10초도 안 남으면 재시도하지 않는다.
+**변하지 않는 것.** 설정 키, 프롬프트·스키마, 허용 API·호스트, 게시되는 댓글, diagnose(`diagnose_base`)의 동작. broker만 교체하면 되고 orchd·DB 변경은 없다. 롤백은 직전 broker 바이너리 복원.

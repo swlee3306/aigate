@@ -1605,3 +1605,15 @@ main(`c8695db`)을 **broker와 orchd 둘 다** 교체해 반영(사용자 승인
 **되돌리기**: orchd 정지 → broker 정지 → 두 `.before` 바이너리 복원 → `UPDATE schema_version SET version = 9`(컬럼은 그대로 남아도 옛 orchd에 무해) 또는 `orchd.db.v9-before` 복원 → `-check` → broker, orchd 시작. docs/10 26장.
 **과정 중 실수(기록)**: 사전 백업 검사에서 `/root/backup-tail`을 root 권한 없이 `-s`로 검사해 "비어 있음"으로 잘못 판정하고 한 번 멈췄다. 서비스는 건드리기 전이었고, 실제 백업은 정상이었다(root로 크기·해시 확인). 이후 모든 백업 검사를 `sudo test -s`와 해시 대조로 바꿨다.
 **못 본 것**: 로그인한 화면(`챗봇` 카드, 작업 상세의 `에이전트 마지막 출력`), 실제 에이전트 VM이 돌려주는 출력의 실제 모양, 챗봇을 켠 뒤의 모든 동작(켜기는 사용자가 콘솔에서).
+
+### OpenAI PR 리뷰 실패 이유 분류와 1회 재시도 (브랜치 `impl/review-retry`, **main 병합·서버 반영 전**)
+2026-11-20 작업 79의 PR(+148줄)에서 `op=review_mr failed: code=bad_review dur=9.969s`가 났는데(5번 중 4번은 성공) 이유가 어디에도 남지 않았다. 추측으로 고치지 않고 **분류해서 기록**하고, 재시도해도 의미 있는 경우에만 한 번 더 부른다. broker만 바꿨다(Go). 프롬프트·스키마·설정 키·허용 API/호스트·게시 내용은 그대로.
+
+**이유 코드(고정 집합)**: `truncated`(Responses API가 `status:"incomplete"`로 답함, 출력 상한), `empty`(출력 글이 없음/공백), `json_invalid`(JSON이 아님), `shape`(JSON은 맞지만 `parseReviewOpinion` 규칙 위반), `refusal`(API가 거절·`content_filter`를 알림). 로그에는 **코드와 숫자만** 남는다: `review_mr: openai answer rejected (attempt=1, reason=truncated, out_tokens=1500, cap=1500)`. 모델 답, diff, 프롬프트 글은 어떤 경우에도 로그에 없다(시험이 답 안의 표식 문자열과 diff 조각이 로그에 없음을 확인). op가 orchd에 돌려주는 오류 코드는 그대로 `bad_review`(새 코드 없음).
+**배관**: `openai.go`가 `status`와 `incomplete_details.reason`을 읽고, 쓸 수 없는 답에 대해 `*answerError{Reason}`을 돌려준다. `errors.Is(err, errUpstream)`가 계속 참이라 기존 호출자(chat, diagnose, refine 등)는 그대로 `upstream_error`로 처리한다(메서드 서명 변경 없음).
+**재시도**: `produceOpenAIReview`가 `truncated`·`json_invalid`·`empty`일 때 **한 번만** 다시 부른다. `truncated`는 출력 상한을 `min(2 x 설정값, 4000)`으로 올리고(상수 `reviewOutputCeiling`), 나머지는 같은 설정이다. `shape`·`refusal`은 재시도하지 않는다. 시도마다 리뷰 속도 제한(`ReviewMR.Allow()`)과 예산 예약·정산(`WorstCaseMicros`는 그 시도의 실제 상한)을 똑같이 쓴다. 두 번째 시도가 제한·예산에 막히면 그 오류(`rate_limited`/`budget_exceeded`)를 돌려주고 첫 실패의 이유는 로그에 남는다. 최대 2회, 둘 다 실패하면 `bad_review`.
+**벗어난 점 둘(이유 있음)**: (1) 설정 상한이 이미 4000 이상이면(기본값 4096) 더 큰 상한을 줄 수 없으므로 `truncated`도 재시도하지 않는다(같은 요청에 비용만 두 배). 그때 로그는 `no retry, the output cap cannot grow`. (2) 예전에는 `incomplete`·거절·빈 답이 리뷰에서 `upstream_error`였는데, 이제 이유와 함께 `bad_review`다(요구의 "상한 도달은 truncated로 분류").
+**op 시간**: `review_mr`의 op 제한은 85초, 모델 시도 한 번의 제한은 60초라서 두 번이 모두 꽉 차면 넘는다. 첫 시도는 60초 그대로이고, 재시도는 **남은 op 시간 - 10초(게시 여유)**와 60초 중 작은 값만 쓰며, 남은 시간이 10초 미만이면 재시도하지 않고 `bad_review`(로그 `no retry, not enough time left`)로 끝낸다. op 제한 값은 바꾸지 않았다. 실제 실패는 약 10초 만에 났으므로 보통 재시도할 시간이 충분하다.
+**진단(diagnose)**: `diagnose.go`는 **건드리지 않았다**. 자체 파서와 응답 모양이 달라 재사용이 사소하지 않고, 이번 사고와 무관하다(`incomplete`는 예전처럼 `upstream_error`).
+**시험**: `review_retry_test.go`(이유 5종 분류와 로그에 코드만, truncated 뒤 재시도 성공과 두 번째 요청의 `max_output_tokens`=3000, json_invalid 뒤 같은 상한, shape 1회만, 둘 다 실패 시 요청 2회·`bad_review`·속도 제한 2번·장부 2건 모두 정산, 둘째가 속도 제한/예산에 막힘, 상한 계산, 상한 4096 불재시도). 기존 시험은 `review_test.go`의 가짜 OpenAI가 `RAW:` 접두 본문을 그대로 돌려줄 수 있게 4줄만 더했고 단언은 바뀌지 않았다.
+**못 본 것**: 실제 OpenAI 호출은 한 번도 하지 않았다(가짜 서버만). 작업 79의 진짜 원인은 아직 모른다: 이 변경이 다음 실패부터 이유를 알려 준다. 실제 서버 반영 전이다.
