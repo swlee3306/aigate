@@ -322,36 +322,127 @@ func (s *Server) produceOpenAIReview(ctx context.Context, key string, a reviewAr
 	if in > s.Config.OpenAI.MaxInputBytes {
 		return ReviewOpinion{}, &OpError{Code: "too_large"}
 	}
-	if !s.State.ReviewMR.Allow() {
-		return ReviewOpinion{}, &OpError{Code: "rate_limited"}
-	}
 	cfg := s.Config.OpenAI
 	model, pricing := cfg.ReviewModelAndPricing() // docs/40 Q-D5
-	worst, err := WorstCaseMicros(pricing, in, cfg.MaxOutputTokens)
-	if err != nil {
-		return ReviewOpinion{}, &OpError{Code: "budget_exceeded"}
+	maxTokens := cfg.MaxOutputTokens
+	var firstReason string
+	for attempt := 1; attempt <= reviewMaxAttempts; attempt++ {
+		timeout := reviewModelTimeout
+		if attempt > 1 {
+			// The retry must fit in what is left of the op's time limit,
+			// with room kept for the repo re-check and the post.
+			dl, has := ctx.Deadline()
+			if has {
+				left := time.Until(dl) - reviewPostReserve
+				if left < reviewMinRetryTime {
+					s.logf("review_mr: no retry, not enough time left (first=%s)", firstReason)
+					return ReviewOpinion{}, &OpError{Code: "bad_review"}
+				}
+				if left < timeout {
+					timeout = left
+				}
+			}
+		}
+		if !s.State.ReviewMR.Allow() {
+			return ReviewOpinion{}, &OpError{Code: "rate_limited"}
+		}
+		worst, err := WorstCaseMicros(pricing, in, maxTokens)
+		if err != nil {
+			return ReviewOpinion{}, &OpError{Code: "budget_exceeded"}
+		}
+		id, err := s.State.Budget.Reserve(worst)
+		if err != nil {
+			return ReviewOpinion{}, &OpError{Code: "budget_exceeded"}
+		}
+		cctx, cancel := context.WithTimeout(ctx, timeout)
+		text, usage, cerr := s.OpenAI.CompleteWithKeyModel(cctx, key, model, system, user, maxTokens, reviewSchema)
+		cancel()
+		if usage.InputTokens != nil && *usage.InputTokens == 0 {
+			usage = Usage{}
+		}
+		if err := s.State.Budget.SettleUsage(id, pricing, usage); err != nil {
+			s.logf("예산 정산 실패: 예약값이 남습니다")
+		}
+		reason := ""
+		if cerr != nil {
+			var ae *answerError
+			if !errors.As(cerr, &ae) {
+				return ReviewOpinion{}, &OpError{Code: "upstream_error"}
+			}
+			reason = ae.Reason
+		} else {
+			op, why := classifyReviewText(text)
+			if why == "" {
+				return op, nil
+			}
+			reason = why
+		}
+		outTok := "unknown"
+		if usage.OutputTokens != nil {
+			outTok = strconv.FormatInt(*usage.OutputTokens, 10)
+		}
+		s.logf("review_mr: openai answer rejected (attempt=%d, reason=%s, out_tokens=%s, cap=%d)", attempt, reason, outTok, maxTokens)
+		if firstReason == "" {
+			firstReason = reason
+		}
+		if attempt == reviewMaxAttempts || !reviewRetryable(reason) {
+			return ReviewOpinion{}, &OpError{Code: "bad_review"}
+		}
+		if reason == reasonTruncated {
+			larger := retryOutputCap(cfg.MaxOutputTokens)
+			if larger <= maxTokens {
+				// a configured cap at or above the ceiling cannot grow:
+				// the same request would only cost twice
+				s.logf("review_mr: no retry, the output cap cannot grow (cap=%d)", maxTokens)
+				return ReviewOpinion{}, &OpError{Code: "bad_review"}
+			}
+			maxTokens = larger
+		}
 	}
-	id, err := s.State.Budget.Reserve(worst)
-	if err != nil {
-		return ReviewOpinion{}, &OpError{Code: "budget_exceeded"}
+	return ReviewOpinion{}, &OpError{Code: "bad_review"}
+}
+
+const (
+	reviewMaxAttempts   = 2
+	reviewOutputCeiling = 4000 // hard ceiling of the retry's output cap
+	reviewPostReserve   = 10 * time.Second
+	reviewMinRetryTime  = 10 * time.Second
+	reasonJSONInvalid   = "json_invalid"
+	reasonShape         = "shape"
+)
+
+// retryOutputCap is the larger cap of a retry after a truncated answer:
+// twice the configured cap, never above the ceiling. A configured cap that
+// is already at or above the ceiling is returned unchanged (no growth).
+func retryOutputCap(configured int64) int64 {
+	c := configured * 2
+	if c > reviewOutputCeiling {
+		c = reviewOutputCeiling
 	}
-	cctx, cancel := context.WithTimeout(ctx, reviewModelTimeout)
-	text, usage, cerr := s.OpenAI.CompleteWithKeyModel(cctx, key, model, system, user, cfg.MaxOutputTokens, reviewSchema)
-	cancel()
-	if usage.InputTokens != nil && *usage.InputTokens == 0 {
-		usage = Usage{}
+	if c < configured {
+		c = configured
 	}
-	if err := s.State.Budget.SettleUsage(id, pricing, usage); err != nil {
-		s.logf("예산 정산 실패: 예약값이 남습니다")
+	return c
+}
+
+func reviewRetryable(reason string) bool {
+	return reason == reasonTruncated || reason == reasonJSONInvalid || reason == reasonEmpty
+}
+
+// classifyReviewText parses the model's text; on failure it returns one fixed
+// reason code and nothing of the text.
+func classifyReviewText(text string) (ReviewOpinion, string) {
+	if strings.TrimSpace(text) == "" {
+		return ReviewOpinion{}, reasonEmpty
 	}
-	if cerr != nil {
-		return ReviewOpinion{}, &OpError{Code: "upstream_error"}
+	if !json.Valid([]byte(text)) {
+		return ReviewOpinion{}, reasonJSONInvalid
 	}
 	op, ok := parseReviewOpinion(text)
 	if !ok {
-		return ReviewOpinion{}, &OpError{Code: "bad_review"}
+		return ReviewOpinion{}, reasonShape
 	}
-	return op, nil
+	return op, ""
 }
 
 // reviewSystemPrompt: the data-handling rules and markers (docs/38), then the
