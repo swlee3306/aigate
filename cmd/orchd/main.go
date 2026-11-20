@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"aigate/internal/approval/signing"
+	"aigate/internal/buildinfo"
 	"aigate/internal/orch/api"
 	"aigate/internal/orch/approvals"
 	"aigate/internal/orch/broker"
@@ -198,6 +199,7 @@ func run(args []string) int {
 		cfg.RemoteResolver = res.Resolve
 	}
 	cfg.Policy = policySupplier(vf.live, vf.baseCacheDir != "")
+	cfg.SettingsPolicy, cfg.BuildID = settingsPolicySupplier(vf.live), buildinfo.Current() // docs/61
 	cfg.Ops = opsSupplier(buildID(), time.Now(), cfg.PolicyHash, vf.restoreRecord, vf.baseCacheDir)
 	cfg.CloudStatus = cloudSupplier(vf.cloudStatus) // nil without a VM: /ops has no "cloud"
 	d, err := api.NewDaemon(cfg, st, provider)

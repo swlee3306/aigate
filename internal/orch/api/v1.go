@@ -87,6 +87,7 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+v1Prefix+"/tokens/message", h.requireWrite(h.tokensMessage))
 	mux.HandleFunc("POST "+v1Prefix+"/tokens/apply", h.requireWrite(h.tokensApply))
 	mux.HandleFunc("GET "+v1Prefix+"/settings/deploy-key", h.deployKey)
+	mux.HandleFunc("GET "+v1Prefix+"/settings/server", h.settingsServer) // docs/61: read-only
 	mux.HandleFunc("GET "+v1Prefix+"/policy", h.policyView)
 	mux.HandleFunc("GET "+v1Prefix+"/ops", h.opsView)
 	mux.HandleFunc("GET "+v1Prefix+"/repos", h.repos)

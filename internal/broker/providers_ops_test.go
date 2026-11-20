@@ -463,7 +463,9 @@ func TestOpAllowlist(t *testing.T) {
 		// docs/53: exactly these two more (reads)
 		"list_provider_groups": true, "describe_group": true,
 		// docs/54: exactly this one more (read)
-		"list_provider_repos": true}
+		"list_provider_repos": true,
+		// docs/61: exactly this one more (read, counts and the build id)
+		"settings_view": true}
 	for op := range c.s.Handlers {
 		if !want[op] {
 			t.Fatalf("unexpected op registered: %s", op)

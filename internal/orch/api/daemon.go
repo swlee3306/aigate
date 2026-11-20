@@ -20,6 +20,7 @@ import (
 	"aigate/internal/orch/clone"
 	"aigate/internal/orch/keys"
 	"aigate/internal/orch/machine"
+	"aigate/internal/orch/policy"
 	"aigate/internal/orch/remove"
 	"aigate/internal/orch/store"
 	"aigate/internal/orch/web"
@@ -50,6 +51,11 @@ type Config struct {
 	// cached and bounded by the caller (the vm package does both); nil omits
 	// the "cloud" key from /ops.
 	CloudStatus func(ctx context.Context) CloudView
+	// SettingsPolicy supplies the policy in force for the read-only settings
+	// view (docs/61); nil or ok=false shows the empty policy. BuildID is this
+	// build's identity (buildinfo format; anything else shows "unknown").
+	SettingsPolicy func() (policy.Policy, bool)
+	BuildID        string
 	// SocketUIDs are the uids whose processes may use the unix socket (read
 	// and general write), checked with the kernel's peer credentials on every
 	// connection. The daemon process's own uid is always added (CF9); root is
@@ -246,6 +252,7 @@ func NewDaemon(cfg Config, st *store.Store, p StepProvider) (*Daemon, error) {
 	}
 	h.reportDir = cfg.ReportDir
 	h.policy, h.ops, h.cloud = cfg.Policy, cfg.Ops, cfg.CloudStatus
+	h.settingsPolicy, h.buildID = cfg.SettingsPolicy, cfg.BuildID
 	h.socketUIDs = socketUIDSet(cfg.SocketUIDs)
 	h.auth = cfg.Auth
 	h.rpID, h.origin = cfg.RPID, cfg.Origin
