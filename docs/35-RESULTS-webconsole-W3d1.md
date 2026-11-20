@@ -1470,3 +1470,21 @@ main(`e513d8f`)을 **orchd만** 교체해 반영(사용자 승인 "반영"; brok
 ### 실서버 확인: 콘솔 개선 3·4단계 (2026-11-20, 로그인된 브라우저)
 사용자가 패스키로 로그인한 뒤 확인(읽기만, 서명·변경 없음). 사이드바 6개(홈·작업·프로젝트·연결·승인·서버·설정). 옛 주소 자동 이동: `#/providers`→`#/connections/providers`, `#/tokens`→`#/connections/tokens`, `#/new`→`#/tasks/new`, `#/ops`→`#/server`, `#/overview`→`#/home`. `연결 > 토큰`에 `사용하는 제공자` 열과 ①~④ 안내, `연결 > 제공자`에 `example-group-gitlab`과 `웹 주소: http://192.168.0.100:18082 (제공자 설정)`. 프로젝트 목록 5행과 `프로젝트 추가` 링크, 상세(`#/projects/toy`)에 최근 작업·기능 스위치·저장소·위험 구역·작업 만들기, `#/projects/add` 카드 3개, 작업 화면에 `새 작업` 버튼·프로젝트 선택·검색 입력. `#/tasks/new?project=repair-test`와 `?project=toy`가 새 작업 폼의 저장소를 각각 `/home/orch/repos/repair-test`, `/home/orch/repos/toy`로 미리 선택(프로젝트 `path`와 `/repos` `path`가 실서버에서 일치). `#/projects/repair-test`의 최근 작업에 실제 작업 #71·#70·#69·#68이 보임.
 **못 본 것**: 실제 서명 흐름(삭제·스위치 켜기·마법사로 프로젝트 만들기 끝까지)은 이번에 실행하지 않았다. 심볼릭 링크로 등록된 프로젝트의 경로 불일치 경우는 현재 서버에 해당 프로젝트가 없어 보지 못했다.
+
+## 콘솔 개선 5단계: 설정 보기 웹 (impl/settings-web)
+
+`#/server`(서버 상태) 화면 끝에 읽기 전용 `설정 보기` 섹션을 더했다(docs/61 S-D4, S-D5). Go 쪽(`GET /api/v1/settings/server`)은 다른 작업이 만들며, 이 쪽은 고정된 응답 계약만 보고 짰다.
+
+**구성**: 새 파일 `static/views/settings-view.js`(`ops.js`가 불러온다). 맨 위 한 줄 "이 화면은 보기 전용입니다. 변경은 서버의 설정 파일에서 합니다", 카드 넷(켜진 기능 / 병합 요청 댓글 명령 / 웹 주소 고정 / 빌드), 아래 "서버를 시작할 때 읽은 값입니다…" 한 줄. 켜진 기능 카드: 기능 여섯 개의 한국어 이름과 켜짐/꺼짐 배지, AI 리뷰어, 제한(10분·동시 1개·커밋 최대 50개·가져오기 최대 20MB), 기본 등급, 저장소 루트 수, 정책 해시 12자(code), 저장소 등급 표. 댓글 명령 카드: 고정 문장 두 개, 허용 사용자 수, GitLab 구성원 최소 권한(0=꺼짐, 10 Guest, 20 Reporter, 30 Developer, 40 Maintainer, 50 Owner), 시간당 조회 한도. broker가 `unavailable`이면 명령·웹 주소 카드의 값은 "확인하지 못했습니다".
+
+**읽기만**: 화면에 들어올 때 GET 한 번(폴링 틱에는 다시 읽지 않음, 빠른 폴러 없음). 섹션 노드는 한 번 만들어 페이지가 다시 그려져도 그대로 붙인다. 쓰기 요청 0건(시험이 `ctx.posts`와 소스 패턴으로 확인).
+
+**방어**: 모든 값은 텍스트 노드. 기능 id·리뷰어·등급 이름은 이름 규칙(`^[a-z][a-z_]{0,31}$`, 등급은 `^[a-z][a-z0-9-]{0,39}$`)을 통과하면 code로 보이고, 아니면 건너뛴다(등급은 건너뛴 수 안내). 숫자는 범위·정수 검사, 해시·빌드는 형식 검사, 통과 못 하면 그 값만 "확인하지 못했습니다". 404 등 4xx(429 제외)나 JSON이 아닌 응답이면 "이 서버는 설정 보기를 아직 지원하지 않습니다", 그 밖의 실패(5xx·네트워크·429)는 "설정 보기를 불러오지 못했습니다" 한 줄, 나머지 화면은 그대로.
+
+**CSS**: `style.css` 끝에 `/* ---- docs/61 settings view ---- */ … /* ---- end docs/61 settings view ---- */` 블록 하나(토큰만, 인라인 스타일 없음, 760px 이하 한 열, 모션 없음 + reduced-motion 블록).
+
+**모의 서버**: `dev_test.go`에 `/api/v1/settings/server`와 `ORCH_WEB_SETTINGS=full|nobroker|old|hostile`(실행 중에는 `/dev-set-settings?state=`). `old`는 HTML 404.
+
+**시험**: 새 `test/settings_view.test.js` 10개(카드 넷과 골든 값, 권한 이름 6개, 배지, nobroker, 옛 서버·실패 문구, 적대 문자열·이상한 값·잘못된 컨테이너, 단위 서식, GET만, 다시 그려도 유지, 용어표와 CSS 블록). 기존 시험 변경 1곳: `ops.test.js`의 "polls /ops only"가 `calls`를 `['/api/v1/ops']`로 비교했는데 이제 설정 읽기 한 번이 더해져 `['/api/v1/ops', '/api/v1/settings/server']`로 바꿨다. `web_test.go`의 정적 파일 목록에 새 파일 추가.
+
+**캡처**(`$CLAUDE_JOB_DIR/tmp/set-shots/`, ego-browser, 모의 서버): full·nobroker·old·hostile × 1280·1024·390. 모두 `scrollWidth == clientWidth`(가로 스크롤 0), 섹션 안 요소가 화면 밖으로 나간 것 0, 잘림 0.
