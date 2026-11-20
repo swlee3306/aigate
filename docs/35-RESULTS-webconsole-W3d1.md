@@ -1504,3 +1504,7 @@ docs/61의 Go 쪽만 구현했다(웹은 별도 작업). **읽기 전용**: 서�
 **시험**: 새 `test/settings_view.test.js` 10개(카드 넷과 골든 값, 권한 이름 6개, 배지, nobroker, 옛 서버·실패 문구, 적대 문자열·이상한 값·잘못된 컨테이너, 단위 서식, GET만, 다시 그려도 유지, 용어표와 CSS 블록). 기존 시험 변경 1곳: `ops.test.js`의 "polls /ops only"가 `calls`를 `['/api/v1/ops']`로 비교했는데 이제 설정 읽기 한 번이 더해져 `['/api/v1/ops', '/api/v1/settings/server']`로 바꿨다. `web_test.go`의 정적 파일 목록에 새 파일 추가.
 
 **캡처**(`$CLAUDE_JOB_DIR/tmp/set-shots/`, ego-browser, 모의 서버): full·nobroker·old·hostile × 1280·1024·390. 모두 `scrollWidth == clientWidth`(가로 스크롤 0), 섹션 안 요소가 화면 밖으로 나간 것 0, 잘림 0.
+
+### 서버 반영: 콘솔 개선 5단계 설정 보기 (2026-11-20 12:38 KST)
+main(`357da42`)을 **broker와 orchd 둘 다** 교체해 반영(사용자 승인 "반영"). 비종료 작업 0개 확인(교체 직전에 한 번 더). 새 broker 바이너리를 서비스 사용자 `orch-broker`로 `-check` 통과(경고 1: `context_repos`·`gitlab.projects` 무시, 기존과 같음). broker `a618c5de…` → `d5821bee…`, orchd `29827e15`→`555defbc…`가 아니라 직전 값에서 → `c79ad6df…`(로컬 빌드와 서버 설치본 일치). 등록부 v8 sha256 불변, `broker.json`·`policy.yml` sha256 불변, 정책 해시 `2a98350f…` 불변, orchd·broker active, 시작 로그 오류 없음. 비로그인 `GET /api/v1/settings/server` → 401, `/views/settings-view.js` 200. 백업 `/root/backup-ia5/`(`orch-broker.before`, `orchd.before`, `registry.json.before`, `broker.json.before`, `policy.yml.before`). 되돌리기: 두 `.before` 바이너리 복원(orchd 정지 → broker 정지 → 복원 → `-check` → broker, orchd 시작), 등록부 변경 없음.
+**못 본 것**: 로그인 뒤 `#/server`의 `설정 보기` 화면과 실제 값(빌드 식별 12자 등). 확인 시점에 브라우저 세션이 만료돼 로그인 화면이었다.
