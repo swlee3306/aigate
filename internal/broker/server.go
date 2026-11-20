@@ -238,7 +238,7 @@ var defaultOpTimeouts = map[string]time.Duration{
 	"list_provider_repos": 60 * time.Second,
 
 	// docs/62: one chat hop (the model call is bounded by the 55 s client
-	// limit); chat_status reads the config and the budget only.
+	// limit); chat_status reads the config, the budget and the tiny switch file only.
 	"chat_turn":   90 * time.Second,
 	"chat_status": 5 * time.Second,
 	// the runtime chat switch: one small atomic file write (unsigned).
