@@ -1648,3 +1648,11 @@ main(`65dbc2f`)을 **broker와 orchd 둘 다** 교체해 반영(사용자 승인
 **예시·문서**: `EXAMPLE_TEXT`(`형식 예시`)와 docs/10 27장 예시에 `class: registered`, 27장에 `class` 설명 한 문단. `new.js`의 API 상수 `const` 줄(`CLASS_RE` 등)은 건드리지 않았다.
 **기존 시험 변경(이유)**: 폼이 뜰 때 등록부를 한 번 읽게 되어 "요청 목록" 단언 4곳을 갱신했다: `new.test.js` `TestNewViewReposAndClassesFromApi`, `TestNewViewSyncUnsupportedIsSilent`(호출 목록에 `/api/v1/projects/registry` 추가), `taskimport.test.js` "import area ..."(같은 목록)·"project in the front matter ..."(잘못된 id는 조회를 늘리지 않음: 등록부 읽기 정확히 1회), `ia_project.test.js` `TestNewTaskPreselectsTheProjectsRepository`(쿼리 없을 때 "등록부 읽기 없음" → 폼의 읽기 1회, 쿼리가 있을 때 중복 읽기 없음, 잘못된 id도 1회). 의미 있는 단언(새 요청 종류 없음, 불필요한 반복 읽기 없음)은 오히려 더했다.
 **시험**: `taskclass.test.js` 18건(registered/legacy toy·sample-app/불일치·다른 kind/읽기 실패/한 번만 읽기/손으로 고른 등급 유지/자동 선택은 touched 아님/응답보다 먼저 고른 값/지난 저장소의 늦은 응답/없는 등급은 고르지 않음/자유 입력/제출 본문의 `class`/요청 종류 불변/파서/파일 등급 유효·무효·자유 입력/project+class).
+
+### 서버 반영: 새 작업의 등급 자동 선택 + 파일 머리말 `class:` (2026-11-21 00:30 KST)
+main(`806f9cc`)을 **orchd만** 교체해 반영(사용자 승인 "반영해"; broker 바이너리 `b2515c9d…`는 그대로). 비종료 작업 0개 확인. orchd `ca4e9bb9…` → `166a6c1f…`(로컬 빌드와 서버 설치본 일치). **DB 스키마 변경 없음**(10 그대로, 작업 80건 보존, 무결성 `ok`).
+**DB 백업(검증됨)**: orchd 정지 뒤 sqlite `.backup`으로 `/root/backup-tc/orchd.db.v10-before`(258,048바이트, 0600)를 만들고 교체 전에 라이브와 대조: 작업 80=80, 스키마 10=10, 무결성 `ok`(어긋나면 옛 orchd 재시작하도록 되어 있었고 발동하지 않음). 바이너리·설정·정책·등록부 백업은 `/root/backup-tc/`(root 권한으로 비어 있지 않음과 라이브와 해시 동일 확인).
+**검증**: 등록부 v8·`broker.json`·`policy.yml` sha256 불변, 정책 해시 `2a98350f…` 불변, orchd·broker active, 시작 로그 오류 없음, `chat-switch.json` 없음(챗봇 꺼짐 유지), 서버가 내보내는 `new.js`에 `classTouched`(6곳), `taskimport.js`에 class 처리.
+**운영 데이터 확인**: 운영 등록부의 프로젝트 `kind`는 `toy`·`sample-app` = `legacy`, `film-cam` = `registered`로, 자동 선택 규칙의 전제(철자)와 일치한다.
+**되돌리기**: `orchd.before` 복원 후 orchd 재시작(스키마 변경 없음, DB 복원 불필요).
+**못 본 것**: 로그인한 화면에서 `film-cam` 선택 시 등급이 `registered`로 바뀌는 것, 실제 파일 선택·끌어놓기.
