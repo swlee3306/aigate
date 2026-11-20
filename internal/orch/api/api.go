@@ -50,6 +50,7 @@ import (
 	"aigate/internal/orch/clone"
 	"aigate/internal/orch/keys"
 	"aigate/internal/orch/machine"
+	"aigate/internal/orch/policy"
 	"aigate/internal/orch/refine"
 	"aigate/internal/orch/reposync"
 	"aigate/internal/orch/store"
@@ -195,6 +196,9 @@ type handler struct {
 	policy func() PolicyView
 	ops    func() OpsView
 	cloud  func(ctx context.Context) CloudView
+	// settingsPolicy and buildID feed GET /settings/server (docs/61).
+	settingsPolicy func() (policy.Policy, bool)
+	buildID        string
 	// socketUIDs is the socket peer allowlist; auth resolves HTTP credentials
 	// (nil: every HTTP request is unauthenticated).
 	socketUIDs map[uint32]bool

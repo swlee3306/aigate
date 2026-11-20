@@ -29,6 +29,15 @@ func policySupplier(live *policy.Live, baseCache bool) func() api.PolicyView {
 	}
 }
 
+// settingsPolicySupplier hands the policy in force to the settings view
+// (docs/61); without a policy file it reports ok=false.
+func settingsPolicySupplier(live *policy.Live) func() (policy.Policy, bool) {
+	if live == nil {
+		return nil
+	}
+	return func() (policy.Policy, bool) { return live.Current(), true }
+}
+
 // opsSupplier builds the /ops view. restore reports the test VM's last
 // restore (nil without a VM); cacheDir is the base-cache directory ("" none).
 func opsSupplier(build string, started time.Time, policyHash func() string,
