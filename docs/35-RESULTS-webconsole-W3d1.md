@@ -1597,3 +1597,11 @@ main(`d477ef0`)을 **broker와 orchd 둘 다** 교체해 반영(사용자 승인
 **캡처**(`$CLAUDE_JOB_DIR/tmp/agenttail-shots/`, ego-browser, 모의 서버): 작업 91(커밋 없음, 열림+힌트)·92(성공, 접힘, 손으로 연 모습)·93(꼬리 없음, 구역 없음)·94(적대) × 1280·1024·390. 모든 경우 `scrollWidth == clientWidth`(가로 스크롤 0), 구역 안 요소가 화면 밖으로 나간 것 0, 구역 안 `img`·`script`·`a` 0. 적대 꼬리는 `<pre>` 안에서 줄바꿈되고 길면 안에서 세로 스크롤.
 
 **못 본 것**: 실제 에이전트 VM의 실제 출력(래퍼가 돌려주는 꼬리의 실제 모양·인코딩; 시험은 가짜 에이전트), 실제 orchd·실제 DB 마이그레이션(서버 미반영), 로그인한 실제 세션의 화면, 실제 모바일 기기·스크린 리더.
+
+### 서버 반영: 챗봇 켜기/끄기 설정 + 에이전트 마지막 출력 보존 (2026-11-20 18:00 KST)
+main(`c8695db`)을 **broker와 orchd 둘 다** 교체해 반영(사용자 승인 "반영"). 비종료 작업 0개 확인(교체 직전에도). 새 broker `-check`를 서비스 사용자 `orch-broker`로 통과(경고 1: `context_repos`·`gitlab.projects` 무시, 기존과 같음). broker `acfe2601…` → `f240fbbc…`, orchd `e2dec8a5…` → `38d57748…`(로컬 빌드와 서버 설치본 일치). **orchd DB 스키마 9 → 10**(`tasks.agent_tail` 컬럼 추가, 작업 77건 보존, 무결성 `ok`).
+**DB 백업(검증됨)**: orchd 정지 뒤 sqlite `.backup`으로 `/root/backup-tail/orchd.db.v9-before`(233,472바이트, 0600)를 만들고 **교체 전에** 라이브와 대조: 작업 77=77, 스키마 9=9, 무결성 `ok`, 테이블 9개. 하나라도 어긋나면 새 바이너리를 설치하지 않고 옛 서비스를 다시 시작하도록 되어 있었다(발동하지 않음). 바이너리·설정·정책·등록부 백업은 `/root/backup-tail/`(`orch-broker.before`, `orchd.before`, `registry.json.before`, `broker.json.before`, `policy.yml.before`; 각각 비어 있지 않고 라이브와 해시 동일 확인).
+**검증**: 등록부 v8 sha256 불변, `broker.json`·`policy.yml` sha256 불변, 정책 해시 `2a98350f…` 불변, orchd·broker active, 시작 로그 오류 없음, `chat-switch.json` 없음(= 챗봇 꺼짐), 비로그인 `GET /api/v1/chat/status`·`/tasks/77` → 401.
+**되돌리기**: orchd 정지 → broker 정지 → 두 `.before` 바이너리 복원 → `UPDATE schema_version SET version = 9`(컬럼은 그대로 남아도 옛 orchd에 무해) 또는 `orchd.db.v9-before` 복원 → `-check` → broker, orchd 시작. docs/10 26장.
+**과정 중 실수(기록)**: 사전 백업 검사에서 `/root/backup-tail`을 root 권한 없이 `-s`로 검사해 "비어 있음"으로 잘못 판정하고 한 번 멈췄다. 서비스는 건드리기 전이었고, 실제 백업은 정상이었다(root로 크기·해시 확인). 이후 모든 백업 검사를 `sudo test -s`와 해시 대조로 바꿨다.
+**못 본 것**: 로그인한 화면(`챗봇` 카드, 작업 상세의 `에이전트 마지막 출력`), 실제 에이전트 VM이 돌려주는 출력의 실제 모양, 챗봇을 켠 뒤의 모든 동작(켜기는 사용자가 콘솔에서).
