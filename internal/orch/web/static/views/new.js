@@ -11,6 +11,7 @@ import {
 import { registerView, PROJECT_ID_RE } from '../router.js';
 import { replaceContent } from '../shell.js';
 import { skeleton, routeQuery } from '../ui.js';
+import { parseTaskFile, readTaskFile, ImportError, IMPORT_TEXT, IMPORT_ACCEPT, EXAMPLE_TEXT } from './taskimport.js';
 
 // MaxPromptBytes of the server (api.MaxPromptBytes): UTF-8 bytes, headers included.
 export const PROMPT_MAX_BYTES = 64 * 1024;
@@ -200,7 +201,7 @@ function renderNewForm(env) {
   const headOf = (r) => (r && typeof r.head === 'string' && /^[0-9a-f]{7,64}$/.test(r.head) ? r.head : '');
 
   // --- controls ---
-  h.repo = el('select', { id: 'f-repo', 'data-focus-key': 'repo', on: { change: () => { setBaseFromRepo(); recompute(); syncRepo(); } } },
+  h.repo = el('select', { id: 'f-repo', 'data-focus-key': 'repo', on: { change: () => onRepoChange() } },
     repos.map((r) => el('option', { value: r.path }, repoLabel(r.path))));
   h.repo.value = repos[0].path;
   // docs/58 phase 4: #/tasks/new?project=<id> chooses the repository of that project. The project's folder path (from the
@@ -249,6 +250,8 @@ function renderNewForm(env) {
   h.submit = el('button', { type: 'button', class: ['btn', 'primary'], id: 'f-submit', 'data-focus-key': 'submit', on: { click: () => onSubmit() } }, '제출');
 
   // --- state derivation ---
+  // the one handler of a repository change: a user's pick and a file import's project go through it
+  function onRepoChange() { setBaseFromRepo(); recompute(); syncRepo(); }
   function setBaseFromRepo() {
     const r = repoByPath(h.repo.value);
     h.base.value = headOf(r);
@@ -446,6 +449,139 @@ function renderNewForm(env) {
     }
   }
 
+  // --- 파일에서 불러오기 (docs/35 W3d1): the file is read here, nothing is uploaded or submitted ---
+  h.impInput = el('input', { type: 'file', id: 'f-import-file', hidden: true, tabindex: '-1', 'aria-label': '불러올 파일 선택', on: { change: () => {
+    const files = Array.from(h.impInput.files || []);
+    h.impInput.value = '';
+    importFiles(files);
+  } } });
+  h.impInput.setAttribute('accept', IMPORT_ACCEPT);
+  h.impBtn = el('button', { type: 'button', class: 'btn', id: 'f-import-btn', 'data-focus-key': 'import', on: { click: () => h.impInput.click() } }, '파일 선택');
+  h.impMsg = el('p', { class: 'note ui-import-msg', id: 'f-import-status', role: 'status' });
+  h.impMsg.hidden = true;
+  h.impConfirm = el('div', { class: 'ui-import-confirm', id: 'f-import-confirm', role: 'group', 'aria-label': '덮어쓰기 확인' });
+  h.impConfirm.hidden = true;
+  h.impExample = el('details', { class: 'ui-import-example', id: 'f-import-example' }, [
+    el('summary', {}, '형식 예시'),
+    el('pre', { class: 'block-pre ui-import-code' }, EXAMPLE_TEXT),
+  ]);
+  const dragOk = (e) => !!(e && e.dataTransfer && (!e.dataTransfer.types || Array.from(e.dataTransfer.types).includes('Files')));
+  const over = (on) => h.impZone.setAttribute('class', on ? 'ui-import-drop is-over' : 'ui-import-drop');
+  h.impZone = el('div', { class: 'ui-import-drop', id: 'f-import-drop', on: {
+    dragenter: (e) => { if (dragOk(e)) { e.preventDefault(); over(true); } },
+    dragover: (e) => { if (dragOk(e)) { e.preventDefault(); over(true); } },
+    dragleave: (e) => { if (!(e && e.relatedTarget && h.impZone.contains(e.relatedTarget))) over(false); },
+    drop: (e) => {
+      if (!dragOk(e)) return;
+      e.preventDefault();
+      over(false);
+      importFiles(Array.from((e.dataTransfer && e.dataTransfer.files) || []));
+    },
+  } }, [
+    el('p', { class: 'ui-import-text' }, '.md 또는 .txt 파일을 여기에 놓거나 버튼으로 고르세요. 파일은 이 브라우저에서만 읽고 서버로 올리지 않습니다.'),
+    h.impBtn,
+    h.impInput,
+  ]);
+  let impSeq = 0;
+  let impPending = null; // an answer waiting for 덮어쓰기/취소
+  function showImport(text, kind) {
+    clear(h.impMsg);
+    h.impMsg.setAttribute('class', kind ? 'note ui-import-msg ' + kind : 'note ui-import-msg');
+    if (text) h.impMsg.appendChild(globalThis.document.createTextNode(text));
+    h.impMsg.hidden = !text;
+  }
+  function hideConfirm() {
+    impPending = null;
+    clear(h.impConfirm);
+    h.impConfirm.hidden = true;
+  }
+  async function importFiles(files) {
+    const seq = ++impSeq;
+    hideConfirm();
+    h.impExample.open = false;
+    if (st.busy || st.done) { showImport(IMPORT_TEXT.busy, 'err'); return; }
+    if (files.length === 0) return;
+    if (files.length > 1) { showImport(IMPORT_TEXT.one, 'err'); return; }
+    let parsed;
+    try {
+      parsed = parseTaskFile(await readTaskFile(files[0]));
+    } catch (err) {
+      if (seq !== impSeq) return;
+      showImport(err instanceof ImportError ? err.message : IMPORT_TEXT.readFail, 'err');
+      return;
+    }
+    if (seq !== impSeq) return;
+    if (parsed.recognised === 0) {
+      showImport(IMPORT_TEXT.none, 'err');
+      h.impExample.open = true;
+      return;
+    }
+    // the assembled prompt must pass the same checks as typing it (merged with the fields the file leaves alone)
+    const merged = {};
+    for (const f of FIELDS) merged[f.key] = parsed.fields[f.key] !== '' ? parsed.fields[f.key] : h.fields[f.key].value;
+    try {
+      assemblePrompt(merged);
+    } catch (err) {
+      if (err instanceof PromptError) { showImport(err.message, 'err'); return; }
+      throw err;
+    }
+    const plan = { parsed, repoPath: null, projectNote: '' };
+    if (typeof parsed.project === 'string') {
+      plan.repoPath = await projectRepoPath(parsed.project);
+      if (seq !== impSeq) return;
+      plan.projectNote = plan.repoPath ? '프로젝트 적용' : '프로젝트 무시';
+    }
+    const targets = FIELDS.filter((f) => parsed.fields[f.key] !== '');
+    if (targets.some((f) => h.fields[f.key].value.trim() !== '')) {
+      impPending = plan;
+      clear(h.impConfirm);
+      h.impConfirm.appendChild(el('p', {}, IMPORT_TEXT.overwrite));
+      h.impConfirm.appendChild(el('div', { class: 'ui-actions' }, [
+        el('button', { type: 'button', class: ['btn', 'primary'], id: 'f-import-yes', 'data-focus-key': 'import-yes', on: { click: () => { const p = impPending; hideConfirm(); if (p) applyImport(p); } } }, '덮어쓰기'),
+        el('button', { type: 'button', class: 'btn', id: 'f-import-no', 'data-focus-key': 'import-no', on: { click: () => { hideConfirm(); showImport('', ''); } } }, '취소'),
+      ]));
+      h.impConfirm.hidden = false;
+      showImport('', '');
+      return;
+    }
+    applyImport(plan);
+  }
+  // projectRepoPath maps a front matter project id to a repository option of THIS form
+  // through the registry (a read, like ?project=); anything unknown is null.
+  async function projectRepoPath(id) {
+    if (!PROJECT_ID_RE.test(id) || typeof env.get !== 'function') return null;
+    try {
+      const reg = await env.get('/api/v1/projects/registry');
+      const p = reg && Array.isArray(reg.projects) ? reg.projects.find((x) => x && typeof x === 'object' && x.id === id) : null;
+      const r = p && typeof p.path === 'string' ? repoByPath(p.path) : null;
+      return r ? r.path : null;
+    } catch {
+      return null;
+    }
+  }
+  function applyImport(plan) {
+    const { parsed } = plan;
+    const filled = [];
+    for (const f of FIELDS) {
+      if (parsed.fields[f.key] === '') continue;
+      h.fields[f.key].value = parsed.fields[f.key];
+      filled.push(f.key);
+    }
+    const notes = [];
+    if (plan.projectNote) notes.push(plan.projectNote);
+    if (plan.repoPath && h.repo.value !== plan.repoPath) {
+      h.repo.value = plan.repoPath;
+      onRepoChange(); // the same path as a user's change: base, preview, repository sync
+    }
+    if (typeof parsed.agent === 'string') {
+      if (AGENTS.includes(parsed.agent.toLowerCase())) { h.agent.value = parsed.agent.toLowerCase(); notes.push('에이전트 적용'); } else notes.push('에이전트 무시');
+    }
+    recompute();
+    if (parsed.ignored > 0) notes.push('인식하지 못한 부분 ' + parsed.ignored + '개');
+    showImport('파일에서 ' + filled.length + '개 항목을 채웠습니다' + (notes.length ? ' (' + notes.join(', ') + ')' : ''), 'ok');
+    h.fields[filled[0]].focus();
+  }
+
   // --- layout ---
   const labeled = (id, label, control, hint) => el('div', { class: 'field' }, [
     el('label', { for: id }, label),
@@ -462,6 +598,13 @@ function renderNewForm(env) {
           el('p', { class: ['ui-sub', 'hint'] }, '한 줄만 적으면 AI가 체크리스트 계획서를 만듭니다.'),
         ]),
         el('div', { class: 'ui-actions' }, [el('a', { class: 'btn', href: '#/tasks/new/plan', 'data-focus-key': 'to-plan' }, 'AI로 계획서 만들기')]),
+      ]),
+      el('div', { class: ['ui-section', 'ui-import'] }, [
+        el('h2', {}, '파일에서 불러오기'),
+        h.impZone,
+        h.impConfirm,
+        h.impMsg,
+        h.impExample,
       ]),
       el('div', { class: 'ui-section' }, [
         el('h2', {}, '어디에'),
