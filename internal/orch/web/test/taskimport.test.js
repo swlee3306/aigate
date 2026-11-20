@@ -414,3 +414,19 @@ test('importing is blocked while a submit is running or done', async () => {
   assert.equal(val(ctx, 'f-goal'), 'A');
   assert.equal(status(ctx), IMPORT_TEXT.busy);
 });
+
+test('source and css rules: no innerHTML or inline style, tokens only, marked end block', () => {
+  const read = (p) => readFileSync(new URL('../static/' + p, import.meta.url), 'utf8');
+  for (const p of ['views/taskimport.js', 'views/new.js']) {
+    assert.doesNotMatch(read(p), /innerHTML|outerHTML|insertAdjacentHTML|\.style\b|setAttribute\(\s*['"]style|fetch\(|XMLHttpRequest|FormData/, p);
+  }
+  assert.doesNotMatch(read('views/plan.js'), /taskimport/, 'not on the AI plan screen');
+  const css = read('style.css');
+  const s = css.indexOf('/* ---- task import ---- */');
+  const e = css.indexOf('/* ---- end task import ---- */');
+  assert.ok(s > 0 && e > s);
+  assert.equal(css.slice(e).trim(), '/* ---- end task import ---- */', 'the block ends the file');
+  const block = css.slice(s, e);
+  assert.doesNotMatch(block, /!important|#[0-9a-fA-F]{3,8}\b|rgba?\(/, 'tokens only');
+  assert.doesNotMatch(block, /(?<![\w-])(2|3|6|10|20)px\b/, 'no off-grid spacing');
+});

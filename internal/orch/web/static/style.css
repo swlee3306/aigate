@@ -1235,7 +1235,6 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-import-example { margin-top: var(--sp-3); min-width: 0; }
 .ui-import-example > summary { cursor: pointer; color: var(--text); width: fit-content; max-width: 100%; padding: var(--sp-2) 0; }
 .ui-import-code { margin: var(--sp-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
-.ui-import-drop .btn:focus-visible, .ui-import-example > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (max-width: 639px) { .ui-import-drop .btn, .ui-import-confirm .btn { flex: 1 1 auto; } }
 @media (pointer: coarse) { .ui-import-example > summary { display: flex; align-items: center; min-height: 44px; padding: 0; } }
 @media (prefers-reduced-motion: reduce) {
