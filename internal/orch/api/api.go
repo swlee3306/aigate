@@ -47,6 +47,7 @@ import (
 	"aigate/internal/gitx"
 	"aigate/internal/orch/approvals"
 	"aigate/internal/orch/broker"
+	"aigate/internal/orch/chat"
 	"aigate/internal/orch/clone"
 	"aigate/internal/orch/keys"
 	"aigate/internal/orch/machine"
@@ -296,6 +297,10 @@ type handler struct {
 	// repair is the steps provider's repair half (docs/47, repair.go; nil:
 	// every repair endpoint answers policy_off).
 	repair repairService
+	// docs/62 (chat.go): the dashboard chatbot (read-only) and the per-user
+	// question limiter.
+	chat      *chat.Service
+	chatLimit *actorLimiter
 }
 
 func newHandler(st *store.Store, m *machine.Machine, allowed []string, gateHome string) (*handler, error) {
@@ -331,6 +336,8 @@ func newHandler(st *store.Store, m *machine.Machine, allowed []string, gateHome 
 	h.reposReadLimit = newActorLimiter(ListReposPerActorHour, time.Hour)
 	h.syncLimit = newActorLimiter(RepoSyncPerActorMinute, time.Minute)
 	h.syncing = map[string]bool{}
+	h.chatLimit = newActorLimiter(ChatPerUserHour, time.Hour)
+	h.chat = h.newChatService()
 	h.syncFn = reposync.Sync
 	for _, r := range allowed {
 		if !filepath.IsAbs(r) || filepath.Clean(r) != r {

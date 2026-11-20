@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -209,6 +210,12 @@ var errTrailing = errors.New("trailing data")
 // settingsServer is GET /api/v1/settings/server. The method is fixed by the
 // route pattern; the session check is the daemon's, like every read.
 func (h *handler) settingsServer(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.settingsView(r.Context()))
+}
+
+// settingsView composes the read-only settings view (also read by the chatbot's
+// get_server_settings tool).
+func (h *handler) settingsView(ctx context.Context) SettingsServerView {
 	v := SettingsServerView{Broker: settingsBrokerUnavailable,
 		Build: SettingsBuild{Orchd: buildinfo.Unknown, Gate: gate.ToolVersion}}
 	v.Policy = settingsPolicyOf(policy.Policy{})
@@ -221,11 +228,11 @@ func (h *handler) settingsServer(w http.ResponseWriter, r *http.Request) {
 		v.Build.Orchd = h.buildID
 	}
 	if h.broker != nil && h.broker.Socket != "" {
-		if raw, oerr := h.broker.SettingsView(r.Context()); oerr == nil {
+		if raw, oerr := h.broker.SettingsView(ctx); oerr == nil {
 			if cmds, pins, build, ok := parseBrokerSettings(raw); ok {
 				v.Commands, v.WebURLs, v.Build.Broker, v.Broker = cmds, pins, build, settingsBrokerOK
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, v)
+	return v
 }

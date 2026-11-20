@@ -37,7 +37,9 @@ type Config struct {
 	// GitLabWebURLs (docs/49) is optional: per GitLab provider id, the web
 	// root its web_url values are compared against instead of base_url.
 	GitLabWebURLs GitLabWebURLs `json:"gitlab_web_urls,omitempty"`
-	uids          []uint32      // allow_uids resolved at start
+	// Chat (docs/62) is optional: absent, the dashboard chatbot is off.
+	Chat ChatConfig `json:"chat"`
+	uids []uint32   // allow_uids resolved at start
 }
 
 // OpenAIConfig names the model and its price; both are required.
@@ -145,7 +147,7 @@ func LoadConfigOpts(path string, o LoadOptions) (Config, error) {
 	dec.DisallowUnknownFields()
 	// Absent sections take their defaults (present ones go through the
 	// presence-aware UnmarshalJSON methods).
-	c := Config{Limits: defaultLimits()}
+	c := Config{Limits: defaultLimits(), Chat: defaultChat()}
 	if err := dec.Decode(&c); err != nil {
 		if errors.Is(err, errBadLimit) {
 			return Config{}, errBadLimit
@@ -239,6 +241,9 @@ func (c *Config) validate(lookup func(string) (uint32, error)) error {
 	}
 	if !c.GitLabWebURLs.valid() {
 		return errBadGitLabWebURLs
+	}
+	if err := c.Chat.validate(c.OpenAI); err != nil {
+		return err
 	}
 	return c.GitLab.validate()
 }

@@ -151,6 +151,10 @@ type Daemon struct {
 	purgeEvery      time.Duration
 	shutdownTimeout time.Duration
 	purgeHook       func(n int64, err error)
+	// chatPurgeEvery is how often old chat conversations are deleted (daily;
+	// tests shorten it); chatPurgeHook sees every result (tests).
+	chatPurgeEvery time.Duration
+	chatPurgeHook  func(n int64, err error)
 
 	// tickMu/paused exist only so tests can stop the worker loop deterministically
 	// (see pauseWorkers in the test files); production never sets paused.
@@ -290,7 +294,7 @@ func NewDaemon(cfg Config, st *store.Store, p StepProvider) (*Daemon, error) {
 	return &Daemon{cfg: cfg, st: st, m: m, handler: h, ready: make(chan struct{}),
 		httpBind: bind, allowedHosts: hosts,
 		limiter:    newRateLimiter(DefaultAuthRatePerKey, DefaultAuthRateGlobal, DefaultRateKeys),
-		purgeEvery: purgeEvery, shutdownTimeout: shutdownTimeout}, nil
+		purgeEvery: purgeEvery, shutdownTimeout: shutdownTimeout, chatPurgeEvery: ChatPurgeEvery}, nil
 }
 
 // ValidateSocketUIDs refuses uids no process can have: 4294967295 is (uid_t)-1,
@@ -420,6 +424,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	// Expired auth rows go before any listener answers, then periodically.
 	d.purge(ctx)
+	d.chatPurge(ctx) // docs/62: conversations past their 30 days
 	var hln net.Listener
 	if d.httpBind != "" {
 		if hln, err = listenLoopback(d.httpBind); err != nil {
@@ -448,6 +453,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); d.purgeLoop(ctx) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); d.chatPurgeLoop(ctx) }()
 	serveErr := make(chan error, len(servers))
 	for i, srv := range servers {
 		go func(srv *http.Server, l net.Listener) { serveErr <- srv.Serve(l) }(srv, listeners[i])
