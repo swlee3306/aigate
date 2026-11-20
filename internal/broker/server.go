@@ -188,6 +188,7 @@ var defaultOpTimeouts = map[string]time.Duration{
 	// call); a `timeout` reply to any of the writes means the outcome is
 	// UNKNOWN: re-read `projects`/`providers` (and the orphan records) first.
 	"providers":       5 * time.Second,
+	"settings_view":   5 * time.Second, // docs/61: read-only counts and build id
 	"list_groups":     20 * time.Second,
 	"set_provider":    15 * time.Second,
 	"delete_provider": 10 * time.Second,
@@ -426,6 +427,7 @@ func New(cfg Config, o Options) (*Server, error) {
 		"delete_token": s.deleteTokenHandler,
 
 		"providers":       s.providersHandler,
+		"settings_view":   s.settingsViewHandler, // docs/61: read-only, no external call
 		"list_groups":     s.listGroupsHandler,
 		"set_provider":    s.setProviderHandler,
 		"delete_provider": s.deleteProviderHandler,
