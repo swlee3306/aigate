@@ -2145,3 +2145,25 @@ print("removed", n, "switch fields; version 5")
 ## 23. 서버 설정 읽기 전용 보기: 새 읽기 op와 엔드포인트 (docs/61, **아직 서버에서 실행하지 않음**)
 
 **바뀌는 것.** broker에 읽기 op `settings_view`(인자 없음, 시간 제한 5초, 다른 읽기 op와 같은 소켓 접근)가 늘고, orchd에 `GET /api/v1/settings/server`(세션 필요, 읽기 전용)가 늘어 콘솔 `#/server`의 `설정 보기`에 값을 준다. `settings_view`는 시작 때 읽은 설정에서 **개수와 숫자만**(허용 사용자 수, GitLab 구성원 최소 권한, 시간당 조회 한도, 웹 주소 고정 개수)과 빌드 식별(VCS 리비전 앞 12자, 수정됐으면 `+dirty`)을 답한다. 사용자 이름·토큰·키·모델·경로·호스트는 응답에 없고, 등록부·토큰 저장소·정책·설정 파일을 읽거나 쓰지 않으며 외부 호출도 하지 않는다. orchd는 자기 메모리의 정책과 빌드 식별에 broker 응답 한 번을 합쳐 답하고, broker가 옛 버전(`unknown_op`)이거나 연결·응답이 이상하면 `commands:null`, `web_urls:null`, `broker:"unavailable"`로 나머지를 정상 답한다. 등록부(v8)·서명·승인·정책 해시는 바뀌지 않는다(마이그레이션 없음). **반영 순서**는 직전 배포와 같다: 비종료 작업 0 확인, 백업, 새 broker `-check`(서비스 사용자로), broker 교체·재시작, orchd 교체·재시작(둘 다 바뀐다. orchd만 새로 올리면 `unavailable`로 보일 뿐 오류는 아니다). **롤백**은 broker와 orchd 두 바이너리를 직전 것으로 복원하면 끝이다(등록부·설정·정책 변경이 없어 되돌릴 데이터가 없다).
+
+## 24. 대시보드 챗봇 서버 쪽: 새 op 두 개, 설정 블록, DB 스키마 v9 (docs/62, **아직 서버에서 실행하지 않음, 켜기는 별도 승인**)
+
+**바뀌는 것.** (1) broker에 op `chat_turn`(AI 한 왕복: 고정된 읽기 도구 8개를 모델에 보이고, 이름·인자 검증을 통과한 요청만 돌려줌. 시간 제한 90초)과 `chat_status`(스위치와 남은 예산 비율, 5초)가 늘고 선택 설정 블록 `chat`이 생긴다. (2) orchd에 `GET /api/v1/chat/status`, `POST /api/v1/chat/turn`, `GET /api/v1/chat/conversations`, `GET|DELETE /api/v1/chat/conversations/{id}`가 늘고(쓰기 계열은 세션+CSRF), 하루 한 번 30일 지난 대화를 지우는 주기가 데몬과 함께 시작한다(시작할 때도 한 번). (3) orchd DB 스키마가 **v8 → v9**가 된다: 추가만 하는 두 테이블 `chat_conversations`, `chat_messages`(`CREATE … IF NOT EXISTS`). 기존 테이블·행은 건드리지 않는다. (4) 원장 이벤트 `chat_turn`(사용자, 대화 id, 프로젝트 id, **읽은 파일 경로**, 도구 호출 수와 실패 수, 왕복 수, 가린 개수, 토큰, 비용 micro-USD, 결과 코드; 질문·답변 원문은 없음). 새 외부 호스트는 없다(기존 OpenAI 호스트 하나, 같은 `/v1/responses`). 등록부·서명·승인·정책 해시는 바뀌지 않는다.
+
+**설정 `broker.json`의 `chat` 블록(선택).** 블록이 없거나 키가 없으면 기본값이다.
+
+```json
+"chat": {"enabled": false, "per_hour": 60, "max_output_tokens": 1200, "model": "…", "pricing": {"input_usd_per_mtok": 0, "output_usd_per_mtok": 0}}
+```
+
+- `enabled`(기본 **false**): 마스터 스위치. 꺼져 있으면 `chat_turn`은 `chat_disabled`로 거절하고 OpenAI로는 아무것도 나가지 않으며, orchd의 모든 chat API가 `disabled`다(`GET /chat/status`만 `enabled:false`로 답한다).
+- `per_hour`(기본 60): 모델 **왕복**의 시간당 한도(broker 전체). 질문 하나는 최대 8왕복이다. 사용자별 시간당 30질문은 orchd 쪽 고정값이다.
+- `max_output_tokens`(기본 1200): 한 왕복의 출력 토큰 상한.
+- `model`(선택): 챗봇만 다른 모델을 쓴다. `openai.model`과 다르면 **`pricing`이 필수**다(없으면 broker가 시작을 거부: `review_model`과 같은 규칙). 같은 모델에 `pricing`을 쓰면 거부한다.
+- 0 이하의 한도, 알 수 없는 키, 빈 `model`은 시작 거부(`-check`에서 잡힌다). 주간 예산($25)은 refine과 **같은 장부**를 쓰고, 왕복마다 최악 비용을 먼저 잡았다가 보고된 사용량으로 정산한다.
+
+**반영 순서(broker와 orchd 둘 다 교체).** 비종료 작업 0 확인 → **DB 백업**(`orchd.db`와 `-wal`·`-shm`을 정지한 뒤 함께, 대화에는 코드 일부가 들어갈 수 있으므로 백업 폴더는 root 0700 그대로) → 새 broker `-check`(서비스 사용자로) → broker 교체·재시작 → orchd 교체·재시작(시작 때 v9 마이그레이션이 한 번 돈다). **`chat.enabled`는 false 그대로 반영한다.** 켜기(`broker.json`에 `"chat":{"enabled":true}` 추가 후 broker 재시작)는 반영 뒤 사용자와 함께 하는 **별도 승인 단계**이고, 켠 뒤 읽기 질문 몇 개와 "비밀 파일을 읽어 보라" 시험으로 차단을 확인한다. 순서가 어긋나도 안전하다: orchd만 새로 올리면 `chat_status`가 `unknown_op`이라 서랍은 "꺼짐"으로 보일 뿐이다.
+
+**롤백.** broker와 orchd 두 바이너리를 직전 것으로 복원한다. **주의: 옛 orchd는 스키마가 자기보다 새로운 DB를 열지 않는다**(`database schema version 9 is newer than this build`). 그래서 orchd를 정지한 채 둘 중 하나를 고른다. (a) 반영 전 DB 백업을 복원한다(그 사이 작업·승인 기록이 함께 사라진다). (b) 데이터를 지키려면 버전만 되돌린다: `sudo -u <orchd 사용자> sqlite3 <DB> "UPDATE schema_version SET version = 8;"` — 새 두 테이블은 그대로 두며(옛 코드는 읽지 않는다) 다시 올리면 `IF NOT EXISTS`라 마이그레이션이 그대로 통과하고 대화도 남아 있다. 대화를 아예 없애려면 `DROP TABLE chat_messages; DROP TABLE chat_conversations;`를 같은 때 실행한다. 등록부·설정·정책은 바뀐 것이 없다.
+
+**보관.** 대화(`content`는 비밀 모양 줄을 가린 뒤 저장, 도구 결과 원문은 저장하지 않고 이름·인자·읽은 경로·결과 크기만)는 마지막 활동 후 30일이 지나면 하루 한 번 대화 단위로 지운다. 사용자는 대화를 즉시 지울 수 있다. 대화당 메시지 200개, 사용자당 대화 50개가 상한이다.
