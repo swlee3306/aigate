@@ -1223,3 +1223,22 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-tail-hint { margin: 0 0 var(--sp-2); color: var(--amber); overflow-wrap: break-word; }
 @media (pointer: coarse) { .ui-tail > summary { display: flex; align-items: center; min-height: 44px; padding: 0; } }
 /* ---- end agent tail ---- */
+
+/* ---- task import ---- */
+/* 파일에서 불러오기 on the new-task screen (views/new.js, views/taskimport.js): tokens only, no inline styles */
+.ui-import-drop { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4); min-width: 0; padding: var(--sp-4); border: 1px dashed var(--line); border-radius: var(--r-md); background: var(--raised); transition: background var(--t-fast), border-color var(--t-fast); }
+.ui-import-drop.is-over { background: var(--accent-bg); border-color: var(--accent); }
+.ui-import-text { margin: 0; flex: 1 1 240px; min-width: 0; color: var(--muted); overflow-wrap: break-word; }
+.ui-import-confirm { margin-top: var(--sp-3); padding: var(--sp-3); background: var(--raised-2); border-radius: var(--r-sm); display: grid; gap: var(--sp-3); min-width: 0; }
+.ui-import-confirm > p { margin: 0; overflow-wrap: break-word; }
+.ui-import-msg { overflow-wrap: break-word; min-width: 0; }
+.ui-import-example { margin-top: var(--sp-3); min-width: 0; }
+.ui-import-example > summary { cursor: pointer; color: var(--text); width: fit-content; max-width: 100%; padding: var(--sp-2) 0; }
+.ui-import-code { margin: var(--sp-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.ui-import-drop .btn:focus-visible, .ui-import-example > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 639px) { .ui-import-drop .btn, .ui-import-confirm .btn { flex: 1 1 auto; } }
+@media (pointer: coarse) { .ui-import-example > summary { display: flex; align-items: center; min-height: 44px; padding: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ui-import-drop { transition: none; animation: none; }
+}
+/* ---- end task import ---- */

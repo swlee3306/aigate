@@ -98,7 +98,8 @@ test('source and css rules', () => {
   const s = css.indexOf('/* ---- agent tail ---- */');
   const e = css.indexOf('/* ---- end agent tail ---- */');
   assert.ok(s > 0 && e > s, 'marked block');
-  assert.equal(css.slice(e).trim(), '/* ---- end agent tail ---- */', 'the block ends the file');
+  const afterTail = css.slice(e + '/* ---- end agent tail ---- */'.length).trim();
+  assert.ok(afterTail === '' || (afterTail.startsWith('/* ---- task import ---- */') && afterTail.endsWith('/* ---- end task import ---- */')), 'only the task import block may follow');
   const block = css.slice(s, e);
   assert.doesNotMatch(block, /!important|#[0-9a-fA-F]{3,8}\b|rgba?\(/, 'tokens only');
   assert.doesNotMatch(block, /(?<![\w-])(2|3|6|10|20)px\b/, 'no off-grid spacing');

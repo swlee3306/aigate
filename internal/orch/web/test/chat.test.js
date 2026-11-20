@@ -475,7 +475,7 @@ test('TestChatGlossaryAndCssBlock', () => {
   const endSw = '/* ---- end docs/62 chat switch ---- */';
   const afterSw = rest.slice(rest.indexOf(endSw) + endSw.length).trim();
   assert.ok(rest.startsWith('/* ---- docs/62 chat switch ---- */') && rest.includes(endSw), 'the chat switch block follows');
-  assert.ok(afterSw === '' || (afterSw.startsWith('/* ---- agent tail ---- */') && afterSw.endsWith('/* ---- end agent tail ---- */')), 'only the agent tail block may follow, to the end of the file');
+  assert.ok(afterSw === '' || (afterSw.startsWith('/* ---- agent tail ---- */') && (afterSw.endsWith('/* ---- end agent tail ---- */') || afterSw.endsWith('/* ---- end task import ---- */'))), 'only the agent tail block (and then the task import block) may follow, to the end of the file');
   assert.equal(css.split('/* ---- docs/62 chat drawer ---- */').length, 2, 'one block');
   const block = css.slice(a, b);
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, 'tokens only, no raw colors');
