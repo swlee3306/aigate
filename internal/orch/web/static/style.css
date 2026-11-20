@@ -1119,12 +1119,12 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-set-card > * + * { margin-top: var(--sp-3); }
 .ui-set-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); min-width: 0; }
 .ui-set-feature { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
-.ui-set-name { min-width: 0; overflow-wrap: anywhere; }
+.ui-set-name { min-width: 0; overflow-wrap: break-word; }
 .ui-set-kv { grid-template-columns: minmax(96px, 40%) minmax(0, 1fr); }
 .ui-set-unknown { color: var(--muted); }
 .ui-set-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .ui-set-table caption { text-align: left; color: var(--muted); padding-bottom: var(--sp-2); }
-.ui-set-table th, .ui-set-table td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; text-align: left; overflow-wrap: anywhere; min-width: 0; }
+.ui-set-table th, .ui-set-table td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; text-align: left; overflow-wrap: break-word; min-width: 0; }
 .ui-set-table th { font-size: var(--fs-xs); color: var(--muted); }
 .ui-set-body[data-state="loading"] { color: var(--muted); }
 @media (max-width: 760px) {
