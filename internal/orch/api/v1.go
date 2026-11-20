@@ -92,6 +92,7 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	// are reads; a question and a delete need the write tier (session + CSRF).
 	mux.HandleFunc("GET "+v1Prefix+"/chat/status", h.chatStatus)
 	mux.HandleFunc("POST "+v1Prefix+"/chat/turn", h.requireWrite(h.chatTurn))
+	mux.HandleFunc("POST "+v1Prefix+"/chat/switch", h.requireWrite(h.chatSwitch))
 	mux.HandleFunc("GET "+v1Prefix+"/chat/conversations", h.chatList)
 	mux.HandleFunc("GET "+v1Prefix+"/chat/conversations/{id}", h.chatGet)
 	mux.HandleFunc("DELETE "+v1Prefix+"/chat/conversations/{id}", h.requireWrite(h.chatDelete))

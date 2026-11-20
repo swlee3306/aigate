@@ -2,8 +2,9 @@
 // One GET /api/v1/settings/server per visit, never a write. Every value from the server is a text node and is
 // checked against a fixed word list, a name rule or a number range; anything else is shown as UNKNOWN (a value)
 // or skipped (a name). A failed or unsupported fetch is one note for this section only.
+// The one writable part is the 챗봇 card (docs/62 갱신): GET /api/v1/chat/status and POST /api/v1/chat/switch, no other write.
 
-import { el } from '../render.js';
+import { el, formatTime } from '../render.js';
 import { ApiError } from '../api.js';
 
 const isApiError = (e) => e instanceof ApiError || (e !== null && typeof e === 'object' && e.name === 'ApiError');
@@ -198,17 +199,138 @@ export function renderSettings(data) {
   ];
 }
 
+// ---- the 챗봇 card (docs/62 갱신): the runtime master switch of the dashboard chatbot ----
+
+export const CHAT_STATUS_PATH = '/api/v1/chat/status';
+export const CHAT_SWITCH_PATH = '/api/v1/chat/switch';
+export const CHAT_CONFIRM_TEXT = '켜면 코드와 서버 상태가 AI 서비스(OpenAI)로 전송됩니다. 비밀은 가려서 보냅니다. 켤까요?';
+export const CHAT_LOCKED_TEXT = '서버 설정 파일에서 꺼 두어 여기서는 켤 수 없습니다.';
+// one fixed sentence per error code (the server's own text is never shown)
+export const CHAT_ERROR_TEXT = {
+  rate_limited: '스위치를 너무 자주 바꿨습니다. 잠시 후 다시 시도하세요.',
+  chat_hard_off: CHAT_LOCKED_TEXT,
+  broker_unavailable: 'AI 연결 서비스에 연결할 수 없어 바꾸지 못했습니다.',
+  chat_switch_failed: '상태를 저장하지 못해 바꾸지 않았습니다.',
+  outcome_unknown: '바뀌었는지 알 수 없습니다. 상태를 다시 읽었으니 확인하세요.',
+  bad_request: '요청 형식이 올바르지 않습니다.',
+};
+export const CHAT_ERROR_FALLBACK = '챗봇 스위치를 바꾸지 못했습니다. 잠시 후 다시 시도하세요.';
+const CHAT_TIME_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,12}(Z|[+-][0-9]{2}:[0-9]{2})$/;
+
+// parseChatStatus: null (no card) unless this is a server that has the runtime switch (config_locked is a boolean).
+export function parseChatStatus(d) {
+  if (!isObj(d) || typeof d.enabled !== 'boolean' || typeof d.config_locked !== 'boolean' || typeof d.changed_at !== 'string') return null;
+  const changed = CHAT_TIME_RE.test(d.changed_at) && formatTime(d.changed_at) !== '-' ? d.changed_at : '';
+  return { enabled: d.config_locked ? false : d.enabled, locked: d.config_locked, changed };
+}
+
+export function chatErrorSentence(err) {
+  if (isApiError(err) && Object.prototype.hasOwnProperty.call(CHAT_ERROR_TEXT, err.code)) return CHAT_ERROR_TEXT[err.code];
+  if (isApiError(err) && err.status === 429) return CHAT_ERROR_TEXT.rate_limited;
+  return CHAT_ERROR_FALLBACK;
+}
+
+// chatSwitchSection returns {node, load}: node holds the card (empty until a usable status arrives, and empty
+// for good on an older server); load(get, post, signal) fetches the status once and wires the buttons.
+export function chatSwitchSection() {
+  const node = el('div', { class: 'ui-chatsw-host', 'data-chatsw': 'host' });
+  const S = { st: null, phase: 'idle', error: '', focus: '' };
+  let get = null;
+  let post = null;
+  let signal = null;
+  const aborted = () => !!(signal && signal.aborted);
+
+  function paint() {
+    while (node.firstChild) node.removeChild(node.firstChild);
+    if (S.st === null) return;
+    const st = S.st;
+    const busy = S.phase === 'busy';
+    const kids = [
+      el('h3', { id: 'h-chatsw' }, '챗봇'),
+      el('p', { class: 'ui-chatsw-line' }, [
+        badge(st.enabled),
+        st.changed === '' ? null : el('span', { class: 'ui-chatsw-when', 'data-chatsw': 'when' }, formatTime(st.changed) + ' 에 바뀜'),
+      ]),
+    ];
+    if (st.locked) {
+      kids.push(el('p', { class: 'note', 'data-chatsw': 'locked' }, CHAT_LOCKED_TEXT));
+    } else if (S.phase === 'confirm' || (busy && !st.enabled)) {
+      kids.push(el('div', { class: 'ui-chatsw-confirm', role: 'group', 'aria-label': '챗봇 켜기 확인', 'data-chatsw': 'confirm' }, [
+        el('p', {}, CHAT_CONFIRM_TEXT),
+        el('div', { class: 'ui-chatsw-actions' }, [
+          el('button', { type: 'button', class: ['btn', 'primary'], 'data-chatsw': 'confirm-yes', disabled: busy, on: { click: () => change(true) } }, '켜기 확인'),
+          el('button', { type: 'button', class: 'btn', 'data-chatsw': 'confirm-no', disabled: busy, on: { click: () => { S.phase = 'idle'; S.error = ''; S.focus = 'toggle'; paint(); } } }, '취소'),
+        ]),
+      ]));
+    } else {
+      kids.push(el('div', { class: 'ui-chatsw-actions' }, el('button', {
+        type: 'button', class: 'btn', 'data-chatsw': 'toggle', disabled: busy,
+        on: { click: () => { if (st.enabled) change(false); else { S.phase = 'confirm'; S.error = ''; S.focus = 'confirm-yes'; paint(); } } },
+      }, st.enabled ? '끄기' : '켜기')));
+    }
+    if (S.error !== '') kids.push(el('p', { class: ['note', 'err'], role: 'alert', 'data-chatsw': 'error' }, S.error));
+    node.append(el('article', { class: ['ui-set-card', 'ui-chatsw'], 'data-card': 'chat', 'aria-labelledby': 'h-chatsw', 'aria-busy': busy ? 'true' : 'false' }, kids));
+    if (S.focus !== '') {
+      const t = node.querySelector ? node.querySelector('[data-chatsw="' + S.focus + '"]') : null;
+      if (t && t.focus) t.focus();
+      S.focus = '';
+    }
+  }
+
+  async function refresh() {
+    try {
+      const st = parseChatStatus(await get(CHAT_STATUS_PATH));
+      if (aborted()) return;
+      S.st = st;
+    } catch {
+      if (aborted()) return;
+      // an older server, or a failed read: no card (the rest of the page is unaffected)
+      if (S.st === null) return;
+    }
+    paint();
+  }
+
+  async function change(enable) {
+    if (S.phase === 'busy') return;
+    S.phase = 'busy';
+    S.error = '';
+    paint();
+    let err = null;
+    try {
+      await post(CHAT_SWITCH_PATH, { enabled: enable });
+    } catch (e) {
+      err = e;
+    }
+    if (aborted()) return;
+    S.phase = 'idle';
+    S.error = err === null ? '' : chatErrorSentence(err);
+    S.focus = 'toggle';
+    await refresh(); // the card always shows what the server says now
+    if (!aborted() && err !== null) { S.error = chatErrorSentence(err); S.focus = 'toggle'; paint(); }
+  }
+
+  async function load(g, p, sig) {
+    get = g;
+    post = p;
+    signal = sig || null;
+    await refresh();
+  }
+  return { node, load };
+}
+
 // settingsSection returns {node, load}: node is mounted once by the view (it survives the page's repaints),
-// load(get) fetches and fills it. A 4xx or a non-JSON answer = an older server without this read.
+// load(get, signal, post) fetches and fills it. A 4xx or a non-JSON answer = an older server without this read.
 export function settingsSection() {
   const body = el('div', { class: 'ui-set-body', 'data-state': 'loading' }, el('p', { class: 'note' }, '불러오는 중…'));
-  const node = el('section', { class: ['ui-section', 'ui-set'], 'aria-labelledby': 'h-settings' }, [el('h2', { id: 'h-settings' }, '설정 보기'), body]);
+  const chatsw = chatSwitchSection();
+  const node = el('section', { class: ['ui-section', 'ui-set'], 'aria-labelledby': 'h-settings' }, [el('h2', { id: 'h-settings' }, '설정 보기'), body, chatsw.node]);
   const fill = (state, kids) => {
     while (body.firstChild) body.removeChild(body.firstChild);
     body.setAttribute('data-state', state);
     body.append(...kids);
   };
-  async function load(get, signal) {
+  async function load(get, signal, post) {
+    if (typeof post === 'function') chatsw.load(get, post, signal);
     try {
       const data = await get(SETTINGS_PATH);
       if (signal && signal.aborted) return;

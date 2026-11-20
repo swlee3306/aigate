@@ -115,7 +115,7 @@ test('TestChatDisabledAndOldServerStates', async () => {
   await openDrawer();
   const st = one('state');
   assert.equal(st.hasAttribute('hidden'), false);
-  assert.match(text(st), /서버 설정에서 꺼져 있습니다/);
+  assert.match(text(st), /챗봇이 꺼져 있습니다\. 서버·설정의 설정 보기에서 켤 수 있습니다\./);
   const a = findAll(st, (e) => e.tagName === 'A')[0];
   assert.equal(a.getAttribute('href'), '#/server');
   assert.equal(text(a), '설정 보기');
@@ -467,7 +467,11 @@ test('TestChatGlossaryAndCssBlock', () => {
   const a = css.indexOf('/* ---- docs/62 chat drawer ---- */');
   const b = css.indexOf('/* ---- end docs/62 chat drawer ---- */');
   assert.ok(a > 0 && b > a, 'the marked block');
-  assert.equal(css.slice(b).trim(), '/* ---- end docs/62 chat drawer ---- */', 'the block is the end of the file');
+  // the drawer block was the end of the file until the chat switch block (docs/62 갱신) was appended after it
+  const tail = css.slice(b).trim();
+  assert.ok(tail.startsWith('/* ---- end docs/62 chat drawer ---- */'), 'the drawer block ends here');
+  const rest = tail.slice('/* ---- end docs/62 chat drawer ---- */'.length).trim();
+  assert.ok(rest.startsWith('/* ---- docs/62 chat switch ---- */') && rest.endsWith('/* ---- end docs/62 chat switch ---- */'), 'only the chat switch block follows, to the end of the file');
   assert.equal(css.split('/* ---- docs/62 chat drawer ---- */').length, 2, 'one block');
   const block = css.slice(a, b);
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, 'tokens only, no raw colors');

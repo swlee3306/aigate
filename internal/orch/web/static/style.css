@@ -1194,3 +1194,21 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-chat-launch, .ui-chat-sug { transition: none; animation: none; }
 }
 /* ---- end docs/62 chat drawer ---- */
+
+/* ---- docs/62 chat switch ---- */
+/* the 챗봇 card of the settings view (views/settings-view.js): tokens only, no inline styles */
+.ui-chatsw-host { margin-top: var(--sp-4); min-width: 0; }
+.ui-chatsw-host:empty { display: none; }
+.ui-chatsw { max-width: 560px; }
+.ui-chatsw-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: 0; min-width: 0; }
+.ui-chatsw-when { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: break-word; min-width: 0; }
+.ui-chatsw-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.ui-chatsw-confirm { background: var(--raised-2); border-radius: var(--r-sm); padding: var(--sp-3); display: grid; gap: var(--sp-3); min-width: 0; }
+.ui-chatsw-confirm > p { margin: 0; overflow-wrap: break-word; }
+.ui-chatsw .note { overflow-wrap: break-word; }
+.ui-chatsw .btn[disabled] { opacity: 0.6; cursor: default; }
+@media (max-width: 639px) {
+  .ui-chatsw { max-width: none; }
+  .ui-chatsw-actions .btn { flex: 1 1 auto; }
+}
+/* ---- end docs/62 chat switch ---- */

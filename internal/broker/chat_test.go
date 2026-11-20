@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"aigate/internal/redact"
 )
@@ -80,6 +81,10 @@ func newChatEnv(t *testing.T, fake *chatFake, cfg func(*testEnv)) (*testEnv, *Se
 	}
 	e.write(t)
 	s, _ := e.newServer(t, func(s *Server) {
+		// the runtime switch (chat-switch.json) says on; config enabled:false stays a hard off
+		if err := s.ChatSwitch.Set(true, "test", time.Now()); err != nil {
+			t.Fatal(err)
+		}
 		if fake != nil {
 			s.OpenAI.BaseURL = fake.URL
 		} else {
@@ -119,7 +124,7 @@ func TestChatDisabledByDefaultNoExternalCall(t *testing.T) {
 	fake := newChatFake(t, func(int) (int, string) { return 200, finalReply("x") })
 	e := newTestEnv(t) // no chat block at all
 	s, _ := e.newServer(t, func(s *Server) { s.OpenAI.BaseURL = fake.URL })
-	if s.Config.Chat.Enabled {
+	if en, _, _ := s.chatEffective(); en {
 		t.Fatal("chat must default to disabled")
 	}
 	_, oe := chatCall(t, s, "chat_turn", oneUser("hi"))
@@ -143,7 +148,7 @@ func TestChatDisabledByDefaultNoExternalCall(t *testing.T) {
 func TestChatConfigDefaultsAndValidation(t *testing.T) {
 	e := newTestEnv(t)
 	c := e.load(t)
-	if c.Chat.Enabled || c.Chat.PerHour != 60 || c.Chat.MaxOutputTokens != 1200 || c.Chat.Model != "" {
+	if c.Chat.Enabled != nil || c.Chat.PerHour != 60 || c.Chat.MaxOutputTokens != 1200 || c.Chat.Model != "" {
 		t.Fatalf("defaults %+v", c.Chat)
 	}
 	bad := map[string]any{
@@ -171,7 +176,7 @@ func TestChatConfigDefaultsAndValidation(t *testing.T) {
 	e.write(t)
 	c = e.load(t)
 	m, p := c.Chat.ModelAndPricing(c.OpenAI)
-	if !c.Chat.Enabled || c.Chat.PerHour != 7 || c.Chat.MaxOutputTokens != 300 || m != "other-model" || p.OutputPerMTok != 2 {
+	if c.Chat.Enabled == nil || !*c.Chat.Enabled || c.Chat.PerHour != 7 || c.Chat.MaxOutputTokens != 300 || m != "other-model" || p.OutputPerMTok != 2 {
 		t.Fatalf("override %+v %s %+v", c.Chat, m, p)
 	}
 }

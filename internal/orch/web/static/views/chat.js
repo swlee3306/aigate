@@ -27,7 +27,7 @@ const MAX_MESSAGES = 400;
 export const LAUNCH_LABEL = 'AI에게 묻기';
 export const NOTICE = '코드와 서버 상태가 AI 서비스(OpenAI)로 전송됩니다. 비밀은 가려서 보냅니다.';
 export const OLD_SERVER = '이 서버는 챗봇을 아직 지원하지 않습니다';
-export const OFF_TEXT = '서버 설정에서 꺼져 있습니다';
+export const OFF_TEXT = '챗봇이 꺼져 있습니다. 서버·설정의 설정 보기에서 켤 수 있습니다.';
 export const STATUS_FAILED = '챗봇 상태를 불러오지 못했습니다.';
 export const EMPTY_TEXT = '무엇이든 물어보세요. 읽기만 하며, 작업이나 설정을 바꾸지 않습니다.';
 export const THINKING = '생각 중…';
@@ -41,7 +41,7 @@ export const SUGGESTIONS = [
 ];
 // one fixed sentence per error code (the server's own text is never shown)
 export const ERROR_TEXT = {
-  disabled: '서버 설정에서 챗봇이 꺼져 있습니다.',
+  disabled: '챗봇이 꺼져 있습니다. 서버·설정의 설정 보기에서 켤 수 있습니다.',
   rate_limited: '질문이 너무 많습니다. 잠시 후 다시 시도하세요.',
   budget_exceeded: '이번 주 AI 사용 한도에 도달했습니다.',
   chat_blocked: '보안 검사에 걸려 이 질문은 AI로 보내지 않았습니다.',

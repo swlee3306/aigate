@@ -309,7 +309,7 @@ func chatPayloadClean(system string, items []chatItem) bool {
 
 func (s *Server) chatTurnHandler(ctx context.Context, raw json.RawMessage) (any, *OpError) {
 	// 1. the master switch: nothing is read or sent while it is off.
-	if !s.Config.Chat.Enabled {
+	if en, _, _ := s.chatEffective(); !en {
 		return fail("chat_disabled")
 	}
 	items, noTools, code := decodeChatArgs(raw)
@@ -410,9 +410,11 @@ func (s *Server) chatTurnHandler(ctx context.Context, raw json.RawMessage) (any,
 	return res, nil
 }
 
-// chatStatusHandler is the read-only `chat_status` op: the master switch and
-// the unspent share of the weekly budget (a whole percent, never an amount).
-// No file is read and nothing external is called.
+// chatStatusHandler is the read-only `chat_status` op: the effective master
+// switch, whether broker.json hard-locks it off (config_locked), when the
+// runtime switch last changed (changed_at, RFC3339 or "") and the unspent share
+// of the weekly budget (a whole percent, never an amount). Only the tiny
+// switch file is read and nothing external is called.
 func (s *Server) chatStatusHandler(_ context.Context, args json.RawMessage) (any, *OpError) {
 	if !emptyArgs(args) {
 		return fail("bad_request")
@@ -424,5 +426,6 @@ func (s *Server) chatStatusHandler(_ context.Context, args json.RawMessage) (any
 	if pct > 100 {
 		pct = 100
 	}
-	return map[string]any{"enabled": s.Config.Chat.Enabled, "remaining_pct": pct}, nil
+	en, locked, at := s.chatEffective()
+	return map[string]any{"enabled": en, "remaining_pct": pct, "config_locked": locked, "changed_at": at}, nil
 }
