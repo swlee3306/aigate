@@ -136,6 +136,22 @@ type ApprovalView struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// TaskDetail is TaskView plus what only the detail screen needs. AgentTail is the masked tail (at
+// most 2048 bytes) of the agent's last output, "" when there is none; it is never in the list.
+type TaskDetail struct {
+	TaskView
+	AgentTail string `json:"agent_tail"`
+}
+
+// detailOf reads the stored tail of t. It is used by GET /tasks/{id} and /tasks/{id}/events only.
+func (h *handler) detailOf(ctx context.Context, t store.Task) (TaskDetail, error) {
+	tail, err := h.st.AgentTail(ctx, t.ID)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	return TaskDetail{TaskView: viewOf(t), AgentTail: tail}, nil
+}
+
 func viewOf(t store.Task) TaskView {
 	return TaskView{ID: t.ID, Repo: t.Repo, Base: t.Base, Prompt: t.Prompt, Class: t.Class,
 		Agent: t.Agent, State: string(t.State), Attempts: t.Attempts, RetryState: string(t.RetryState),
@@ -766,7 +782,12 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, 200, viewOf(t))
+	d, err := h.detailOf(r.Context(), t)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, 200, d)
 }
 
 func (h *handler) cancel(w http.ResponseWriter, r *http.Request) {

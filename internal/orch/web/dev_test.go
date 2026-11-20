@@ -528,6 +528,39 @@ func TestDevServer(t *testing.T) {
 		mux.HandleFunc("/api/v1/tasks/"+strconv.Itoa(id)+"/events", func(w http.ResponseWriter, r *http.Request) { serve(w, repairTask(id)) })
 		mux.HandleFunc("/api/v1/tasks/"+strconv.Itoa(id)+"/diagnosis", func(w http.ResponseWriter, r *http.Request) { json(w, repairDiag) })
 	}
+	// agent tail (docs/10 section 26): tasks 91 (failed, agent made no commit, with a tail), 92 (done, with a tail),
+	// 93 (failed, no tail: an older run), 94 (failed, no commit, hostile tail). Their detail answers carry agent_tail.
+	tailTask := func(id int, state, tail string, steps []map[string]any) []byte {
+		task := map[string]any{"id": id, "repo": "/home/orch/repos/docs", "base": "main", "prompt": "설치 안내 문서를 정리해 주세요",
+			"class": "docs", "agent": "claude", "state": state, "attempts": 0, "created_at": "2026-11-20T01:00:00Z", "updated_at": "2026-11-20T01:06:00Z",
+			"agent_tail": tail}
+		if state == "done" {
+			task["head_sha"] = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
+			task["verdict"] = "ok"
+		}
+		b, _ := stdjson.Marshal(map[string]any{"task": task, "steps": steps, "verify": nil})
+		return b
+	}
+	noCommitSteps := []map[string]any{{"state": "queued", "seconds": 2, "note": "created", "at": "2026-11-20T01:00:00Z"},
+		{"state": "agent_running", "seconds": 240, "note": "agent vm prepared", "at": "2026-11-20T01:00:02Z"},
+		{"state": "collecting", "seconds": 1, "note": "agent finished (rc=0)", "at": "2026-11-20T01:04:02Z"},
+		{"state": "failed", "seconds": 0, "note": "agent made no commit", "at": "2026-11-20T01:04:03Z"}}
+	doneSteps := []map[string]any{{"state": "queued", "seconds": 2, "note": "created", "at": "2026-11-20T01:00:00Z"},
+		{"state": "agent_running", "seconds": 200, "note": "agent vm prepared", "at": "2026-11-20T01:00:02Z"},
+		{"state": "done", "seconds": 0, "note": "published", "at": "2026-11-20T01:06:00Z"}}
+	mux.HandleFunc("/api/v1/tasks/91/events", func(w http.ResponseWriter, r *http.Request) {
+		serve(w, tailTask(91, "failed", "요청한 문서는 이미 최신 상태라 바꿀 내용이 없습니다.\n\n- docs/install.md: 변경 없음\n- README.md: 변경 없음\n\n커밋을 만들지 않고 종료합니다.", noCommitSteps))
+	})
+	mux.HandleFunc("/api/v1/tasks/92/events", func(w http.ResponseWriter, r *http.Request) {
+		serve(w, tailTask(92, "done", "설치 안내를 3단계로 정리하고 링크를 고쳤습니다.\n변경한 파일: docs/install.md", doneSteps))
+	})
+	mux.HandleFunc("/api/v1/tasks/93/events", func(w http.ResponseWriter, r *http.Request) {
+		serve(w, tailTask(93, "failed", "", noCommitSteps))
+	})
+	mux.HandleFunc("/api/v1/tasks/94/events", func(w http.ResponseWriter, r *http.Request) {
+		serve(w, tailTask(94, "failed", "<img src=x onerror=alert(1)><script>alert(2)</script> [링크](http://evil.example) https://evil.example/x \x1b[31mred\x07 \u202eevil\n"+
+			strings.Repeat("A", 300)+"\n"+strings.Repeat("가나다 ", 120)+"\n마지막 줄 END", noCommitSteps))
+	})
 	mux.HandleFunc("/api/v1/tasks/61/repair", func(w http.ResponseWriter, r *http.Request) { json(w, `{"available":true,"code":""}`) })
 	mux.HandleFunc("/api/v1/tasks/63/repair", func(w http.ResponseWriter, r *http.Request) {
 		json(w, `{"available":false,"code":"already_repaired","repair_task":62}`)

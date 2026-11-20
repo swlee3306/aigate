@@ -95,5 +95,10 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	writeJSON(w, 200, map[string]any{"task": viewOf(t), "steps": Timeline(evs), "verify": verify})
+	d, err := h.detailOf(r.Context(), t)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"task": d, "steps": Timeline(evs), "verify": verify})
 }

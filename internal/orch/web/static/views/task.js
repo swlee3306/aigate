@@ -132,6 +132,41 @@ function reportBlock(rep, onLoadArg) {
   return textBlock(rep.text, '검증 보고서 (읽기 전용 텍스트)', { chunk: 200 });
 }
 
+// --- the agent's last output (tasks.agent_tail: masked and cut to 2 KB by the server) ----
+
+export const TAIL_TITLE = '에이전트 마지막 출력';
+export const TAIL_NOTE = '비밀은 가려서 저장합니다. 최대 2KB.';
+export const TAIL_HINT = '에이전트가 커밋 없이 끝났습니다. 아래 마지막 출력에서 이유를 확인하세요.';
+const TAIL_SHOW_MAX = 4096; // the server keeps 2048 bytes; a longer string from a wrong server is cut here
+// which tasks' sections the person opened or closed by hand, by task id (kept across repaints, in memory only)
+const tailOpen = new Map();
+
+// noCommitFailure: the task failed because the agent finished without a commit (the timeline's failed step says so).
+export function noCommitFailure(t, steps) {
+  if (!t || t.state !== 'failed' || !Array.isArray(steps)) return false;
+  const last = steps[steps.length - 1];
+  return !!last && last.state === 'failed' && last.note === 'agent made no commit';
+}
+
+// agentTailBlock: null unless the server sent a non-empty string (an older server has no field). The text is ONE
+// text node in a <pre>: never HTML, never links. A failed no-commit task opens it and adds a one-line hint.
+export function agentTailBlock(t, steps) {
+  if (!t || typeof t.agent_tail !== 'string' || t.agent_tail === '') return null;
+  const id = idOf(t.id);
+  const noCommit = noCommitFailure(t, steps);
+  const text = clip(sanitize(t.agent_tail, { keepNewline: true, keepTab: true }), TAIL_SHOW_MAX).text;
+  const isOpen = tailOpen.has(id) ? tailOpen.get(id) : noCommit;
+  const d = el('details', { class: 'ui-tail', 'data-section': 'agent-tail', open: isOpen, on: { toggle: () => { if (id) tailOpen.set(id, d.open); } } }, [
+    el('summary', {}, TAIL_TITLE),
+    el('p', { class: 'note' }, TAIL_NOTE),
+    el('pre', { class: 'ui-tail-code', tabindex: '0', 'aria-label': TAIL_TITLE }, text),
+  ]);
+  return el('div', { class: ['sec', 'ui-section'] }, [
+    noCommit ? el('p', { class: ['note', 'ui-tail-hint'], role: 'status' }, TAIL_HINT) : null,
+    d,
+  ]);
+}
+
 // --- merge request (Draft MR on GitLab or Draft PR on GitHub, made by the broker after publish) ----
 
 // Why a merge request failed, by the server's fixed code. Unknown or hostile
@@ -441,6 +476,7 @@ export function renderTask(data, extras) {
     mrBlock(t, extras),
     el('div', { class: ['sec', 'ui-section'] }, [el('h2', {}, '시간 분포'), renderTimeline(data && data.steps, { now: extras.now })]),
     reason,
+    agentTailBlock(t, data && data.steps),
     el('div', { class: ['sec', 'ui-section'] }, [el('h2', {}, '요청 내용'), requestBlock(t.prompt)]),
     el('div', { class: ['sec', 'ui-section'] }, [el('h2', {}, '검증 보고서'), reportBlock(extras.report, extras.onLoadReport)]),
   ]);

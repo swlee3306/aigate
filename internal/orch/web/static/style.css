@@ -1212,3 +1212,14 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
   .ui-chatsw-actions .btn { flex: 1 1 auto; }
 }
 /* ---- end docs/62 chat switch ---- */
+
+/* ---- agent tail ---- */
+/* the agent's last output on the task screen (views/task.js agentTailBlock): tokens only, no inline styles */
+.ui-tail { min-width: 0; }
+.ui-tail > summary { cursor: pointer; color: var(--text); font-weight: 500; width: fit-content; max-width: 100%; padding: var(--sp-2) 0; }
+.ui-tail[open] > summary { margin-bottom: var(--sp-1); }
+.ui-tail > .note { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-xs); overflow-wrap: break-word; }
+.ui-tail-code { margin: 0; padding: var(--sp-3) var(--sp-4); background: var(--bg); border-radius: var(--r-md); font-family: var(--mono); font-size: var(--fs-sm); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; max-height: 320px; overflow: auto; }
+.ui-tail-hint { margin: 0 0 var(--sp-2); color: var(--amber); overflow-wrap: break-word; }
+@media (pointer: coarse) { .ui-tail > summary { display: flex; align-items: center; min-height: 44px; padding: 0; } }
+/* ---- end agent tail ---- */

@@ -57,7 +57,7 @@ func TestMigrateV6ToV7KeepsData(t *testing.T) {
 	}
 	var v int
 	s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v)
-	if v != 9 { // docs/62: schema v9 adds the chat tables
+	if v != 10 { // schema v10 adds tasks.agent_tail (v9: chat tables)
 		t.Fatalf("version %d", v)
 	}
 	// A new event on the migrated database records its actor; the old ones stay NULL.
