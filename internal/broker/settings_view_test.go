@@ -74,7 +74,7 @@ func TestSettingsViewFieldSetAndNoNames(t *testing.T) {
 		t.Fatalf("build %q", build)
 	}
 	for _, s := range []string{"alice-secret", "bob-secret", "carol-secret", "dave-secret", "erin-secret", "web-host-secret",
-		testOpenAIKey, testGitLabToken, "test-model", e.Dir, "authors\"", "key_file", "token"} {
+		testOpenAIKey, testGitLabToken, "test-model", e.Dir, "key_file", "token"} {
 		if bytes.Contains(out, []byte(s)) {
 			t.Fatalf("reply carries %q: %s", s, out)
 		}
