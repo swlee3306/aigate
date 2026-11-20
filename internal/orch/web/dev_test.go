@@ -206,10 +206,15 @@ func TestDevServer(t *testing.T) {
 		serve(w, b)
 	})
 	// docs/62 chat drawer: the five /api/v1/chat/* endpoints with a canned conversation store. State from
-	// ORCH_WEB_CHAT or /dev-set-chat?state=on|off|old|slow|errors: on answers (a message with "적대" or "hostile"
+	// ORCH_WEB_CHAT or /dev-set-chat?state=on|off|locked|swerr|old|slow|errors: on answers (a message with "적대" or "hostile"
 	// gets the hostile-string answer), off = enabled:false, old = HTML 404 like an older server, slow = answer after
-	// ~3 s, errors = each turn fails with the next error code of the list.
+	// ~3 s, errors = each turn fails with the next error code of the list. docs/62 갱신 adds the runtime switch:
+	// status carries config_locked and changed_at; locked = broker.json hard off (POST /chat/switch enable ->
+	// 409 chat_hard_off); swerr = every POST /chat/switch fails with the next code of a list (hostile text in
+	// the message); on and off flip through POST /chat/switch.
 	var chatMu sync.Mutex
+	chatChanged := ""
+	chatSwErr := 0
 	chatState := os.Getenv("ORCH_WEB_CHAT")
 	if chatState == "" {
 		chatState = "on"
@@ -261,7 +266,54 @@ func TestDevServer(t *testing.T) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/chat/")
 		switch {
 		case path == "status" && r.Method == "GET":
-			chatJSON(w, 200, map[string]any{"enabled": st != "off", "remaining_pct": 72, "per_user_hour": 30})
+			chatMu.Lock()
+			changed := chatChanged
+			chatMu.Unlock()
+			if changed == "" {
+				switch st {
+				case "locked":
+					changed = "2026-11-19T00:00:00Z"
+				case "off":
+				default:
+					changed = "2026-11-20T01:02:03Z"
+				}
+			}
+			chatJSON(w, 200, map[string]any{"enabled": st != "off" && st != "locked", "remaining_pct": 72, "per_user_hour": 30,
+				"config_locked": st == "locked", "changed_at": changed})
+		case path == "switch" && r.Method == "POST":
+			var in struct {
+				Enabled *bool `json:"enabled"`
+			}
+			dec := stdjson.NewDecoder(r.Body)
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&in); err != nil || in.Enabled == nil {
+				chatJSON(w, 400, map[string]any{"error": map[string]any{"code": "bad_request", "message": "bad"}})
+				return
+			}
+			if st == "locked" && *in.Enabled {
+				chatJSON(w, 409, map[string]any{"error": map[string]any{"code": "chat_hard_off", "message": "<img src=x onerror=alert(1)> server text must never be shown"}})
+				return
+			}
+			if st == "swerr" {
+				codes := []struct {
+					code   string
+					status int
+				}{{"rate_limited", 429}, {"broker_unavailable", 503}, {"chat_switch_failed", 503}, {"outcome_unknown", 504}, {"surprise", 500}}
+				chatMu.Lock()
+				e := codes[chatSwErr%len(codes)]
+				chatSwErr++
+				chatMu.Unlock()
+				chatJSON(w, e.status, map[string]any{"error": map[string]any{"code": e.code, "message": "<img src=x onerror=alert(1)> server text must never be shown"}})
+				return
+			}
+			now := time.Now().UTC().Format(time.RFC3339)
+			chatMu.Lock()
+			chatChanged = now
+			if st == "on" || st == "off" {
+				chatState = map[bool]string{true: "on", false: "off"}[*in.Enabled]
+			}
+			chatMu.Unlock()
+			chatJSON(w, 200, map[string]any{"enabled": *in.Enabled, "config_locked": st == "locked", "changed_at": now})
 		case path == "turn" && r.Method == "POST":
 			if st == "off" {
 				chatJSON(w, 403, map[string]any{"error": map[string]any{"code": "disabled", "message": "chat is disabled"}})
@@ -2144,13 +2196,15 @@ func TestDevServer(t *testing.T) {
 			}
 			if r.URL.Path == "/dev-set-chat" {
 				v := r.URL.Query().Get("state")
-				if v != "on" && v != "off" && v != "old" && v != "slow" && v != "errors" {
+				if v != "on" && v != "off" && v != "locked" && v != "swerr" && v != "old" && v != "slow" && v != "errors" {
 					http.Error(w, "bad state", 400)
 					return
 				}
 				chatMu.Lock()
 				chatState = v
 				chatErr = 0
+				chatSwErr = 0
+				chatChanged = ""
 				chatMu.Unlock()
 				_, _ = w.Write([]byte("ok " + v))
 				return

@@ -204,7 +204,7 @@ export function opsView(ctx) {
   let widths = null; // quota bar widths of the last paint (holdBars)
   // docs/61: the read-only 설정 보기 section, fetched once per visit; its node outlives the repaints below
   const settings = settingsSection();
-  settings.load((path) => ctx.get(path), ctx.signal);
+  settings.load((path) => ctx.get(path), ctx.signal, (path, body) => ctx.post(path, body));
   ctx.poll(async () => {
     try {
       const ops = await ctx.get('/api/v1/ops', { polling: true });
