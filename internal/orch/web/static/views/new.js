@@ -178,6 +178,18 @@ export function classChoices(policy) {
   return Object.keys(c).filter((k) => CLASS_RE.test(k)).sort();
 }
 
+// the line next to the class control after an automatic choice
+export const CLASS_AUTO_NOTE = '저장소에 맞춰 등급을 정했습니다';
+// isProjectAt: a registry row whose folder is this repository path (the match ?project= uses the other way round).
+const isProjectAt = (p, path) => !!p && typeof p === 'object' && typeof p.path === 'string' && p.path === path;
+// classForProject: the policy class that fits a registry row ('' = no suggestion).
+export function classForProject(p) {
+  if (!p || typeof p !== 'object') return '';
+  if (p.kind === 'registered') return 'registered';
+  if (p.kind === 'legacy' && typeof p.id === 'string') return p.id;
+  return '';
+}
+
 const note = (t, cls) => el('p', { class: cls ? ['note', cls] : 'note' }, t);
 
 // renderNewForm builds the form and wires it. env: {repos, policy, get, post,
@@ -220,16 +232,28 @@ function renderNewForm(env) {
   h.sync = el('p', { class: 'note', id: 'f-sync', role: 'status' });
   h.sync.hidden = true;
   if (classes.length > 0) {
-    h.cls = el('select', { id: 'f-class', 'data-focus-key': 'class', on: { change: () => recompute() } },
+    h.cls = el('select', { id: 'f-class', 'data-focus-key': 'class', on: { change: () => onClassByHand() } },
       classes.map((c) => el('option', { value: c }, c)));
     h.cls.value = classes[0];
   } else {
     h.cls = el('input', {
       type: 'text', id: 'f-class', autocomplete: 'off', spellcheck: 'false', maxlength: '32', placeholder: '예: docs',
-      'data-focus-key': 'class', on: { input: () => recompute(), change: () => recompute() },
+      'data-focus-key': 'class', on: { input: () => onClassByHand(), change: () => onClassByHand() },
     });
     h.cls.value = '';
   }
+  // the class chosen for the repository (docs/35 W3d1 task class): see autoClass. classTouched: the user (or a file) chose
+  // the class, so no automatic choice may replace it; an automatic choice never sets it.
+  let classTouched = false;
+  let autoValue = null; // the value the last automatic choice put into the control
+  h.clsNote = el('small', { class: 'hint', id: 'f-class-note', role: 'status' });
+  h.clsNote.hidden = true;
+  function showClassNote(on) {
+    clear(h.clsNote);
+    if (on) h.clsNote.appendChild(globalThis.document.createTextNode(CLASS_AUTO_NOTE));
+    h.clsNote.hidden = !on;
+  }
+  function onClassByHand() { classTouched = true; showClassNote(false); recompute(); }
   h.agent = el('select', { id: 'f-agent', 'data-focus-key': 'agent', on: { change: () => recompute() } },
     AGENTS.map((a) => el('option', { value: a }, a)));
   h.agent.value = AGENTS[0];
@@ -251,7 +275,7 @@ function renderNewForm(env) {
 
   // --- state derivation ---
   // the one handler of a repository change: a user's pick and a file import's project go through it
-  function onRepoChange() { setBaseFromRepo(); recompute(); syncRepo(); }
+  function onRepoChange() { setBaseFromRepo(); recompute(); syncRepo(); autoClass(); }
   function setBaseFromRepo() {
     const r = repoByPath(h.repo.value);
     h.base.value = headOf(r);
@@ -337,6 +361,38 @@ function renderNewForm(env) {
     } catch {
       // keep the cached entry
     }
+  }
+
+  // The registry is read lazily, ONCE per form (the ?project= preselect hands over the read it already made); a failed
+  // read is cached as "no projects": it never shows an error and never suggests a class.
+  let regP = env.registry === undefined ? null : Promise.resolve(Array.isArray(env.registry) ? env.registry : null);
+  function registry() {
+    if (regP) return regP;
+    regP = typeof env.get !== 'function' ? Promise.resolve(null)
+      : Promise.resolve().then(() => env.get('/api/v1/projects/registry'))
+        .then((reg) => (reg && Array.isArray(reg.projects) ? reg.projects : null), () => null);
+    return regP;
+  }
+  // autoClass: the class that fits the selected repository. A project created by the tool (kind registered) uses the
+  // class registered; a legacy folder uses the class named like its project id (toy, sample-app). Only a class that is
+  // an option of the control is chosen; in free-text mode only an empty (or still automatic) box is filled.
+  async function autoClass() {
+    if (classTouched) return;
+    const path = h.repo.value;
+    const projects = await registry();
+    if ((env.signal && env.signal.aborted) || classTouched || h.repo.value !== path) return;
+    const want = projects ? classForProject(projects.find((p) => isProjectAt(p, path))) : '';
+    let ok = false;
+    if (want !== '') {
+      if (classes.length > 0) ok = classes.includes(want);
+      else ok = CLASS_RE.test(want) && (h.cls.value === '' || h.cls.value === autoValue);
+    }
+    if (ok) {
+      h.cls.value = want;
+      autoValue = want;
+      recompute();
+    }
+    showClassNote(ok);
   }
 
   // current reads the form into a request body, or the reason it can not be sent.
@@ -551,8 +607,8 @@ function renderNewForm(env) {
   async function projectRepoPath(id) {
     if (!PROJECT_ID_RE.test(id) || typeof env.get !== 'function') return null;
     try {
-      const reg = await env.get('/api/v1/projects/registry');
-      const p = reg && Array.isArray(reg.projects) ? reg.projects.find((x) => x && typeof x === 'object' && x.id === id) : null;
+      const projects = await registry();
+      const p = projects ? projects.find((x) => x && typeof x === 'object' && x.id === id) : null;
       const r = p && typeof p.path === 'string' ? repoByPath(p.path) : null;
       return r ? r.path : null;
     } catch {
@@ -576,6 +632,16 @@ function renderNewForm(env) {
     if (typeof parsed.agent === 'string') {
       if (AGENTS.includes(parsed.agent.toLowerCase())) { h.agent.value = parsed.agent.toLowerCase(); notes.push('에이전트 적용'); } else notes.push('에이전트 무시');
     }
+    if (typeof parsed.class === 'string') {
+      // the file's class wins over the repository's automatic one (and is never replaced by it later)
+      const okClass = classes.length > 0 ? classes.includes(parsed.class) : CLASS_RE.test(parsed.class);
+      if (okClass) {
+        h.cls.value = parsed.class;
+        classTouched = true;
+        showClassNote(false);
+        notes.push('등급 적용');
+      } else notes.push('등급 무시');
+    }
     recompute();
     if (parsed.ignored > 0) notes.push('인식하지 못한 부분 ' + parsed.ignored + '개');
     showImport('파일에서 ' + filled.length + '개 항목을 채웠습니다' + (notes.length ? ' (' + notes.join(', ') + ')' : ''), 'ok');
@@ -583,10 +649,11 @@ function renderNewForm(env) {
   }
 
   // --- layout ---
-  const labeled = (id, label, control, hint) => el('div', { class: 'field' }, [
+  const labeled = (id, label, control, hint, extra) => el('div', { class: 'field' }, [
     el('label', { for: id }, label),
     control,
     hint ? el('small', { class: 'hint', id: id + '-hint' }, hint) : null,
+    extra || null,
   ]);
   const root = el('div', { class: 'ws' }, [
     el('div', { class: ['panel', 'canvas', 'form', 'ui-form-page'] }, [
@@ -617,7 +684,7 @@ function renderNewForm(env) {
           el('small', { class: 'hint' }, '기본값은 저장소의 현재 HEAD입니다. 직접 입력하거나 브랜치를 고를 수 있습니다.'),
         ]),
         el('div', { class: 'row fields2' }, [
-          labeled('f-class', '종류', h.cls, classes.length > 0 ? '정책에 있는 종류만 고를 수 있습니다.' : '정책에 종류 목록이 없어 직접 적습니다.'),
+          labeled('f-class', '종류', h.cls, classes.length > 0 ? '정책에 있는 종류만 고를 수 있습니다.' : '정책에 종류 목록이 없어 직접 적습니다.', h.clsNote),
           labeled('f-agent', '에이전트', h.agent),
         ]),
       ]),
@@ -646,6 +713,7 @@ function renderNewForm(env) {
   setBaseFromRepo();
   recompute();
   syncRepo();
+  autoClass(); // the initial class fits the default repository too
   return root;
 }
 
@@ -677,7 +745,7 @@ export async function newView(ctx) {
         ]));
         return;
       }
-      replaceContent(ctx.root, renderNewForm({ repos, policy, preselect, get: ctx.get, post: ctx.post, navigate, signal: ctx.signal }));
+      replaceContent(ctx.root, renderNewForm({ repos, policy, preselect, registry: wantId === null ? undefined : (reg && Array.isArray(reg.projects) ? reg.projects : null), get: ctx.get, post: ctx.post, navigate, signal: ctx.signal }));
     } catch (err) {
       if (ctx.signal && ctx.signal.aborted) return;
       const pane = errorPane(err, '#/tasks', '← 작업 목록');

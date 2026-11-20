@@ -321,7 +321,8 @@ test('TestNewViewReposAndClassesFromApi', async () => {
   const repos = fx('repos.json');
   const policy = fx('policy.json');
   const ctx = await mount();
-  assert.deepEqual(ctx.calls.sort(), ['/api/v1/policy', '/api/v1/repos']);
+  // the registry is the form's one lazy read (class suggestion); it is a 404 here: no suggestion
+  assert.deepEqual(ctx.calls.sort(), ['/api/v1/policy', '/api/v1/projects/registry', '/api/v1/repos']);
   const opts = (id) => findAll(byId(ctx.root, id), (e) => e.tagName === 'OPTION');
   assert.deepEqual(opts('f-repo').map((o) => o.getAttribute('value')), repos.map((r) => r.path));
   assert.deepEqual(opts('f-class').map((o) => o.getAttribute('value')), Object.keys(policy.classes).sort());
@@ -576,7 +577,7 @@ test('TestNewViewSyncUnsupportedIsSilent', async () => {
   assert.equal(ctx.syncs.length, 1);
   assert.equal(syncLine(ctx.root).hidden, true);
   assert.equal(text(syncLine(ctx.root)), '');
-  assert.deepEqual(ctx.calls.sort(), ['/api/v1/policy', '/api/v1/repos'], 'no second list read');
+  assert.deepEqual(ctx.calls.sort(), ['/api/v1/policy', '/api/v1/projects/registry', '/api/v1/repos'], 'no second list read');
 });
 
 test('TestNewViewSyncStatusLinesNeverBlockSubmit', async () => {

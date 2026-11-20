@@ -11,7 +11,7 @@
 // The first style that yields at least one non-empty field wins. A duplicate
 // heading/label APPENDS (blank line between), so nothing a person wrote is lost.
 // Lines inside a ``` / ~~~ fence are body text, never headings or labels.
-// Optional front matter (--- ... ---) at the very top: only `project` and `agent`.
+// Optional front matter (--- ... ---) at the very top: only `project`, `agent` and `class`.
 //
 // `ignored` counts the NON-BLANK lines that belong to no field (text before the
 // first heading, unknown headings and the text under them, unknown front matter
@@ -47,7 +47,7 @@ function frontMatter(lines) {
     let ignored = 0;
     for (const ln of lines.slice(1, i)) {
       if (ln.trim() === '') continue;
-      const m = /^(project|agent)[ \t]*:[ \t]*(.*)$/.exec(ln);
+      const m = /^(project|agent|class)[ \t]*:[ \t]*(.*)$/.exec(ln);
       if (!m || Object.prototype.hasOwnProperty.call(values, m[1])) { ignored++; continue; }
       let v = m[2].trim();
       if (v.length >= 2 && (v[0] === '"' || v[0] === "'") && v[v.length - 1] === v[0]) v = v.slice(1, -1).trim();
@@ -109,8 +109,8 @@ const pickPrefix = (line) => {
   return { key: labelKey(m[1]), rest: m[2] };
 };
 
-// parseTaskFile(text) -> {fields:{goal,scope,done,avoid}, project?, agent?, ignored, recognised}
-// project and agent are the RAW front matter strings (at most 100 characters); the caller
+// parseTaskFile(text) -> {fields:{goal,scope,done,avoid}, project?, agent?, class?, ignored, recognised}
+// project, agent and class are the RAW front matter strings (at most 100 characters); the caller
 // decides whether they exist in the form.
 export function parseTaskFile(text) {
   let s = typeof text === 'string' ? text : '';
@@ -123,6 +123,7 @@ export function parseTaskFile(text) {
   const out = { fields: res.fields, ignored: res.ignored + (fm ? fm.ignored : 0), recognised: res.recognised };
   if (fm && fm.values.project !== undefined) out.project = fm.values.project;
   if (fm && fm.values.agent !== undefined) out.agent = fm.values.agent;
+  if (fm && fm.values.class !== undefined) out.class = fm.values.class;
   return out;
 }
 
@@ -196,6 +197,7 @@ export const EXAMPLE_TEXT = [
   '---',
   'project: docs',
   'agent: claude',
+  'class: registered',
   '---',
   '',
   '# 목표',

@@ -603,10 +603,11 @@ test('TestNewTaskPreselectsTheProjectsRepository', async () => {
   assert.equal(byId(ok.root, 'f-repo').value, '/srv/repos/webapp');
   assert.ok(text(ok.root).includes('프로젝트 webapp의 저장소를 골랐습니다'));
   assert.ok(ok.calls.includes('/api/v1/projects/registry'));
-  // without the query: the first repository as before, and no registry read
+  assert.equal(ok.calls.filter((c) => c === '/api/v1/projects/registry').length, 1, 'the read of the preselect is reused, not repeated');
+  // without the query: the first repository as before; the page makes no registry read, the form reads it once (class suggestion)
   const plain = await mount('#/tasks/new');
   assert.equal(byId(plain.root, 'f-repo').value, '/srv/repos/calc');
-  assert.ok(!plain.calls.includes('/api/v1/projects/registry'));
+  assert.equal(plain.calls.filter((c) => c === '/api/v1/projects/registry').length, 1);
   // the project's folder is not in the list: nothing is chosen for it and the note says so
   const miss = await mount('#/tasks/new?project=plain');
   assert.equal(byId(miss.root, 'f-repo').value, '/srv/repos/calc');
@@ -620,7 +621,8 @@ test('TestNewTaskPreselectsTheProjectsRepository', async () => {
   assert.ok(!text(fail.root).includes('SERVER-WORDS'));
   const bad = await mount('#/tasks/new?project=Bad%3Cb%3E');
   assert.equal(byId(bad.root, 'f-repo').value, '/srv/repos/calc');
-  assert.ok(!bad.calls.includes('/api/v1/projects/registry'), 'a bad id is not even looked up');
+  // a bad id is not looked up by the page; the only registry read is the form's own (class suggestion)
+  assert.equal(bad.calls.filter((c) => c === '/api/v1/projects/registry').length, 1, 'a bad id is not even looked up');
   assert.ok(!text(bad.root).includes('Bad'));
   // nothing is submitted by preselecting
   assert.equal(ok.posts.filter((p) => p.path === '/api/v1/tasks').length, 0);
