@@ -9,9 +9,13 @@ import "time"
 const (
 	OpChatTurn   = "chat_turn"
 	OpChatStatus = "chat_status"
+	// OpSetChatSwitch turns the chat master switch on or off at runtime (unsigned,
+	// session click; called only from api/chat_switch.go, never by the chat package).
+	OpSetChatSwitch = "set_chat_switch"
 )
 
 func init() {
 	defaultTimeouts[OpChatTurn] = 93 * time.Second
 	defaultTimeouts[OpChatStatus] = 8 * time.Second
+	defaultTimeouts[OpSetChatSwitch] = 15 * time.Second
 }

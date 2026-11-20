@@ -301,6 +301,8 @@ type handler struct {
 	// question limiter.
 	chat      *chat.Service
 	chatLimit *actorLimiter
+	// the runtime chat switch (chat_switch.go): per-user changes per hour
+	chatSwitchLimit *actorLimiter
 }
 
 func newHandler(st *store.Store, m *machine.Machine, allowed []string, gateHome string) (*handler, error) {
@@ -337,6 +339,7 @@ func newHandler(st *store.Store, m *machine.Machine, allowed []string, gateHome 
 	h.syncLimit = newActorLimiter(RepoSyncPerActorMinute, time.Minute)
 	h.syncing = map[string]bool{}
 	h.chatLimit = newActorLimiter(ChatPerUserHour, time.Hour)
+	h.chatSwitchLimit = newActorLimiter(ChatSwitchPerUserHour, time.Hour)
 	h.chat = h.newChatService()
 	h.syncFn = reposync.Sync
 	for _, r := range allowed {

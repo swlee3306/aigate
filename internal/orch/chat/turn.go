@@ -39,7 +39,8 @@ type Service struct {
 
 	cacheAt  time.Time
 	cacheOK  bool
-	cacheEn  bool
+	cacheSt  brokerState
+	cacheGen uint64
 	cachePct *int
 }
 
@@ -109,50 +110,88 @@ func fromBroker(be *BrokerError) *Error {
 
 // ---------- status ----------
 
+// brokerState is what chat_status says (the switch part).
+type brokerState struct {
+	enabled bool
+	locked  bool   // broker.json says chat.enabled:false: the console cannot turn it on
+	changed string // RFC3339 of the last console change, or ""
+}
+
+// InvalidateStatus drops the cached broker status (after the console changed
+// the switch) and makes any lookup already in flight unusable for the cache.
+func (s *Service) InvalidateStatus() {
+	s.mu.Lock()
+	s.cacheOK = false
+	s.cacheGen++
+	s.mu.Unlock()
+}
+
 // brokerStatus asks the broker (cached for a few seconds).
-func (s *Service) brokerStatus(ctx context.Context) (enabled bool, pct *int, err *Error) {
+func (s *Service) brokerStatus(ctx context.Context) (st brokerState, pct *int, err *Error) {
 	s.mu.Lock()
 	if s.cacheOK && s.d.Now().Sub(s.cacheAt) < statusTTL {
-		en, p := s.cacheEn, s.cachePct
+		c, p := s.cacheSt, s.cachePct
 		s.mu.Unlock()
-		return en, p, nil
+		return c, p, nil
 	}
+	gen := s.cacheGen
 	s.mu.Unlock()
 	raw, be := s.d.Broker(ctx, "chat_status", map[string]any{})
 	if be != nil {
-		return false, nil, errBrokerDown
+		return brokerState{}, nil, errBrokerDown
 	}
-	var st struct {
-		Enabled *bool `json:"enabled"`
-		Pct     *int  `json:"remaining_pct"`
+	// config_locked and changed_at are optional so an older broker (without the
+	// runtime switch) still reads; their shape is checked when present.
+	var r struct {
+		Enabled *bool   `json:"enabled"`
+		Pct     *int    `json:"remaining_pct"`
+		Locked  *bool   `json:"config_locked"`
+		Changed *string `json:"changed_at"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&st) != nil || st.Enabled == nil || st.Pct == nil || *st.Pct < 0 || *st.Pct > 100 {
-		return false, nil, errBrokerDown
+	if dec.Decode(&r) != nil || r.Enabled == nil || r.Pct == nil || *r.Pct < 0 || *r.Pct > 100 {
+		return brokerState{}, nil, errBrokerDown
+	}
+	cur := brokerState{enabled: *r.Enabled}
+	if r.Locked != nil {
+		cur.locked = *r.Locked
+	}
+	if r.Changed != nil {
+		if *r.Changed != "" {
+			if _, perr := time.Parse(time.RFC3339, *r.Changed); perr != nil || len(*r.Changed) > 40 {
+				return brokerState{}, nil, errBrokerDown
+			}
+		}
+		cur.changed = *r.Changed
+	}
+	if cur.locked && cur.enabled {
+		return brokerState{}, nil, errBrokerDown // locked and on cannot both be true
 	}
 	s.mu.Lock()
-	s.cacheAt, s.cacheOK, s.cacheEn, s.cachePct = s.d.Now(), true, *st.Enabled, st.Pct
+	if s.cacheGen == gen {
+		s.cacheAt, s.cacheOK, s.cacheSt, s.cachePct = s.d.Now(), true, cur, r.Pct
+	}
 	s.mu.Unlock()
-	return *st.Enabled, st.Pct, nil
+	return cur, r.Pct, nil
 }
 
 // Status is GET /chat/status. A broker that cannot answer (an old one without
 // the op, or none) reads as "off, unknown": the drawer shows the off state.
 func (s *Service) Status(ctx context.Context) Status {
-	en, pct, err := s.brokerStatus(ctx)
+	st, pct, err := s.brokerStatus(ctx)
 	if err != nil {
 		return Status{PerUserHour: PerUserPerHour}
 	}
-	return Status{Enabled: en, RemainingPct: pct, PerUserHour: PerUserPerHour}
+	return Status{Enabled: st.enabled, RemainingPct: pct, PerUserHour: PerUserPerHour, ConfigLocked: st.locked, ChangedAt: st.changed}
 }
 
 func (s *Service) requireEnabled(ctx context.Context) *Error {
-	en, _, err := s.brokerStatus(ctx)
+	st, _, err := s.brokerStatus(ctx)
 	if err != nil {
 		return err
 	}
-	if !en {
+	if !st.enabled {
 		return errDisabled
 	}
 	return nil

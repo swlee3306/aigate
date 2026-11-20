@@ -64,10 +64,12 @@ var fixedMessages = map[string]string{
 	"bad_plan":          "AI 응답이 계획서 형식을 지키지 않았습니다.",
 
 	// docs/62: the dashboard chatbot (chat_turn). Reason codes only.
-	"chat_disabled":  "챗봇이 꺼져 있습니다(chat.enabled).",
-	"chat_blocked":   "비밀 값처럼 보이는 내용이 있어 이 왕복을 보내지 않았습니다.",
-	"bad_tool_call":  "AI가 허용되지 않은 도구나 올바르지 않은 인자를 요청했습니다.",
-	"model_no_tools": "설정된 AI 모델이 도구 호출을 지원하지 않습니다.",
+	"chat_disabled":      "챗봇이 꺼져 있습니다(chat.enabled).",
+	"chat_hard_off":      "서버 설정 파일(chat.enabled=false)에서 꺼 두어 켤 수 없습니다.",
+	"chat_switch_failed": "챗봇 스위치를 저장하지 못해 상태를 바꾸지 않았습니다.",
+	"chat_blocked":       "비밀 값처럼 보이는 내용이 있어 이 왕복을 보내지 않았습니다.",
+	"bad_tool_call":      "AI가 허용되지 않은 도구나 올바르지 않은 인자를 요청했습니다.",
+	"model_no_tools":     "설정된 AI 모델이 도구 호출을 지원하지 않습니다.",
 
 	// docs/38: review_mr (the AI review comment).
 	"pr_mismatch":    "열린 Draft PR이 요청과 다릅니다(번호, 커밋, 브랜치 또는 Draft 상태). 의견을 올리지 않았습니다.",
@@ -239,6 +241,8 @@ var defaultOpTimeouts = map[string]time.Duration{
 	// limit); chat_status reads the config and the budget only.
 	"chat_turn":   90 * time.Second,
 	"chat_status": 5 * time.Second,
+	// the runtime chat switch: one small atomic file write (unsigned).
+	"set_chat_switch": 10 * time.Second,
 }
 
 // State is the broker's mutable limit state.
@@ -276,6 +280,8 @@ type State struct {
 
 	// docs/62: chat_turn model hops per hour (chat.per_hour, default 60).
 	Chat *HourlyLimiter
+	// set_chat_switch changes per hour, broker-wide (maxChatSwitchPerHour).
+	ChatSwitch *HourlyLimiter
 }
 
 // Server is the broker socket server. Zero-valued tuning fields take their
@@ -290,6 +296,8 @@ type Server struct {
 	Registry *RegistryStore // set by New: the project registry (owned by the broker)
 	Used     *UsedRequests  // set by New: one-time request IDs of signed changes
 	Tokens   *TokenStore    // set by New: secret store and token metadata (never nil)
+	// ChatSwitch is the runtime chat master switch file (set by New, never nil).
+	ChatSwitch *ChatSwitch
 
 	Now         func() time.Time               // nil: time.Now (test seam: broker clock of signed writes)
 	PeerUID     func(net.Conn) (uint32, error) // nil: kernel peer credentials
@@ -381,6 +389,7 @@ func New(cfg Config, o Options) (*Server, error) {
 			reviewerClaude: make(chan struct{}, 1), reviewerCodex: make(chan struct{}, 1)},
 		noticeLock: make(chan struct{}, 1),
 		Tokens:     toks,
+		ChatSwitch: NewChatSwitch(dir),
 		keyOwnerOK: o.KeyOwnerOK,
 		Registry:   reg,
 		Used:       used,
@@ -406,7 +415,8 @@ func New(cfg Config, o Options) (*Server, error) {
 
 			DeleteGroup: NewHourlyLimiter(cfg.Limits.DeleteGroupPerHour, o.Clock),
 
-			Chat: NewHourlyLimiter(cfg.Chat.PerHour, o.Clock),
+			Chat:       NewHourlyLimiter(cfg.Chat.PerHour, o.Clock),
+			ChatSwitch: NewHourlyLimiter(maxChatSwitchPerHour, o.Clock),
 		},
 	}
 	s.OpenAI = &OpenAIClient{KeyFn: s.currentOpenAIKey, Model: cfg.OpenAI.Model}
@@ -420,6 +430,7 @@ func New(cfg Config, o Options) (*Server, error) {
 		s.logf("사용된 요청 ID 목록을 신뢰할 수 없어 쓰기 작업을 거부합니다")
 	}
 	bud.OnPersistError = func() { s.logf("예산 상태 저장 실패: 요청을 거부합니다") }
+	s.ChatSwitch.OnPersistError = func() { s.logf("챗봇 스위치 저장 실패: 상태를 바꾸지 않았습니다") }
 	s.Handlers = map[string]HandlerFunc{
 		"status":      s.statusHandler,
 		"tokens":      s.tokensHandler,
@@ -473,6 +484,8 @@ func New(cfg Config, o Options) (*Server, error) {
 		// master switch) and a read-only switch/budget view.
 		"chat_turn":   s.chatTurnHandler,
 		"chat_status": s.chatStatusHandler,
+		// the runtime master switch (unsigned, both directions; chat_switch.go)
+		"set_chat_switch": s.setChatSwitchHandler,
 	}
 	return s, nil
 }

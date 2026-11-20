@@ -31,10 +31,17 @@ type chatBroker struct {
 	mu      sync.Mutex
 	enabled bool
 	pct     int
-	repo    string
-	turn    func(n int, args map[string]any) string // raw reply line (without newline); "" = unknown_op
-	ops     []string
-	turns   []map[string]any
+	// the runtime switch: locked = broker.json says chat.enabled:false; changed =
+	// the changed_at it reports; switchFn (when set) replies to set_chat_switch
+	// instead of the default, switchArgs are the args it received.
+	locked     bool
+	changed    string
+	switchFn   func(args map[string]any) string
+	switchArgs []map[string]any
+	repo       string
+	turn       func(n int, args map[string]any) string // raw reply line (without newline); "" = unknown_op
+	ops        []string
+	turns      []map[string]any
 }
 
 func startChatBroker(t *testing.T, repo string) (*chatBroker, string) {
@@ -72,6 +79,7 @@ func (cb *chatBroker) serve(c net.Conn) {
 	cb.mu.Lock()
 	cb.ops = append(cb.ops, req.Op)
 	enabled, pct, repo, turn := cb.enabled, cb.pct, cb.repo, cb.turn
+	locked, changed := cb.locked, cb.changed
 	n := 0
 	var args map[string]any
 	if req.Op == "chat_turn" {
@@ -82,7 +90,29 @@ func (cb *chatBroker) serve(c net.Conn) {
 	cb.mu.Unlock()
 	switch req.Op {
 	case "chat_status":
-		fmt.Fprintf(c, `{"ok":true,"result":{"enabled":%v,"remaining_pct":%d}}`+"\n", enabled, pct)
+		fmt.Fprintf(c, `{"ok":true,"result":{"enabled":%v,"remaining_pct":%d,"config_locked":%v,"changed_at":%q}}`+"\n", enabled, pct, locked, changed)
+	case "set_chat_switch":
+		var a map[string]any
+		json.Unmarshal(req.Args, &a)
+		cb.mu.Lock()
+		cb.switchArgs = append(cb.switchArgs, a)
+		fn := cb.switchFn
+		if fn == nil {
+			if on, _ := a["enabled"].(bool); on && cb.locked {
+				cb.mu.Unlock()
+				c.Write([]byte(`{"ok":false,"code":"chat_hard_off"}` + "\n"))
+				return
+			}
+			cb.enabled, _ = a["enabled"].(bool)
+			cb.changed = "2026-11-20T01:02:03Z"
+		}
+		en, lk, ch := cb.enabled, cb.locked, cb.changed
+		cb.mu.Unlock()
+		if fn != nil {
+			c.Write([]byte(fn(a) + "\n"))
+			return
+		}
+		fmt.Fprintf(c, `{"ok":true,"result":{"enabled":%v,"config_locked":%v,"changed_at":%q}}`+"\n", en, lk, ch)
 	case "projects":
 		out, _ := json.Marshal(map[string]any{"ok": true, "result": map[string]any{"projects": []map[string]any{
 			{"id": "proj", "path": repo, "kind": "docs", "ai_context": false, "provider": nil, "remote": nil, "auto_merge": map[string]any{"enabled": false}}},
@@ -203,7 +233,7 @@ func TestChatStatusShape(t *testing.T) {
 		t.Fatalf("%d %s", code, b)
 	}
 	m := decode(t, b)
-	if len(m) != 3 || m["enabled"] != true || m["remaining_pct"] != float64(77) || m["per_user_hour"] != float64(30) {
+	if len(m) != 5 || m["enabled"] != true || m["remaining_pct"] != float64(77) || m["per_user_hour"] != float64(30) || m["config_locked"] != false || m["changed_at"] != "" {
 		t.Fatalf("%s", b)
 	}
 	ce.cb.mu.Lock()
@@ -224,7 +254,7 @@ func TestChatStatusWithoutBrokerIsOffAndUnknown(t *testing.T) {
 	tok, _ := e.newSession(t, "alice")
 	code, _, b := httpDo(t, srv, "GET", "/api/v1/chat/status", "", hdr{"Cookie": cookie(tok)})
 	m := decode(t, b)
-	if code != 200 || m["enabled"] != false || m["remaining_pct"] != nil || m["per_user_hour"] != float64(30) {
+	if code != 200 || len(m) != 5 || m["enabled"] != false || m["remaining_pct"] != nil || m["per_user_hour"] != float64(30) || m["config_locked"] != false || m["changed_at"] != "" {
 		t.Fatalf("%d %s", code, b)
 	}
 }

@@ -1,18 +1,24 @@
 package broker
 
-import "errors"
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+)
 
 // ChatConfig is the optional `chat` block of broker.json (docs/62):
 //
 //	"chat": {"enabled": false, "per_hour": 60, "model": "...", "pricing": {...}, "max_output_tokens": 1200}
 //
-// Absent block or absent keys take the defaults; enabled defaults to false (the
-// master switch). An explicit 0 or negative limit is refused, like every
+// Absent block or absent keys take the defaults. enabled is a tri-state: an
+// explicit false is a HARD OFF that the console switch cannot override;
+// explicit true or absent leave the decision to the runtime switch
+// (chat-switch.json, absent = off; see chat_switch.go). An explicit 0 or negative limit is refused, like every
 // other limit. model overrides openai.model for the chat only; like
 // review_model it needs its own price (pricing) when it differs from
 // openai.model, and pricing without such a model is refused.
 type ChatConfig struct {
-	Enabled         bool     `json:"enabled"`
+	Enabled         *bool    `json:"enabled,omitempty"`
 	PerHour         int      `json:"per_hour"`
 	Model           string   `json:"model,omitempty"`
 	Pricing         *Pricing `json:"pricing,omitempty"`
@@ -42,9 +48,15 @@ func (c *ChatConfig) UnmarshalJSON(b []byte) error {
 	if err := strictDecode(b, &a); err != nil {
 		return errConfigFormat
 	}
+	// an explicit null is ambiguous (it would read as "absent"): refuse it
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(b, &keys) != nil || bytes.Equal(bytes.TrimSpace(keys["enabled"]), []byte("null")) && keys["enabled"] != nil {
+		return errConfigFormat
+	}
 	*c = defaultChat()
 	if a.Enabled != nil {
-		c.Enabled = *a.Enabled
+		v := *a.Enabled
+		c.Enabled = &v
 	}
 	if a.PerHour != nil {
 		if *a.PerHour <= 0 {
@@ -90,3 +102,6 @@ func (c ChatConfig) ModelAndPricing(oa OpenAIConfig) (string, Pricing) {
 	}
 	return c.Model, *c.Pricing
 }
+
+// HardOff reports an explicit `"enabled": false` in broker.json.
+func (c ChatConfig) HardOff() bool { return c.Enabled != nil && !*c.Enabled }

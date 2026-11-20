@@ -174,6 +174,10 @@ type Status struct {
 	Enabled      bool `json:"enabled"`
 	RemainingPct *int `json:"remaining_pct"`
 	PerUserHour  int  `json:"per_user_hour"`
+	// ConfigLocked: broker.json turns the chat off for good; the console
+	// switch cannot enable it. ChangedAt: RFC3339 of the last console change.
+	ConfigLocked bool   `json:"config_locked"`
+	ChangedAt    string `json:"changed_at"`
 }
 
 // HTTP statuses of the refusals (plain numbers: this package has no net/http).

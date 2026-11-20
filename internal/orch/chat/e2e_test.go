@@ -103,12 +103,17 @@ func newE2E(t *testing.T, enabled bool, budgetUSD float64, reply func(n int, bod
 			Pricing: broker.Pricing{InputPerMTok: 2.5, OutputPerMTok: 10}},
 		Limits: broker.LimitsConfig{RefinePerHour: 5, CreateMRPerHour: 5, ReviewMRPerHour: 5, DiagnosePerHour: 5, WeeklyBudgetUSD: budgetUSD,
 			PostNoticePerHour: 5, DeleteGroupPerHour: 5},
-		Chat: broker.ChatConfig{Enabled: enabled, PerHour: 60, MaxOutputTokens: 1200}}
+		Chat: broker.ChatConfig{PerHour: 60, MaxOutputTokens: 1200}}
 	srv, err := broker.New(cfg, broker.Options{StateDir: filepath.Join(base, "state"), KeyOwnerOK: func(uint32) bool { return true }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv.OpenAI.BaseURL = ai.URL
+	if enabled { // the runtime switch (chat-switch.json) decides; config has no chat.enabled
+		if err := srv.ChatSwitch.Set(true, "test", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	st, err := store.Open(filepath.Join(base, "o.db"))
 	if err != nil {
@@ -371,7 +376,9 @@ func TestE2EOverARealBrokerSocket(t *testing.T) {
 		t.Fatalf("%+v hits %d", resp, e.ai.hits())
 	}
 	// a switch that is off over the wire: disabled, no model call
-	srv.Config.Chat.Enabled = false
+	if err := srv.ChatSwitch.Set(false, "test", time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	hits := e.ai.hits()
 	_, cerr = svc.Turn(context.Background(), "session:alice", chat.TurnRequest{Message: "again"})
 	if cerr == nil || cerr.Code != "disabled" || e.ai.hits() != hits {
