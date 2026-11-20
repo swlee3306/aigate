@@ -332,7 +332,7 @@ func TestDevServer(t *testing.T) {
 				rows = append(rows, map[string]any{"id": c.ID, "title": c.Title, "project_id": c.Project, "updated_at": c.Updated, "message_count": len(c.Msgs)})
 			}
 			chatMu.Unlock()
-			chatJSON(w, 200, map[string]any{"conversations": rows})
+			chatJSON(w, 200, rows)
 		case strings.HasPrefix(path, "conversations/") && (r.Method == "GET" || r.Method == "DELETE"):
 			id := strings.TrimPrefix(path, "conversations/")
 			chatMu.Lock()

@@ -32,6 +32,7 @@ export const STATUS_FAILED = '챗봇 상태를 불러오지 못했습니다.';
 export const EMPTY_TEXT = '무엇이든 물어보세요. 읽기만 하며, 작업이나 설정을 바꾸지 않습니다.';
 export const THINKING = '생각 중…';
 export const BLOCKED_NOTE = '보안 검사로 일부 내용이 막혔습니다.';
+export const TOOL_LIMIT_NOTE = '읽기 한도에 닿아 지금까지 읽은 내용으로 답했습니다.';
 export const SUGGESTIONS = [
   { text: '대기 중인 승인이 있나요?', project: false },
   { text: '최근 실패한 작업을 요약해 주세요', project: false },
@@ -49,6 +50,8 @@ export const ERROR_TEXT = {
   bad_request: '질문 형식이 올바르지 않습니다. 내용을 확인하세요.',
   not_found: '대화나 프로젝트를 찾을 수 없습니다.',
   broker_unavailable: 'AI 연결 서비스가 응답하지 않습니다. 잠시 후 다시 시도하세요.',
+  bad_tool_call: 'AI가 허용되지 않은 동작을 요청해 중단했습니다. 아무것도 바꾸지 않았습니다.',
+  internal: '서버에서 오류가 났습니다. 잠시 후 다시 시도하세요.',
 };
 export const ERROR_FALLBACK = '요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요.';
 
@@ -97,9 +100,11 @@ function parseMessage(m) {
 }
 
 export function parseList(d) {
-  if (!isObj(d) || !Array.isArray(d.conversations)) return [];
+  // the server answers a bare array; an object {conversations: [...]} is tolerated too
+  const rows = Array.isArray(d) ? d : (isObj(d) && Array.isArray(d.conversations) ? d.conversations : null);
+  if (rows === null) return [];
   const out = [];
-  for (const c of d.conversations.slice(0, MAX_LIST)) {
+  for (const c of rows.slice(0, MAX_LIST)) {
     if (!isObj(c) || typeof c.id !== 'string' || !ID_RE.test(c.id)) continue;
     out.push({
       id: c.id,
@@ -334,7 +339,7 @@ export function mountChat(deps) {
     if (ui) ui.input.value = '';
     S.messages.push({ role: 'user', content: text(message, MAX_MESSAGE), tools: [], masked: 0 });
     const masked = Number.isInteger(res.masked) && res.masked > 0 ? Math.min(res.masked, 1e6) : 0;
-    S.messages.push({ role: 'assistant', content: text(res.answer, MAX_ANSWER), tools: parseTools(res.tools), masked, blocked: typeof res.blocked === 'string' && res.blocked !== '' });
+    S.messages.push({ role: 'assistant', content: text(res.answer, MAX_ANSWER), tools: parseTools(res.tools), masked, blocked: res.blocked === 'tool_limit' ? 'tool_limit' : (typeof res.blocked === 'string' && res.blocked !== '' ? 'blocked' : '') });
     paint(true);
     await Promise.all([fetchList(), refreshRemaining()]);
     if (!aborted()) paint(false);
@@ -512,7 +517,7 @@ export function mountChat(deps) {
       else {
         ui.log.append(el('div', { class: 'ui-chat-msg ui-chat-bot', 'data-role': 'assistant' }, [
           renderAnswer(m.content),
-          m.blocked ? el('p', { class: 'ui-chat-masked' }, BLOCKED_NOTE) : null,
+          m.blocked ? el('p', { class: 'ui-chat-masked' }, m.blocked === 'tool_limit' ? TOOL_LIMIT_NOTE : BLOCKED_NOTE) : null,
           ...renderTools(m.tools, m.masked),
         ]));
       }

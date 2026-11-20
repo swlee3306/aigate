@@ -22,10 +22,10 @@ const FORBIDDEN = ['IMG', 'SCRIPT', 'SVG', 'IFRAME', 'STYLE'];
 
 const ST_ON = { enabled: true, remaining_pct: 72, per_user_hour: 30 };
 const ANSWER = { conversation_id: 'c0123456789abcdef', message_id: 7, answer: '첫 문단입니다.\n\n```go\nfunc main() {}\n```\n\n끝.', tools: [{ name: 'read_file', summary: '파일 2개를 읽었습니다', files: ['src/a.ts', 'src/b.ts'] }], usage: { tokens: 10, hops: 2 }, masked: 2, blocked: '' };
-const LIST = { conversations: [
+const LIST = [
   { id: 'cOld', title: '오래된 대화', project_id: '', updated_at: '2026-11-01T00:00:00Z', message_count: 2 },
   { id: 'cNew', title: '새 대화 제목', project_id: 'aigate', updated_at: '2026-11-19T00:00:00Z', message_count: 4 },
-] };
+];
 const CONV = { id: 'cNew', title: '새 대화 제목', project_id: 'aigate', messages: [
   { id: 1, role: 'user', content: '질문입니다', tools: [], created_at: '2026-11-19T00:00:00Z' },
   { id: 2, role: 'assistant', content: '답입니다', tools: [{ name: 'list_tasks', summary: '작업 3건', files: ['x/y.go'] }], created_at: '2026-11-19T00:00:01Z' },
@@ -255,7 +255,7 @@ test('TestChatTurnBodyShapeAndAnswerRenderedAsText', async () => {
 test('TestChatHostileStringsStayText', async () => {
   const H = '<img src=x onerror=alert(1)> <script>alert(2)</script> [x](javascript:alert(3)) ![i](http://e/x.png) ‮\u001b[31m';
   const hostileAnswer = { ...ANSWER, answer: H + '\n\n```\n' + H + '\n```\n\n' + H, tools: [{ name: 'read_file', summary: H, files: [H] }], masked: 0 };
-  const s = await setup({ 'POST /api/v1/chat/turn': hostileAnswer, 'GET /api/v1/chat/conversations': { conversations: [{ id: 'cX', title: H, updated_at: H, message_count: 1 }, { id: '../../x', title: 'bad', updated_at: '', message_count: 1 }] } });
+  const s = await setup({ 'POST /api/v1/chat/turn': hostileAnswer, 'GET /api/v1/chat/conversations': [{ id: 'cX', title: H, updated_at: H, message_count: 1 }, { id: '../../x', title: 'bad', updated_at: '', message_count: 1 }] });
   await openDrawer();
   typeIn('x');
   enter();
@@ -368,7 +368,7 @@ test('TestChatConversationListSelectNewAndDelete', async () => {
   const s = await setup({
     'GET /api/v1/chat/conversations': () => list,
     'GET /api/v1/chat/conversations/cNew': CONV,
-    'DELETE /api/v1/chat/conversations/cNew': () => { list = { conversations: list.conversations.filter((c) => c.id !== 'cNew') }; return { deleted: true }; },
+    'DELETE /api/v1/chat/conversations/cNew': () => { list = list.filter((c) => c.id !== 'cNew'); return { deleted: true }; },
   });
   await openDrawer();
   const opts = findAll(one('select'), (e) => e.tagName === 'OPTION');
@@ -479,4 +479,16 @@ test('TestChatGlossaryAndCssBlock', () => {
   const app = read('app.js');
   assert.match(app, /mountChat/);
   assert.match(app, /stopChat\(\);\s*\n\s*setAuthUI\(false\)/, 'the launcher is removed whenever the login screen shows');
+});
+
+// the real server's shapes (docs/62 P1 report): a bare list array, string ids, blocked "tool_limit", two more error codes
+test('TestChatRealServerShapes', async () => {
+  const row = { id: 'c0123456789abcdef', title: 't', project_id: null, updated_at: '2026-11-20T09:00:00Z', message_count: 2 };
+  assert.equal(C.parseList([row]).length, 1, 'a bare array is the server shape');
+  assert.equal(C.parseList({ conversations: [row] }).length, 1, 'the object form is tolerated');
+  assert.equal(C.parseList({}).length, 0);
+  assert.equal(C.parseList('x').length, 0);
+  assert.equal(C.errorSentence(apiError(502, 'bad_tool_call')), C.ERROR_TEXT.bad_tool_call);
+  assert.equal(C.errorSentence(apiError(500, 'internal')), C.ERROR_TEXT.internal);
+  assert.ok(C.TOOL_LIMIT_NOTE !== C.BLOCKED_NOTE);
 });
