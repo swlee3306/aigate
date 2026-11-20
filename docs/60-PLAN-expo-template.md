@@ -50,3 +50,7 @@ orch-vm에 Node를 설치하지 않으면 expo 템플릿의 게이트 시험이 
 - **확인됨**: 토큰에 `.github/workflows` 커밋 권한이 있다(저장소에 파일 14개와 `check.yml`·`eas-build.yml` 모두 올라감). 템플릿 파일이 GitHub 쓰기 규칙을 통과한다(락파일 포함).
 - **발견(expo와 무관, 기존 설계)**: 브랜치 보호는 GitHub 무료 요금제의 **비공개 저장소에서 쓸 수 없어**(docs/19) `create_project`가 닫힌 채로 실패한다. 즉 이 도구는 지금 무료 요금제에서 비공개 GitHub 저장소를 만들 수 없다(공개는 가능). 선택지: 공개로 만들기 / 유료 요금제 / 룰셋 대안 설계(별도 결정).
 - **이어가는 방법**: 연결(link) 흐름은 브랜치 보호를 호출하지 않으므로(`EnsureProtectedMain`은 `create_project`에서만 호출) 올라간 저장소를 `기존 저장소 가져오기`로 등록하면 삭제·재생성 없이 시험을 이어갈 수 있다. 이때 `main` 보호는 없는 상태다.
+
+## 실서버 시험 2 (2026-11-20)
+사용자가 개인 계정을 GitHub Pro로 올리고(월 $4), 부분 생성된 저장소를 지운 뒤 같은 값으로 다시 만들었다. **생성이 끝까지 성공**: broker `op=create_project ok dur=20.6s`(이전 시도는 `step=protect provider_code=github_refused http_status=403`), 등록부에 `expo-test-app`(kind registered, provider swlee3306-github, origin created), 서버 클론 `/home/orch/repos/expo-test-app`에 파일 14개(락파일 포함), GitHub에서 비공개 저장소, `main` 브랜치 보호 규칙 1개(`Branch protection rules: main`), 배포 키 `orchd expo-test-app`. 즉 Pro 업그레이드로 비공개 저장소 생성이 해결됐다.
+미확인: 게이트 실행(서버의 Node로 `npm ci`·tsc·jest), PR이 만들어질 때 `check.yml`이 시크릿 없이 도는지, `eas-build.yml`이 토큰 없을 때 건너뛰는지(main 푸시 때 도는지).
