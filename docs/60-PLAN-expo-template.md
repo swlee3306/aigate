@@ -54,3 +54,12 @@ orch-vm에 Node를 설치하지 않으면 expo 템플릿의 게이트 시험이 
 ## 실서버 시험 2 (2026-11-20)
 사용자가 개인 계정을 GitHub Pro로 올리고(월 $4), 부분 생성된 저장소를 지운 뒤 같은 값으로 다시 만들었다. **생성이 끝까지 성공**: broker `op=create_project ok dur=20.6s`(이전 시도는 `step=protect provider_code=github_refused http_status=403`), 등록부에 `expo-test-app`(kind registered, provider swlee3306-github, origin created), 서버 클론 `/home/orch/repos/expo-test-app`에 파일 14개(락파일 포함), GitHub에서 비공개 저장소, `main` 브랜치 보호 규칙 1개(`Branch protection rules: main`), 배포 키 `orchd expo-test-app`. 즉 Pro 업그레이드로 비공개 저장소 생성이 해결됐다.
 미확인: 게이트 실행(서버의 Node로 `npm ci`·tsc·jest), PR이 만들어질 때 `check.yml`이 시크릿 없이 도는지, `eas-build.yml`이 토큰 없을 때 건너뛰는지(main 푸시 때 도는지).
+
+## 실서버 시험 3: 작업 75와 PR (2026-11-20)
+`expo-test-app`에 작업 75("greet 함수와 시험 추가")를 제출. 결과: 에이전트 628초(이전 작업들은 전체 76~80초; 이유 미확인), 게이트 1차 `check_weakened`(보호 파일 `src/greeting.test.ts` 변경 → 사람 승인 필요, 설계대로), 사용자가 패스키로 승인 → 재검증 `verdict ok`(위반 0, 승인 1) → `push_branch` → Draft PR #1 `orch task 75` → AI 리뷰 3개(openai·claude·codex) 게시.
+- 게이트 검사: `unit`(jest) base 1개·head 2개 통과, `typecheck`(tsc) 통과. 검사 시간 base 47s/32s, head 32s/30s(검사 2개 × `npm ci`).
+- GitHub Actions: `check #1`(pull_request) 47초 성공(시크릿 미사용, 주석 1개: Node.js 20 deprecated 경고 = actions/checkout·setup-node v4 런타임), `eas-build #1`(첫 커밋 push to main) 10초 성공, 주석 `EXPO_TOKEN secret is not set, skipping the EAS build`. 즉 토큰 없을 때 건너뛰는 동작 확인.
+- PR #1은 Draft로 열려 있고 병합하지 않았다(사용자 결정).
+
+### 정정 (중요)
+이 문서의 "사실 확인 결과 1"과 Node 설치는 **전제가 틀렸다**. "게이트는 orch-vm 자신에서 돈다(`executor_local.go`가 유일한 실행기)"고 적었지만, 실제 검증은 **시험 VM(`--test-host`, 스냅샷 `test-vm-clean3`)을 복원해서 거기서 돈다**(작업 75 이벤트: `restore 54s (delete_server, create_volume, create_server, wait_ssh) | gate 79s`). 근거: orch-vm에 `/home/orch/.npm`이 없고 `node_modules`도 새로 생기지 않았으며, 시험 VM의 `npm ci`·jest·tsc는 시험 VM의 Node로 통과했다(그 VM에 Node가 이미 있다). 따라서 orch-vm에 설치한 Node v22.23.5(`/opt/node22` 등)와 자원 시험은 이번 기능에 **필요하지 않았다**. 원인: `executor_local.go`만 읽고 orchd의 `--test-host` 파이프라인(복원된 시험 VM)을 확인하지 않았다.
