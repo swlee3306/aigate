@@ -125,10 +125,17 @@ func TestDevServer(t *testing.T) {
 	// W2a: repos, policy classes, an in-progress task (41, cancellable), a
 	// retryable failed task (42) and the ops variants (select with
 	// /dev-set-ops?name=<fixture file>, default ops.json).
-	for _, n := range []string{"policy"} {
-		name := n + ".json"
-		mux.HandleFunc("/api/v1/"+n, func(w http.ResponseWriter, r *http.Request) { serve(w, fixture(name)) })
-	}
+	// the policy classes of the real server (toy, sample-app, registered), so the class that follows the
+	// chosen repository can be seen (docs/35 W3d1 task class); the rest is the fixture
+	mux.HandleFunc("/api/v1/policy", func(w http.ResponseWriter, r *http.Request) {
+		var pol map[string]any
+		if err := stdjson.Unmarshal(fixture("policy.json"), &pol); err != nil {
+			t.Fatal(err)
+		}
+		pol["classes"] = map[string]any{"toy": "auto", "sample-app": "auto", "registered": "manual"}
+		b, _ := stdjson.Marshal(pol)
+		serve(w, b)
+	})
 	// docs/58 phase 4: the repository list also has the registry projects' folders, so 작업 만들기 on a project
 	// screen (#/tasks/new?project=<id>) can choose its repository
 	mux.HandleFunc("/api/v1/repos", func(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +143,7 @@ func TestDevServer(t *testing.T) {
 		if err := stdjson.Unmarshal(fixture("repos.json"), &rows); err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"docs", "calc", "billing"} {
+		for _, name := range []string{"docs", "calc", "billing", "toy", "sample-app"} {
 			rows = append(rows, map[string]any{"path": "/home/orch/repos/" + name, "head": "0123456789abcdef0123456789abcdef01234567", "branch": "main", "branches": []string{"main"}})
 		}
 		b, _ := stdjson.Marshal(rows)
@@ -639,6 +646,7 @@ func TestDevServer(t *testing.T) {
 		{"id": "docs", "path": "/home/orch/repos/docs", "kind": "docs", "ai_context": false, "gitlab": map[string]any{"project": "team/docs", "project_id": nil}, "auto_merge": map[string]any{"enabled": false}},
 		{"id": "calc", "path": "/home/orch/repos/calc", "kind": "code", "ai_context": true, "gitlab": nil, "auto_merge": map[string]any{"enabled": false}},
 		{"id": "billing", "path": "/home/orch/repos/billing", "kind": "registered", "ai_context": false, "provider": "gl", "gitlab": map[string]any{"project": "team/billing", "project_id": 77}, "auto_merge": map[string]any{"enabled": false}, "cloned": false},
+		{"id": "sample-app", "path": "/home/orch/repos/sample-app", "kind": "legacy", "ai_context": false, "gitlab": nil, "auto_merge": map[string]any{"enabled": false}},
 		// docs/58 phase 4: a project whose strings are hostile (the id is a valid id; the rest is text)
 		{"id": "odd-one", "path": "/home/orch/repos/<img src=x onerror=alert(1)>", "kind": "<b>kind</b>", "ai_context": true, "provider": "gl", "gitlab": map[string]any{"project": "team/<script>alert(1)</script>", "project_id": 5}, "auto_merge": map[string]any{"enabled": false}, "cloned": true, "switches": map[string]any{"pr": true, "review_openai": false, "review_claude": true, "review_codex": false}},
 	}
