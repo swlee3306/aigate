@@ -2167,3 +2167,19 @@ print("removed", n, "switch fields; version 5")
 **롤백.** broker와 orchd 두 바이너리를 직전 것으로 복원한다. **주의: 옛 orchd는 스키마가 자기보다 새로운 DB를 열지 않는다**(`database schema version 9 is newer than this build`). 그래서 orchd를 정지한 채 둘 중 하나를 고른다. (a) 반영 전 DB 백업을 복원한다(그 사이 작업·승인 기록이 함께 사라진다). (b) 데이터를 지키려면 버전만 되돌린다: `sudo -u <orchd 사용자> sqlite3 <DB> "UPDATE schema_version SET version = 8;"` — 새 두 테이블은 그대로 두며(옛 코드는 읽지 않는다) 다시 올리면 `IF NOT EXISTS`라 마이그레이션이 그대로 통과하고 대화도 남아 있다. 대화를 아예 없애려면 `DROP TABLE chat_messages; DROP TABLE chat_conversations;`를 같은 때 실행한다. 등록부·설정·정책은 바뀐 것이 없다.
 
 **보관.** 대화(`content`는 비밀 모양 줄을 가린 뒤 저장, 도구 결과 원문은 저장하지 않고 이름·인자·읽은 경로·결과 크기만)는 마지막 활동 후 30일이 지나면 하루 한 번 대화 단위로 지운다. 사용자는 대화를 즉시 지울 수 있다. 대화당 메시지 200개, 사용자당 대화 50개가 상한이다.
+
+## 25. 챗봇 실행 중 스위치: 새 상태 파일 `chat-switch.json`과 op `set_chat_switch` (docs/62 "갱신", **아직 서버에서 실행하지 않음**)
+
+콘솔 `서버·설정` > `설정 보기`의 `챗봇` 카드에서 챗봇을 켜고 끈다. 로그인한 세션에서 한 번 누르면 되고 패스키 서명은 없다(사용자 결정). 켤 때만 인라인 확인 문구가 한 번 나온다. **24장의 `chat.enabled` 설명은 이 장으로 바뀐다.**
+
+**상태 파일.** broker 상태 폴더(`/var/lib/orch-broker`)의 `chat-switch.json`(0600, 소유자 `orch-broker`). 내용은 `{"enabled":true,"changed_at":"RFC3339","changed_by":"session:<이름>"}` 한 줄. 파일이 **없거나**, 읽을 수 없거나, 형식이 틀리거나, 일반 파일이 아니거나(심볼릭 링크), 그룹·기타 쓰기 권한이 있으면 **꺼짐**이다. broker는 이 파일을 확인할 때마다 읽는다(작은 파일): 파일을 지우면 재시작 없이 바로 꺼진다. 쓰기는 임시 파일 → fsync → rename → 폴더 fsync로 원자적이며, 쓰기에 실패하면 오류(`chat_switch_failed`)를 돌려주고 상태는 그대로다(켜졌다고 답하지 않는다). 등록부(v8)와 orchd DB는 건드리지 않는다. 마이그레이션 없음.
+
+**우선순위.** `broker.json`의 `chat.enabled`는 이제 세 값이다. **명시적 `false` = 하드 오프**: 콘솔이 켤 수 없고(`chat_hard_off`, 카드는 "서버 설정 파일에서 꺼 두어 여기서는 켤 수 없습니다."), 파일이 켜짐이어도 `chat_turn`은 `chat_disabled`로 거절한다. **`true`이거나 키가 없으면** 실행 중 스위치가 정한다. 최종 켜짐 = 설정이 false가 아님 **그리고** 파일이 켜짐. 따라서 **파일이 없는 새 설치는 꺼짐**이고(24장 반영 상태와 같다), `"enabled": null`·문자열·숫자는 시작을 거부한다.
+
+**op와 한도.** `set_chat_switch`(`{"enabled":bool,"actor":"<라벨>"}`, 엄격: 모르는 키·중복 키·null 거부, 라벨은 `^[A-Za-z0-9._@:-]{1,64}$`)는 서명이 없는 op이며 양방향이다. broker 전체 시간당 20번, orchd는 사용자당 시간당 10번. `chat_status`는 `config_locked`와 `changed_at`을 더 돌려준다. orchd `POST /api/v1/chat/switch`(세션 + CSRF, 본문 `{"enabled":bool}`)는 장부에 `chat_switch`(actor, enabled, result)만 남긴다. 켜기가 보내는 내용(코드와 서버 상태가 OpenAI로 감, 비밀은 가림)은 24장과 같다.
+
+**비상 하드 오프.** 콘솔 접근과 무관하게 즉시 막으려면 `broker.json`의 `chat`에 `"enabled": false`를 넣고 broker를 재시작한다(`-check` 먼저). 그러면 파일이 켜짐이어도 꺼지고 콘솔에서도 켤 수 없다. 해제는 그 키를 지우거나 `true`로 바꾸고 재시작한다(그다음 켜기는 콘솔에서). 가장 빠른 대안은 `chat-switch.json`을 지우는 것(재시작 불필요).
+
+**반영 순서(broker와 orchd 둘 다 교체).** 비종료 작업 0 확인 → 새 broker `-check`(서비스 사용자로) → broker 교체·재시작 → orchd 교체·재시작. DB 마이그레이션은 없다. 반영 직후 상태는 파일이 없으므로 **꺼짐**이다. 켜는 것은 반영과 별개로 사용자가 콘솔에서 한다.
+
+**롤백.** broker와 orchd 두 바이너리를 직전 것으로 복원하고 `chat-switch.json`을 지운다. DB·등록부 변경이 없으므로 그 밖의 복원은 없다. 옛 broker는 `chat.enabled`를 bool로 읽으므로 키가 없으면 꺼짐, `true`면 켜짐이다(옛 방식으로 돌아간다). 옛 broker에 새 orchd를 붙이면 `set_chat_switch`가 `unknown_op`이라 콘솔은 `broker_unavailable`로 답하고(`chat/status`는 옛 필드만 오므로 카드가 나오지 않는다), 챗봇 자체는 옛 규칙을 따른다.

@@ -1566,3 +1566,18 @@ main(`d477ef0`)을 **broker와 orchd 둘 다** 교체해 반영(사용자 승인
 
 ### 사용자 수동 확인: 5단계 설정 보기·챗봇 서랍(꺼진 상태)·3~4단계 이동 (2026-11-20)
 사용자가 로그인한 브라우저에서 직접 확인하고 "이상 없음"이라고 알려 왔다(**사용자 보고이며 제가 화면을 직접 읽은 것은 아님**; 에이전트 쪽 로그인 세션이 없어 확인하지 못했다). 확인 요청 항목: `서버·설정`의 `설정 보기`(켜진 기능 6개, AI 리뷰어, 제한값, 정책 해시 앞 12자 `2a98350fe9c6`, 댓글 명령 구성원 권한 30, 웹 주소 예비값 1, 빌드 식별값), 챗봇 서랍이 꺼진 상태 문구와 `서버·설정` 링크만 보이는지, 옛 주소 이동과 프로젝트 상세 열기. 못 본 것(제 쪽): 빌드 식별값의 실제 문자열, 챗봇을 켠 뒤의 동작.
+
+### 챗봇 실행 중 스위치 구현 (docs/62 "갱신", 브랜치 `impl/chat-switch`, **main 병합·서버 반영 전**)
+콘솔에서 챗봇을 켜고 끄는 스위치를 구현했다(결정: 로그인 세션에서 클릭 한 번, 패스키 서명 없음, 끄기도 한 번). 서버·실제 OpenAI·GitHub·GitLab은 건드리지 않았다.
+
+**broker**: 새 상태 파일 `chat-switch.json`(상태 폴더, 0600, `{"enabled","changed_at","changed_by"}`; 없음·읽기 불가·형식 불량·심볼릭 링크·그룹/기타 쓰기 권한 = 꺼짐; 확인할 때마다 읽으므로 파일을 지우면 즉시 꺼짐). 원자적 쓰기(임시 파일, fsync, rename, 폴더 fsync). 등록부 v8은 그대로. `chat.enabled`는 포인터 세 값으로 바꿨다: 명시적 `false` = 하드 오프(콘솔이 켤 수 없고 파일이 켜짐이어도 `chat_turn`이 `chat_disabled`), `true`·키 없음 = 파일이 정한다, `null`·문자열·숫자는 설정 오류. 새 op `set_chat_switch`(서명 없음, 양방향, 엄격 디코딩, 라벨 `^[A-Za-z0-9._@:-]{1,64}$`, 시간당 20번, 하드 오프에서 켜기는 `chat_hard_off`, 저장 실패는 `chat_switch_failed`이고 상태 그대로, 같은 상태 요청은 파일을 다시 쓰지 않음). `chat_status`는 `config_locked`, `changed_at`을 더했고(기존 두 키 유지), `chat_turn`과 `chat_status`는 최종 켜짐(설정이 false 아님 그리고 파일 켜짐)을 쓴다.
+
+**orchd**: `POST /api/v1/chat/switch`(세션 + CSRF, 엄격한 본문 `{"enabled":bool}`, 사용자당 시간당 10번, 라벨 검증, 오류는 기존 봉투의 `rate_limited`·`bad_request`·`broker_unavailable`·`chat_hard_off`(409)·`chat_switch_failed`·`outcome_unknown`). 옛 broker의 `unknown_op`은 `broker_unavailable`. 스위치는 chat 패키지 밖(`api/chat_switch.go`)에 있어 chat 패키지의 읽기 전용 구조 시험(두 op만)이 그대로다. `GET /chat/status`는 `config_locked`, `changed_at`을 더했다. 5초 상태 캐시는 스위치 요청마다(성공·실패 모두) 비우고, 진행 중이던 조회가 낡은 값을 캐시에 넣지 못하게 세대 번호를 둔다. 장부 `chat_switch`(actor, enabled, result)만 기록한다.
+
+**웹**: `설정 보기`에 `챗봇` 카드(`/api/v1/chat/status`에 `config_locked`가 있을 때만; 옛 서버는 카드 없음). 켜짐/꺼짐 배지, `<월-일 시:분> 에 바뀜`(주체 라벨은 보이지 않음), `켜기`(누르면 인라인 확인 패널: "켜면 코드와 서버 상태가 AI 서비스(OpenAI)로 전송됩니다. 비밀은 가려서 보냅니다. 켤까요?" + `켜기 확인`/`취소`)·`끄기`(즉시). 하드 오프면 버튼 없이 "서버 설정 파일에서 꺼 두어 여기서는 켤 수 없습니다.". 오류 코드마다 고정 문장(서버 문구는 보이지 않음). 성공·실패 뒤 상태를 다시 읽는다. 챗봇 서랍의 꺼짐 문구는 "챗봇이 꺼져 있습니다. 서버·설정의 설정 보기에서 켤 수 있습니다."(`#/server` 링크 유지). CSS는 `style.css` 맨 끝의 `/* ---- docs/62 chat switch ---- */ … end` 블록. 모의 서버는 `ORCH_WEB_CHAT=on|off|locked|swerr|old|slow|errors`와 `POST /api/v1/chat/switch`.
+
+**기존 시험 변경(전부 의도적)**: `broker/chat_test.go`(`Config.Chat.Enabled`가 포인터가 되어 3곳, `newChatEnv`가 스위치 파일을 켜짐으로 씀), `broker/projects_test.go`와 `broker/providers_ops_test.go`(op 허용 목록에 `set_chat_switch` 하나 추가), `orch/chat/e2e_test.go`(설정의 `Enabled` 대신 스위치 파일로 켜고 끔), `orch/api/chat_test.go`(가짜 broker가 `set_chat_switch`와 새 상태 필드를 알고, status 모양 단언이 3키에서 5키), `web/test/chat.test.js`(꺼짐 문구, "drawer 블록이 파일 끝" 단언을 "뒤에는 chat switch 블록만"으로), `web/test/ops.test.js`(GET 집합에 `/api/v1/chat/status` 추가). 허용 API/호스트 표와 정책 해시는 바꾸지 않았다.
+
+**시험**: broker `chat_switch_test.go`(파일 없음=꺼짐, 켜고 끄고 재시작 후에도 유지, 읽기 전용 폴더에서 저장 실패=꺼진 채 오류·켜짐 상태에서 끄기 실패는 켜짐 유지, 하드 오프가 켜기와 `chat_turn`을 막음·가짜 OpenAI 호출 0, 설정 세 값, 엄격 인자 21종, 시간당 20번, 파일 신뢰 조건 11종과 심볼릭 링크·삭제, 소켓 양방향), orchd `chat_switch_test.go`(왕복·상태 캐시 즉시 갱신·장부 3키, 세션·CSRF, 엄격 본문 14종, 사용자별 10번, 하드 오프 409, broker 실패 11종, broker 없음, 적대 changed_at), 웹 `chat_switch.test.js` 11개(카드 없음 3경우, 꺼짐·인라인 확인·취소·켜기, 끄기 한 번, 하드 오프, 고정 오류 문장 7종, 더블클릭 한 번, 적대 문자열, 요청 집합, CSS·소스 규칙).
+
+**못 본 것**: 실제 서버·실제 broker 소켓 권한(소유자 `orch-broker`, 0600은 코드로 만들지만 서버에서 확인하지 않았다), 실제 OpenAI 호출, 실제 모바일 기기·스크린 리더, 로그인한 실제 세션에서의 클릭(모의 서버와 노드 시험만).
