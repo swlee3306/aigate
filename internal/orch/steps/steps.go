@@ -358,6 +358,10 @@ func (p *Provider) runAgent(ctx context.Context, t store.Task) (machine.Outcome,
 	if err != nil {
 		return machine.Outcome{}, err
 	}
+	// Kept before the outcome is recorded so it survives an orchd restart between this step and
+	// collect. The text goes to tasks.agent_tail only: never into the notes below, the ledger or logs.
+	// A failed write is not worth running the agent again (the transition below fails on a broken DB anyway).
+	_ = p.st.SetAgentTail(ctx, t.ID, AgentTail(res.Tail))
 	if res.TimedOut {
 		return failed("agent timeout")
 	}

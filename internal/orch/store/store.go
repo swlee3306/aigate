@@ -45,6 +45,12 @@ var schemaV8 string
 //go:embed schema_v9.sql
 var schemaV9 string
 
+//go:embed schema_v10.sql
+var schemaV10 string
+
+// MaxAgentTail caps the stored agent_tail (bytes, cut on a rune boundary).
+const MaxAgentTail = 2048
+
 // MaxErrorText caps Task.ErrorText so a noisy failure cannot bloat the DB.
 const MaxErrorText = 4096
 
@@ -160,6 +166,21 @@ var migrations = []func(tx *sql.Tx) error{
 	func(tx *sql.Tx) error { _, err := tx.Exec(schemaV7); return err },
 	func(tx *sql.Tx) error { _, err := tx.Exec(schemaV8); return err },
 	func(tx *sql.Tx) error { _, err := tx.Exec(schemaV9); return err }, // docs/62: chat tables
+	migrateV10, // docs/10 section 26: tasks.agent_tail
+}
+
+// migrateV10 adds tasks.agent_tail unless it is already there (a rollback that only lowered
+// schema_version leaves the column in place). schemaV10 is the documented statement.
+func migrateV10(tx *sql.Tx) error {
+	var n int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name='agent_tail'`).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	_, err := tx.Exec(schemaV10)
+	return err
 }
 
 // Open creates or opens the database at path with mode 0600.
@@ -425,6 +446,35 @@ func (s *Store) SetVerdict(ctx context.Context, id int64, verdict, reportPath st
 	return s.setCols(ctx, id, `verdict=?, report_path=?`, verdict, reportPath)
 }
 
+// capAgentTail cuts t to at most MaxAgentTail bytes, keeping the END, on a rune boundary.
+func capAgentTail(t string) string {
+	if len(t) <= MaxAgentTail {
+		return t
+	}
+	t = t[len(t)-MaxAgentTail:]
+	for len(t) > 0 && !utf8.RuneStart(t[0]) {
+		t = t[1:]
+	}
+	return t
+}
+
+// SetAgentTail records (replaces) the masked tail of the agent's last output. The caller masks it;
+// the store only enforces the size cap. An empty tail clears it. It is not written to task_events.
+func (s *Store) SetAgentTail(ctx context.Context, id int64, tail string) error {
+	return s.setCols(ctx, id, `agent_tail=?`, capAgentTail(tail))
+}
+
+// AgentTail returns the stored tail ("" when none). It is read only by the task detail view; no
+// task query (list, ledger, chat tools) selects it.
+func (s *Store) AgentTail(ctx context.Context, id int64) (string, error) {
+	var t sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT agent_tail FROM tasks WHERE id=?`, id).Scan(&t)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return t.String, err
+}
+
 func (s *Store) setCols(ctx context.Context, id int64, set string, args ...any) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET `+set+` WHERE id=?`, append(args, id)...)
 	if err != nil {
@@ -523,9 +573,10 @@ func (s *Store) RetryFailed(ctx context.Context, id int64, to State, maxRetries 
 	defer tx.Rollback()
 	n := now()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE tasks SET state=?, attempts=0, retry_state='', infra_failed=0, error_text='', retries=retries+1, running=0, updated_at=?
+		`UPDATE tasks SET state=?, attempts=0, retry_state='', infra_failed=0, error_text='', retries=retries+1, running=0, updated_at=?,
+		 agent_tail=CASE WHEN ? IN ('preparing','agent_running') THEN NULL ELSE agent_tail END
 		 WHERE id=? AND state=? AND infra_failed=1 AND retry_state=? AND retries<?`,
-		to, n, id, StateFailed, to, maxRetries)
+		to, n, to, id, StateFailed, to, maxRetries)
 	if err != nil {
 		return err
 	}
