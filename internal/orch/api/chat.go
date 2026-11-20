@@ -212,6 +212,10 @@ func decodeChatTurn(w http.ResponseWriter, r *http.Request) (chat.TurnRequest, e
 	}
 	for k, v := range top {
 		if bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+			// null reads as "not given" for the three optional keys; the message is required
+			if k == "conversation_id" || k == "project_id" || k == "task_id" {
+				continue
+			}
 			return req, errChatBadBody
 		}
 		var err error

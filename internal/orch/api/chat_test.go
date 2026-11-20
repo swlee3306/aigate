@@ -448,6 +448,15 @@ func TestChatStrictBodies(t *testing.T) {
 	}
 }
 
+func TestChatNullOptionalKeysReadAsAbsent(t *testing.T) {
+	ce := newChatEnv(t)
+	ce.cb.turn = func(int, map[string]any) string { return chatFinal("ok") }
+	code, b := ce.as(t, "alice", "POST", "/api/v1/chat/turn", `{"message":"x","conversation_id":null,"project_id":null,"task_id":null}`)
+	if code != 200 {
+		t.Fatalf("%d %s", code, b)
+	}
+}
+
 func TestChatPerUserHourlyLimit(t *testing.T) {
 	ce := newChatEnv(t)
 	ce.cb.turn = func(int, map[string]any) string { return chatFinal("ok") }
@@ -642,8 +651,9 @@ func TestChatPurgeLoopWithInjectedClock(t *testing.T) {
 	young := post("young one")
 	clk.set(31 * 24 * time.Hour) // old is 31 days idle, young 6
 	got := make(chan int64, 4)
-	ce.d.chatPurgeEvery = 20 * time.Millisecond
-	ce.d.chatPurgeHook = func(n int64, err error) {
+	// a second loop on its own Daemon value (the running daemon's fields are not touched)
+	loop := &Daemon{handler: ce.d.handler, chatPurgeEvery: 20 * time.Millisecond}
+	loop.chatPurgeHook = func(n int64, err error) {
 		if err != nil {
 			t.Errorf("purge: %v", err)
 		}
@@ -654,7 +664,7 @@ func TestChatPurgeLoopWithInjectedClock(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { ce.d.chatPurgeLoop(ctx); close(done) }()
+	go func() { loop.chatPurgeLoop(ctx); close(done) }()
 	select {
 	case n := <-got:
 		if n != 1 {

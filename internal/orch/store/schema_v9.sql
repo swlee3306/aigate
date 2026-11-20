@@ -5,8 +5,10 @@
 --   chat_messages: role is 'user' or 'assistant'. content is stored AFTER masking
 --     (secret-shaped lines replaced). tools_json holds tool names, arguments, the
 --     paths read and result sizes only, never a tool result's text.
+-- IF NOT EXISTS: after a rollback that only set schema_version back to 8, rolling forward again
+-- passes over the tables that are still there.
 -- Deleting a conversation deletes its messages (foreign key, foreign_keys=1).
-CREATE TABLE chat_conversations (
+CREATE TABLE IF NOT EXISTS chat_conversations (
     id         TEXT PRIMARY KEY,
     "user"     TEXT NOT NULL,
     project_id TEXT,
@@ -14,10 +16,10 @@ CREATE TABLE chat_conversations (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
-CREATE INDEX chat_conversations_user ON chat_conversations("user", updated_at);
-CREATE INDEX chat_conversations_updated ON chat_conversations(updated_at);
+CREATE INDEX IF NOT EXISTS chat_conversations_user ON chat_conversations("user", updated_at);
+CREATE INDEX IF NOT EXISTS chat_conversations_updated ON chat_conversations(updated_at);
 
-CREATE TABLE chat_messages (
+CREATE TABLE IF NOT EXISTS chat_messages (
     id              TEXT PRIMARY KEY,
     conversation_id TEXT NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
     role            TEXT NOT NULL,
@@ -28,4 +30,4 @@ CREATE TABLE chat_messages (
     cost_micro      INTEGER NOT NULL DEFAULT 0,
     created_at      INTEGER NOT NULL
 );
-CREATE INDEX chat_messages_conv ON chat_messages(conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS chat_messages_conv ON chat_messages(conversation_id, created_at);

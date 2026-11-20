@@ -137,3 +137,33 @@ func TestChatPurgeAfterThirtyDays(t *testing.T) {
 		t.Fatalf("messages left %d", m)
 	}
 }
+
+func TestChatMigrationRollsForwardAgainAfterAVersionOnlyRollback(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "o.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateChatConversation(ctx, ChatConversation{ID: "c0000000000000001", User: "u", Title: "kept"}); err != nil {
+		t.Fatal(err)
+	}
+	// the documented rollback: only the version goes back to 8; the tables stay
+	if _, err := s.db.Exec(`UPDATE schema_version SET version = 8`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s, err = Open(path)
+	if err != nil {
+		t.Fatalf("rolling forward again failed: %v", err)
+	}
+	defer s.Close()
+	if c, err := s.GetChatConversation(ctx, "u", "c0000000000000001"); err != nil || c.Title != "kept" {
+		t.Fatalf("data lost: %+v %v", c, err)
+	}
+	var v int
+	s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v)
+	if v != 9 {
+		t.Fatalf("version %d", v)
+	}
+}

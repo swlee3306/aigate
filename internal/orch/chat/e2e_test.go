@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"aigate/internal/broker"
+	obroker "aigate/internal/orch/broker"
 	"aigate/internal/orch/chat"
 	"aigate/internal/orch/store"
 )
@@ -92,7 +93,12 @@ func newE2E(t *testing.T, enabled bool, budgetUSD float64, reply func(n int, bod
 	must(os.WriteFile(keyFile, []byte("sk-test-not-a-real-key-000000000000\n"), 0o400))
 
 	ai := newFakeAI(t, reply)
-	cfg := broker.Config{Version: 1, Socket: filepath.Join(base, "b.sock"), SocketGroup: "x",
+	sockDir, err := os.MkdirTemp("/tmp", "chs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockDir) })
+	cfg := broker.Config{Version: 1, Socket: filepath.Join(sockDir, "b.sock"), SocketGroup: "x",
 		OpenAI: broker.OpenAIConfig{Model: "test-model", KeyFile: keyFile, MaxOutputTokens: 4096, MaxInputBytes: 262144,
 			Pricing: broker.Pricing{InputPerMTok: 2.5, OutputPerMTok: 10}},
 		Limits: broker.LimitsConfig{RefinePerHour: 5, CreateMRPerHour: 5, ReviewMRPerHour: 5, DiagnosePerHour: 5, WeeklyBudgetUSD: budgetUSD,
@@ -314,4 +320,61 @@ func TestE2EOutputCapAcrossHops(t *testing.T) {
 		t.Fatalf("tool output sent: %d", total)
 	}
 	_ = time.Second
+}
+
+// The same service over the real wire: orchd's broker.Client -> a unix socket ->
+// the real broker server loop -> the fake AI. This exercises the client's
+// timeouts table, the request encoding and the broker's op dispatch together.
+func TestE2EOverARealBrokerSocket(t *testing.T) {
+	ai := func(n int, body map[string]any) (int, string) {
+		if n == 1 {
+			return aiCall("1", "list_projects", `{}`)
+		}
+		return aiFinal("소켓으로 답했습니다")
+	}
+	e := newE2E(t, true, 25, ai)
+	srv := e.srv
+	srv.AllowUID = func(uint32) bool { return true }
+	srv.LookupGroup = func(string) (int, error) { return os.Getgid(), nil }
+	ln, err := srv.Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { srv.Serve(ctx, ln); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	client := &obroker.Client{Socket: srv.Config.Socket}
+	st, err := store.Open(filepath.Join(t.TempDir(), "o.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	svc := chat.New(chat.Deps{Store: st, Reader: st,
+		Projects: func(context.Context) ([]chat.Project, error) { return []chat.Project{{ID: "demo", Dir: e.dir}}, nil },
+		Settings: func(context.Context) (any, error) { return map[string]any{}, nil },
+		Broker: func(ctx context.Context, op string, args any) (json.RawMessage, *chat.BrokerError) {
+			res, oe := client.Do(ctx, op, args)
+			if oe != nil {
+				return nil, &chat.BrokerError{Code: oe.Code, Unsent: oe.Unsent, TimedOut: oe.TimedOut}
+			}
+			return res, nil
+		}})
+	if s := svc.Status(context.Background()); !s.Enabled || s.RemainingPct == nil || *s.RemainingPct != 100 {
+		t.Fatalf("status over the socket: %+v", s)
+	}
+	resp, cerr := svc.Turn(context.Background(), "session:alice", chat.TurnRequest{Message: "프로젝트 목록을 알려 주세요"})
+	if cerr != nil {
+		t.Fatal(cerr.Code)
+	}
+	if resp.Usage.Hops != 2 || resp.Answer != "소켓으로 답했습니다" || len(resp.Tools) != 1 || e.ai.hits() != 2 {
+		t.Fatalf("%+v hits %d", resp, e.ai.hits())
+	}
+	// a switch that is off over the wire: disabled, no model call
+	srv.Config.Chat.Enabled = false
+	hits := e.ai.hits()
+	_, cerr = svc.Turn(context.Background(), "session:alice", chat.TurnRequest{Message: "again"})
+	if cerr == nil || cerr.Code != "disabled" || e.ai.hits() != hits {
+		t.Fatalf("%+v", cerr)
+	}
 }
