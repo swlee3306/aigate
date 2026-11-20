@@ -42,6 +42,9 @@ var schemaV7 string
 //go:embed schema_v8.sql
 var schemaV8 string
 
+//go:embed schema_v9.sql
+var schemaV9 string
+
 // MaxErrorText caps Task.ErrorText so a noisy failure cannot bloat the DB.
 const MaxErrorText = 4096
 
@@ -156,6 +159,7 @@ var migrations = []func(tx *sql.Tx) error{
 	func(tx *sql.Tx) error { _, err := tx.Exec(schemaV6); return err },
 	func(tx *sql.Tx) error { _, err := tx.Exec(schemaV7); return err },
 	func(tx *sql.Tx) error { _, err := tx.Exec(schemaV8); return err },
+	func(tx *sql.Tx) error { _, err := tx.Exec(schemaV9); return err }, // docs/62: chat tables
 }
 
 // Open creates or opens the database at path with mode 0600.

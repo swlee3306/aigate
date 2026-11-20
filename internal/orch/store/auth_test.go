@@ -67,7 +67,7 @@ func TestMigrateFromV5KeepsTasks(t *testing.T) {
 	}
 	var v int
 	s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v)
-	if v != 8 {
+	if v != 9 { // docs/62: schema v9 adds the chat tables
 		t.Fatalf("version %d", v)
 	}
 	for _, tbl := range []string{"sessions", "challenges", "idempotency_keys"} {
