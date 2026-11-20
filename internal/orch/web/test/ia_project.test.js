@@ -633,7 +633,9 @@ test('TestPhase4CssBlockAndNoInlineStyles', () => {
   const at = css.indexOf('/* ---- docs/58 phase 4:');
   const end = css.indexOf('/* ---- end docs/58 phase 4 ---- */');
   assert.ok(at > css.indexOf('/* ---- end docs/58 phase 3 ---- */') && end > at, 'a new block after phase 3');
-  assert.equal(css.indexOf('/* ---- ', end + 1), -1, 'the last block');
+  // later blocks may follow (docs/61 settings view is appended after it)
+  const next = css.indexOf('/* ---- ', end + 1);
+  assert.ok(next === -1 || css.startsWith('/* ---- docs/61 settings view ---- */', next), 'only the docs/61 block comes after');
   const block = css.slice(at, end).replace(/\/\*[^]*?\*\//g, '');
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, 'colour tokens only');
   // every px value is on the 4px grid or a documented size (columns, targets, breakpoint)
