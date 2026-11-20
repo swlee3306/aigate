@@ -205,6 +205,159 @@ func TestDevServer(t *testing.T) {
 		b, _ := stdjson.Marshal(out)
 		serve(w, b)
 	})
+	// docs/62 chat drawer: the five /api/v1/chat/* endpoints with a canned conversation store. State from
+	// ORCH_WEB_CHAT or /dev-set-chat?state=on|off|old|slow|errors: on answers (a message with "적대" or "hostile"
+	// gets the hostile-string answer), off = enabled:false, old = HTML 404 like an older server, slow = answer after
+	// ~3 s, errors = each turn fails with the next error code of the list.
+	var chatMu sync.Mutex
+	chatState := os.Getenv("ORCH_WEB_CHAT")
+	if chatState == "" {
+		chatState = "on"
+	}
+	type chatMsg struct {
+		ID      int
+		Role    string
+		Content string
+		Tools   []map[string]any
+		At      string
+	}
+	type chatConv struct {
+		ID, Title, Project string
+		Updated            string
+		Msgs               []chatMsg
+	}
+	chatConvs := []*chatConv{{ID: "c0123456789abcde0", Title: "대기 중인 승인", Updated: "2026-11-19T09:00:00Z", Msgs: []chatMsg{
+		{ID: 1, Role: "user", Content: "대기 중인 승인이 있나요?", At: "2026-11-19T09:00:00Z"},
+		{ID: 2, Role: "assistant", Content: "지금 대기 중인 승인은 없습니다.", Tools: []map[string]any{{"name": "list_approvals", "summary": "승인 대기 0건"}}, At: "2026-11-19T09:00:05Z"},
+	}}}
+	chatNext, chatErr := 1, 0
+	chatErrCodes := []struct {
+		code   string
+		status int
+	}{{"disabled", 403}, {"rate_limited", 429}, {"budget_exceeded", 402}, {"chat_blocked", 422}, {"model_no_tools", 422}, {"timeout", 504}, {"bad_request", 400}, {"not_found", 404}, {"broker_unavailable", 503}}
+	chatJSON := func(w http.ResponseWriter, code int, v any) {
+		b, _ := stdjson.Marshal(v)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_, _ = w.Write(b)
+	}
+	chatMsgJSON := func(m chatMsg) map[string]any {
+		tools := m.Tools
+		if tools == nil {
+			tools = []map[string]any{}
+		}
+		return map[string]any{"id": m.ID, "role": m.Role, "content": m.Content, "tools": tools, "created_at": m.At}
+	}
+	mux.HandleFunc("/api/v1/chat/", func(w http.ResponseWriter, r *http.Request) {
+		chatMu.Lock()
+		st := chatState
+		chatMu.Unlock()
+		if st == "old" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte("<html><body>404 page not found</body></html>"))
+			return
+		}
+		path := strings.TrimPrefix(r.URL.Path, "/api/v1/chat/")
+		switch {
+		case path == "status" && r.Method == "GET":
+			chatJSON(w, 200, map[string]any{"enabled": st != "off", "remaining_pct": 72, "per_user_hour": 30})
+		case path == "turn" && r.Method == "POST":
+			if st == "off" {
+				chatJSON(w, 403, map[string]any{"error": map[string]any{"code": "disabled", "message": "chat is disabled"}})
+				return
+			}
+			var in struct {
+				ConversationID string `json:"conversation_id"`
+				ProjectID      string `json:"project_id"`
+				TaskID         int    `json:"task_id"`
+				Message        string `json:"message"`
+			}
+			if err := stdjson.NewDecoder(r.Body).Decode(&in); err != nil || strings.TrimSpace(in.Message) == "" || len(in.Message) > 16000 {
+				chatJSON(w, 400, map[string]any{"error": map[string]any{"code": "bad_request", "message": "bad"}})
+				return
+			}
+			if st == "errors" {
+				chatMu.Lock()
+				e := chatErrCodes[chatErr%len(chatErrCodes)]
+				chatErr++
+				chatMu.Unlock()
+				chatJSON(w, e.status, map[string]any{"error": map[string]any{"code": e.code, "message": "<img src=x onerror=alert(1)> server text must never be shown"}})
+				return
+			}
+			if st == "slow" {
+				time.Sleep(3 * time.Second)
+			}
+			ans := "프로젝트 구조를 읽어 봤습니다.\n\n핵심은 두 부분입니다. 서버 코드는 `internal/` 아래에, 웹 콘솔은 `internal/orch/web/static/`에 있습니다.\n\n```go\nfunc main() {\n\tfmt.Println(\"hello\")\n}\n```\n\n더 보고 싶은 파일이 있으면 알려 주세요."
+			tools := []map[string]any{{"name": "project_tree", "summary": "폴더 2개를 훑었습니다"}, {"name": "read_file", "summary": "파일 2개를 읽었습니다", "files": []string{"cmd/main.go", "internal/orch/web/static/app.js"}}}
+			masked := 1
+			if strings.Contains(strings.ToLower(in.Message), "hostile") || strings.Contains(in.Message, "적대") {
+				h := "<img src=x onerror=alert(1)> <script>alert(2)</script> [링크](javascript:alert(3)) ![x](http://evil/x.png) \u202e\x1b[31m"
+				ans = h + "\n\n```\n" + h + "\n```\n\n" + h
+				tools = []map[string]any{{"name": "read_file", "summary": h, "files": []string{h, strings.Repeat("a/", 80) + "very-long-file-name.ts"}}}
+				masked = 0
+			}
+			chatMu.Lock()
+			var c *chatConv
+			for _, x := range chatConvs {
+				if x.ID == in.ConversationID {
+					c = x
+				}
+			}
+			if c == nil {
+				if in.ConversationID != "" {
+					chatMu.Unlock()
+					chatJSON(w, 404, map[string]any{"error": map[string]any{"code": "not_found", "message": "no"}})
+					return
+				}
+				chatNext++
+				title := in.Message
+				if r := []rune(title); len(r) > 30 {
+					title = string(r[:30])
+				}
+				c = &chatConv{ID: "c" + strconv.Itoa(1000000000000000+chatNext), Title: title, Project: in.ProjectID}
+				chatConvs = append(chatConvs, c)
+			}
+			now := time.Now().UTC().Format(time.RFC3339)
+			mid := len(c.Msgs) + 1
+			c.Msgs = append(c.Msgs, chatMsg{ID: mid, Role: "user", Content: in.Message, At: now}, chatMsg{ID: mid + 1, Role: "assistant", Content: ans, Tools: tools, At: now})
+			c.Updated = now
+			id := c.ID
+			chatMu.Unlock()
+			chatJSON(w, 200, map[string]any{"conversation_id": id, "message_id": mid + 1, "answer": ans, "tools": tools, "usage": map[string]any{"tokens": 1234, "hops": 3}, "masked": masked, "blocked": ""})
+		case path == "conversations" && r.Method == "GET":
+			chatMu.Lock()
+			rows := []map[string]any{}
+			for _, c := range chatConvs {
+				rows = append(rows, map[string]any{"id": c.ID, "title": c.Title, "project_id": c.Project, "updated_at": c.Updated, "message_count": len(c.Msgs)})
+			}
+			chatMu.Unlock()
+			chatJSON(w, 200, map[string]any{"conversations": rows})
+		case strings.HasPrefix(path, "conversations/") && (r.Method == "GET" || r.Method == "DELETE"):
+			id := strings.TrimPrefix(path, "conversations/")
+			chatMu.Lock()
+			defer chatMu.Unlock()
+			for i, c := range chatConvs {
+				if c.ID != id {
+					continue
+				}
+				if r.Method == "DELETE" {
+					chatConvs = append(chatConvs[:i], chatConvs[i+1:]...)
+					chatJSON(w, 200, map[string]any{"deleted": true})
+					return
+				}
+				msgs := []map[string]any{}
+				for _, m := range c.Msgs {
+					msgs = append(msgs, chatMsgJSON(m))
+				}
+				chatJSON(w, 200, map[string]any{"id": c.ID, "title": c.Title, "project_id": c.Project, "messages": msgs})
+				return
+			}
+			chatJSON(w, 404, map[string]any{"error": map[string]any{"code": "not_found", "message": "no"}})
+		default:
+			chatJSON(w, 405, map[string]any{"error": map[string]any{"code": "method_not_allowed", "message": "no"}})
+		}
+	})
 	mux.HandleFunc("/api/v1/tasks/41/events", func(w http.ResponseWriter, r *http.Request) {
 		var d map[string]any
 		_ = stdjson.Unmarshal(fixture("events-running.json"), &d)
@@ -1987,6 +2140,19 @@ func TestDevServer(t *testing.T) {
 			hs := homeState
 			homeMu.Unlock()
 			if hs != "" && devHome(hs, w, r) {
+				return
+			}
+			if r.URL.Path == "/dev-set-chat" {
+				v := r.URL.Query().Get("state")
+				if v != "on" && v != "off" && v != "old" && v != "slow" && v != "errors" {
+					http.Error(w, "bad state", 400)
+					return
+				}
+				chatMu.Lock()
+				chatState = v
+				chatErr = 0
+				chatMu.Unlock()
+				_, _ = w.Write([]byte("ok " + v))
 				return
 			}
 			if r.URL.Path == "/dev-set-settings" {

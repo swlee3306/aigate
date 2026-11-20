@@ -19,12 +19,13 @@
 // A view renders only through el() from ./render.js. Add the file name to
 // VIEW_MODULES below to load it at start.
 
-import { get, post, session, logout, onSessionExpired, setCsrf, ApiError } from './api.js';
+import { get, post, request, session, logout, onSessionExpired, setCsrf, ApiError } from './api.js';
 import { el, clear, poll, formatLive } from './render.js';
 import { registerView, getView, parseRoute, navItem, shouldRoute, canonicalHash, HOME_HASH } from './router.js';
 import { makeHashGuard } from './guard.js';
 import { bindSkipLink, showNotice, replaceContent, renderBootFailure, startRouteFade } from './shell.js';
 import { homeView } from './views/home.js';
+import { mountChat } from './views/chat.js';
 
 export { registerView };
 
@@ -32,6 +33,18 @@ export { registerView };
 const VIEW_MODULES = ['tasks', 'task', 'new', 'plan', 'projects', 'project', 'projects-add', 'providers', 'tokens', 'ops', 'diff', 'approvals', 'login'];
 
 const $ = (id) => document.getElementById(id);
+
+// docs/62: the AI chat launcher lives outside the routed views: mounted once after login, removed on logout or expiry.
+let chat = null;
+function startChat() {
+  if (chat) return;
+  try { chat = mountChat({ request }); } catch { chat = null; /* the console works without the chat */ }
+}
+function stopChat() {
+  if (!chat) return;
+  try { chat.unmount(); } catch { /* ignore */ }
+  chat = null;
+}
 
 const state = {
   session: null,
@@ -201,6 +214,7 @@ registerView('home', (ctx) => homeView(ctx, {
 async function enter(sess) {
   state.session = sess;
   setAuthUI(true);
+  startChat();
   if (!location.hash || location.hash === '#/login') history.replaceState(null, '', HOME_HASH);
   await show();
 }
@@ -208,6 +222,7 @@ async function enter(sess) {
 function showLogin(msg, kind) {
   state.session = null;
   setCsrf(null);
+  stopChat();
   setAuthUI(false);
   show().then(() => { if (msg) banner(msg, kind); });
 }
@@ -252,6 +267,7 @@ async function probe() {
     sess = await session(); // the only auth probe: never polled
   } catch {
     leave();
+    stopChat();
     setAuthUI(false);
     banner('');
     replaceContent($('main'), renderBootFailure(probe));

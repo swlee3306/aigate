@@ -1534,3 +1534,27 @@ docs/62(대시보드 챗봇, 읽기 전용 AI 질의응답) 서버 쪽을 구현
 **DB 되돌리기 메모**: 옛 orchd는 자기보다 새로운 스키마 버전의 DB를 열지 않는다. 그래서 롤백은 두 바이너리 복원에 더해 DB 백업 복원 또는 `UPDATE schema_version SET version = 8`이 필요하다(문서 10의 24장). 스키마 v9는 `IF NOT EXISTS`라 버전만 되돌렸다가 다시 올려도 대화가 그대로 남는다(`TestChatMigrationRollsForwardAgainAfterAVersionOnlyRollback`).
 
 **못 본 것**: **실제 OpenAI 호출은 없다.** 확인하지 못한 것: `include:["reasoning.encrypted_content"]`와 `{"type":"reasoning","id","summary":[],"encrypted_content"}` 되돌려 보내기가 실제로 받아들여지는지, `function_call` 항목을 `id`와 함께 다시 보내도 되는지, 도구를 못 하는 모델의 400 응답 형태(`model_no_tools` 판별은 `param=tools`·메시지 문구 추정), 실제 모델의 도구 선택 품질과 `[가림]` 오탐 비율. 실서버·실제 broker 바이너리 배포 없음. API 시험은 운영용 HTTP 미들웨어(`originCheck`·`limitBody`·`jsonOnly`)를 거치지 않고 핸들러를 직접 서빙한다(chat 라우트의 DELETE·POST가 브라우저 Origin으로 통과하는지는 이 시험으로 보지 않았다). 정책 해시: 정책 코드는 건드리지 않았고 새 시험은 없다(기존 정책 시험이 전체 실행에 포함). orchd의 `broker.Client`와 실제 broker 서버 루프의 소켓 왕복은 `TestE2EOverARealBrokerSocket`이 처음으로 함께 본다.
+
+## 챗봇 P2: 웹 서랍 (impl/chat-web)
+
+모든 로그인 화면 오른쪽 아래에 `AI에게 묻기` 버튼과 읽기 전용 AI 질의 서랍을 더했다(docs/62 "화면 (C4)"). Go 쪽(broker `chat_turn`, orchd `/api/v1/chat/*`)은 다른 작업이 만들며, 이 쪽은 고정된 API 계약만 보고 짰고 모의 서버로만 확인했다.
+
+**구성**: 새 파일 `static/views/chat.js`(`mountChat`), `app.js`가 로그인 뒤 `startChat()`으로 한 번 붙이고 로그인 화면·세션 만료·연결 실패 화면에서 `stopChat()`으로 뗀다. 서랍은 기존 `ui.js openDialog` 서랍 변형(포커스 가두기, Esc, 포커스 복귀, 휴대폰 전체 너비는 `ui-chat-drawer`가 덧씌움)을 쓴다. 머리: 예산 남은 비율(%만), 대화 고르기(최신순)·`새 대화`·`대화 삭제`(서랍 안 확인 단계 뒤 DELETE), 고정 안내 한 줄과 `설정 보기` 링크(#/server). 문맥 칩은 `#/projects/<id>`, `#/tasks/<id>`에서 대화를 시작할 때 한 번 찍은 스냅샷이고 해제할 수 있으며, 화면이 바뀌면 `이 화면으로 바꾸기` 버튼만 나온다. 추천 칩 4개(프로젝트 칩이 있을 때만 뒤 둘). 답변은 텍스트 노드만(빈 줄 문단, ``` 코드 블록은 pre/code, 링크·이미지·HTML 해석 없음), 답 밑에 접힌 `읽은 파일 N개`(경로 ui-code + 도구 요약)와 `가린 비밀 N개`. 오류 코드 9개는 각각 고정 문장 하나(서버 문구는 절대 보이지 않음), 다시 시도는 상자에 남은 글을 그대로 다시 보낸다. 보내는 중에는 보내기 비활성, Enter 전송·Shift+Enter 줄바꿈(한글 조합 중 Enter는 무시), 4000자 카운터. 요청은 GET status, POST turn, GET 목록, GET·DELETE 대화 id 다섯 가지뿐(`api.js request`, CSRF는 기존대로).
+
+**계약 대비 차이**
+- 대화 id를 sessionStorage에 두지 않았다. 기존 `TestNoForbiddenSinksInStaticJS`가 모든 정적 JS에서 `sessionStorage`를 금지하므로, 마지막 대화 id와 쓰던 글은 메모리에만 둔다(새로 고침하면 새 대화).
+- 삭제 버튼 이름은 `대화 삭제`다(요청서의 `삭제`). 기존 용어 시험(docs/58)이 단독 `삭제` 라벨을 금지한다.
+- 200 응답의 `blocked`가 비어 있지 않으면 답과 함께 고정 문장 "보안 검사로 일부 내용이 막혔습니다."를 보인다(계약에 이 경우의 동작이 없어 정한 것).
+- status가 일시 오류(네트워크·5xx·429)면 버튼을 숨기지 않고 서랍에서 `다시 시도`를 준다. 404나 JSON이 아닌 응답만 "지원하지 않음"으로 보고 버튼을 숨긴다.
+- 서랍을 열 때마다 status를 다시 읽는다(남은 비율 갱신, 서버가 옛 버전으로 바뀐 경우 대응).
+
+**CSS**: `style.css` 맨 끝에 `/* ---- docs/62 chat drawer ---- */ … /* ---- end docs/62 chat drawer ---- */` 블록 하나(토큰만, 인라인 스타일 없음, 639px 이하 전체 너비·높이, 감소 모션).
+
+**모의 서버**: `dev_test.go`에 chat 다섯 개 엔드포인트와 대화 저장소, `ORCH_WEB_CHAT=on|off|old|slow|errors`(실행 중에는 `/dev-set-chat?state=`). `on`은 코드 블록·도구·파일이 있는 답, 질문에 `hostile` 또는 `적대`가 있으면 적대 문자열 답. `slow`는 3초 뒤 답, `errors`는 오류 코드 9개를 돌아가며(서버 문구에 `<img onerror>`를 넣어 화면에 안 나오는지 봄), `old`는 HTML 404.
+
+**시험**: 새 `test/chat.test.js` 17개(런처 표시·숨김 5상태, 열기·닫기·Esc·포커스 가두기·복귀, 꺼짐·옛 서버·일시 오류, 칩(프로젝트·작업·없음)과 task_id 숫자, 칩 해제와 스냅샷, 추천 칩 조건·전송, 요청 본문 정확한 모양과 텍스트 렌더링·도구·가린 비밀, 적대 문자열(요소·속성 0, 경로 모양이 아닌 id 무시), 오류 코드 9개×고정 문장·입력 유지·재시도, 전송 중 비활성·Enter 규칙·조합 Enter, 4000자, 대화 목록·선택·새 대화·삭제 확인, 요청 집합 고정과 소스 금지 패턴, 금액 없음·저장소 미사용·초안 유지, 파서, 용어와 CSS 블록).
+기존 시험 변경 1곳: `settings_view.test.js`의 "블록이 파일 끝이다" 단언을 "파일 끝이거나 뒤에 docs/62 블록만 있다"로 바꿨다(docs/62 블록이 맨 끝에 붙기 때문). `web_test.go`의 정적 파일 목록에 `views/chat.js` 추가. 그 밖의 기존 시험은 그대로 통과.
+
+**캡처**(`$CLAUDE_JOB_DIR/tmp/chat-shots/`, ego-browser, 모의 서버): on(런처·서랍·코드 블록과 파일 영역이 있는 답·삭제 확인)·hostile·off·old·errors × 1280·1024·390. 모든 경우 `scrollWidth == clientWidth`(가로 스크롤 0). 처음 한 번 적대 파일 경로가 목록 칸 밖으로 밀려 나가는 것을 찾아 `min-width: 0`으로 고쳤고, 고친 뒤 서랍 밖으로 나간 요소는 0(코드 블록 `pre`는 안에서 가로 스크롤). old는 런처 숨김 확인.
+
+**못 본 것**: 실제 서버(모의 서버만 봄: 실 응답 모양·지연·오류 코드 매핑·CSRF·세션 만료 중 요청), 실제 모바일 기기(CDP 에뮬레이션만), 스크린 리더 낭독, 실제 한글 IME 조합(시험은 `isComposing` 플래그로 흉내).
