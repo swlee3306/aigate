@@ -36,6 +36,7 @@ func TestAgentTailOnDetailOnly(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("%s: %d %s", path, code, b)
 		}
+		t.Logf("GET %s -> %s", fmt.Sprintf(path, withTail), b)
 		var m map[string]json.RawMessage
 		json.Unmarshal(b, &m)
 		raw := b
