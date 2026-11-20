@@ -1628,3 +1628,11 @@ main(`c8695db`)을 **broker와 orchd 둘 다** 교체해 반영(사용자 승인
 **진단(diagnose)**: `diagnose.go`는 **건드리지 않았다**. 자체 파서와 응답 모양이 달라 재사용이 사소하지 않고, 이번 사고와 무관하다(`incomplete`는 예전처럼 `upstream_error`).
 **시험**: `review_retry_test.go`(이유 5종 분류와 로그에 코드만, truncated 뒤 재시도 성공과 두 번째 요청의 `max_output_tokens`=3000, json_invalid 뒤 같은 상한, shape 1회만, 둘 다 실패 시 요청 2회·`bad_review`·속도 제한 2번·장부 2건 모두 정산, 둘째가 속도 제한/예산에 막힘, 상한 계산, 상한 4096 불재시도). 기존 시험은 `review_test.go`의 가짜 OpenAI가 `RAW:` 접두 본문을 그대로 돌려줄 수 있게 4줄만 더했고 단언은 바뀌지 않았다.
 **못 본 것**: 실제 OpenAI 호출은 한 번도 하지 않았다(가짜 서버만). 작업 79의 진짜 원인은 아직 모른다: 이 변경이 다음 실패부터 이유를 알려 준다. 실제 서버 반영 전이다.
+
+### 서버 반영: 작업 요청 파일 불러오기 + OpenAI 리뷰 실패 사유 로그·1회 재시도 (2026-11-20 23:59 KST)
+main(`65dbc2f`)을 **broker와 orchd 둘 다** 교체해 반영(사용자 승인 "반영해"). 비종료 작업 0개 확인(교체 직전에도). 새 broker `-check`를 서비스 사용자 `orch-broker`로 통과(경고 1: 기존과 같음). broker `f240fbbc…` → `b2515c9d…`, orchd `38d57748…` → `ca4e9bb9…`(로컬 빌드와 서버 설치본 일치). **DB 스키마 변경 없음**(10 그대로, 작업 79건 보존, 무결성 `ok`).
+**DB 백업(검증됨)**: orchd 정지 뒤 sqlite `.backup`으로 `/root/backup-rr/orchd.db.v10-before`(253,952바이트, 0600)를 만들고 교체 전에 라이브와 대조: 작업 79=79, 스키마 10=10, 무결성 `ok`(어긋나면 새 바이너리 설치 없이 옛 서비스 재시작하도록 되어 있었고 발동하지 않음). 바이너리·설정·정책·등록부 백업은 `/root/backup-rr/`(모두 root 권한으로 비어 있지 않음과 라이브와 해시 동일을 확인).
+**검증**: 등록부 v8·`broker.json`·`policy.yml` sha256 불변, 정책 해시 `2a98350f…` 불변, orchd·broker active, 시작 로그 오류 없음, `chat-switch.json` 없음(챗봇 꺼짐 유지), `/views/taskimport.js` 200 이고 `new.js`가 이를 가져옴, 비로그인 `GET /api/v1/tasks/79` → 401.
+**되돌리기**: 두 `.before` 바이너리 복원 → `-check` → broker, orchd 시작(스키마 변경이 없어 DB 복원 불필요).
+**알아 둘 점**: 운영 `max_output_tokens`=4096이라 `truncated`는 재시도하지 않는다(출력 상한을 4000 초과로 늘릴 수 없음). 다음 `bad_review`가 나면 로그의 `review_mr: openai answer rejected (attempt=…, reason=…)`로 원인을 본다.
+**못 본 것**: 로그인한 화면의 파일 불러오기(실제 파일 선택 창·끌어놓기), 실제 OpenAI 리뷰 재시도 동작(가짜 서버 시험만).
