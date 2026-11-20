@@ -150,6 +150,61 @@ func TestDevServer(t *testing.T) {
 		opsMu.Unlock()
 		serve(w, fixture(n))
 	})
+	// docs/61 settings view: GET /api/v1/settings/server in four states, from ORCH_WEB_SETTINGS or
+	// /dev-set-settings?state=full|nobroker|old|hostile. old answers an HTML 404 like a server without the read;
+	// hostile fills every field with odd values (the page must show text only and skip what is not a name).
+	var setMu sync.Mutex
+	setState := os.Getenv("ORCH_WEB_SETTINGS")
+	if setState == "" {
+		setState = "full"
+	}
+	mux.HandleFunc("/api/v1/settings/server", func(w http.ResponseWriter, r *http.Request) {
+		setMu.Lock()
+		st := setState
+		setMu.Unlock()
+		if st == "old" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte("<html><body>404 page not found</body></html>"))
+			return
+		}
+		policy := map[string]any{
+			"features": []map[string]any{{"id": "push_branch", "enabled": true}, {"id": "draft_pr", "enabled": true}, {"id": "ai_review", "enabled": true},
+				{"id": "pr_commands", "enabled": true}, {"id": "pr_revise", "enabled": false}, {"id": "base_repair", "enabled": true}},
+			"ai_reviewers":  []string{"openai", "claude", "codex"},
+			"limits":        map[string]any{"agent_timeout_seconds": 600, "max_concurrent": 1, "max_commits": 50, "max_fetch_bytes": 20971520},
+			"default_level": "L0", "classes": []map[string]any{{"name": "toy", "level": "L1"}, {"name": "docs", "level": "L0"}},
+			"classes_skipped": 0, "repo_roots": 1, "hash12": "2a98350fe9c6",
+		}
+		out := map[string]any{
+			"policy":   policy,
+			"commands": map[string]any{"review_authors": 2, "revise_authors": 1, "member_review_min": 30, "member_revise_min": 40, "list_per_hour": 60},
+			"web_urls": map[string]any{"pins": 1},
+			"build":    map[string]any{"orchd": "555defbc1234+dirty", "gate": "0.1.0", "broker": "0a1b2c3d4e5f"},
+			"broker":   "ok",
+		}
+		switch st {
+		case "nobroker":
+			out["commands"], out["web_urls"], out["broker"] = nil, nil, "unavailable"
+			out["build"] = map[string]any{"orchd": "555defbc1234", "gate": "0.1.0", "broker": ""}
+		case "hostile":
+			h := "<img src=x onerror=alert(1)>\u202e\x1b[31m" + strings.Repeat("x", 300)
+			policy["features"] = []map[string]any{{"id": h, "enabled": true}, {"id": "draft_pr", "enabled": h}, {"id": "x_" + strings.Repeat("y", 40), "enabled": true},
+				{"id": "future_thing", "enabled": true}, {"id": "ai_review", "enabled": false}}
+			policy["ai_reviewers"] = []string{h, "claude", "mystery_ai"}
+			policy["limits"] = map[string]any{"agent_timeout_seconds": h, "max_concurrent": -3, "max_commits": 1e30, "max_fetch_bytes": 1.5}
+			policy["default_level"] = h
+			policy["classes"] = []map[string]any{{"name": h, "level": "L1"}, {"name": "ok-class", "level": h}, {"name": "toy", "level": "L2"}}
+			policy["classes_skipped"] = 3
+			policy["repo_roots"] = h
+			policy["hash12"] = h
+			out["commands"] = map[string]any{"review_authors": h, "revise_authors": -1, "member_review_min": 35, "member_revise_min": 0, "list_per_hour": 1e30}
+			out["web_urls"] = map[string]any{"pins": h}
+			out["build"] = map[string]any{"orchd": h, "gate": h, "broker": h}
+		}
+		b, _ := stdjson.Marshal(out)
+		serve(w, b)
+	})
 	mux.HandleFunc("/api/v1/tasks/41/events", func(w http.ResponseWriter, r *http.Request) {
 		var d map[string]any
 		_ = stdjson.Unmarshal(fixture("events-running.json"), &d)
@@ -1932,6 +1987,18 @@ func TestDevServer(t *testing.T) {
 			hs := homeState
 			homeMu.Unlock()
 			if hs != "" && devHome(hs, w, r) {
+				return
+			}
+			if r.URL.Path == "/dev-set-settings" {
+				v := r.URL.Query().Get("state")
+				if v != "full" && v != "nobroker" && v != "old" && v != "hostile" {
+					http.Error(w, "bad state", 400)
+					return
+				}
+				setMu.Lock()
+				setState = v
+				setMu.Unlock()
+				_, _ = w.Write([]byte("ok " + v))
 				return
 			}
 			if r.URL.Path == "/dev-set-ops" {
