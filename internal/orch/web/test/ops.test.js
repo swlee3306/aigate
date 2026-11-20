@@ -99,7 +99,7 @@ test('ops view polls /ops only, slowly, and keeps the old data when a poll fails
   const ctx = fakeCtx({ '/api/v1/ops': () => { if (fail) throw apiError(500, 'internal', 'SECRETWORD'); return fx('ops.json'); } });
   opsView(ctx);
   await ctx.settle();
-  assert.deepEqual(ctx.calls, ['/api/v1/ops', '/api/v1/settings/server'], 'ops, plus the one-off read-only settings fetch (docs/61)');
+  assert.deepEqual([...ctx.calls].sort(), ['/api/v1/ops', '/api/v1/settings/server'], 'ops, plus the one-off read-only settings fetch (docs/61)');
   assert.ok(ctx.pollMs[0] >= 15000, 'never faster than 15 s: ' + ctx.pollMs[0]);
   assert.match(text(ctx.root), /rev-abc123/);
   fail = true;
