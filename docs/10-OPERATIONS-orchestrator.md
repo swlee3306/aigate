@@ -2230,7 +2230,7 @@ README.md, docs/install.md
 다른 문서의 문장은 바꾸지 않는다.
 ```
 
-## 27. OpenAI 리뷰 실패 이유 로그와 1회 재시도 (**아직 서버에서 실행하지 않음**)
+## 28. OpenAI 리뷰 실패 이유 로그와 1회 재시도 (**아직 서버에서 실행하지 않음**)
 
 **로그 읽는 법.** `op=review_mr failed: code=bad_review`가 보이면 broker 로그에서 바로 앞의 `review_mr: openai answer rejected (attempt=N, reason=R, out_tokens=T, cap=C)` 줄을 찾는다. `R`은 `truncated`(출력 상한에서 잘림; `cap`을 올리거나 diff를 줄인다), `empty`(출력 없음), `json_invalid`(JSON 아님), `shape`(JSON은 맞지만 규칙 위반), `refusal`(모델이 거절) 중 하나다. 숫자만 있고 모델 답·diff·프롬프트 글은 로그에 **없다**. `no retry, ...` 줄은 재시도를 안 한 이유(상한이 더 커질 수 없음, 남은 시간 부족)다.
 **재시도 규칙.** `truncated`·`json_invalid`·`empty`면 같은 요청을 **한 번** 더 부른다(`truncated`는 상한 `min(2 x openai.max_output_tokens, 4000)`; 설정값이 이미 4000 이상이면 재시도 없음). `shape`·`refusal`은 재시도 없음. 시도마다 시간당 리뷰 제한과 주간 예산을 따로 쓰므로 **실패하는 리뷰는 모델 비용이 최대 두 배**다. 둘째가 제한·예산에 막히면 `rate_limited`/`budget_exceeded`가 나가고 첫 실패의 이유는 로그에 남는다. orchd가 받는 오류 코드는 그대로 `bad_review`다.
