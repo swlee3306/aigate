@@ -44,3 +44,9 @@ orch-vm에 Node를 설치하지 않으면 expo 템플릿의 게이트 시험이 
 - **구현**: `registrymsg.Templates`에 `expo`, `broker/templatedata/expo/`(go:embed, 파일 14개), `package-lock.json`만 한도 1MiB(`maxLockfileBytes`), GitLab 제공자에서 `not_supported_for_provider`, 웹 폼은 expo가 GitHub 전용이며 선택하면 EXPO_TOKEN 안내 문장을 보인다.
 - **시험**: broker·registrymsg·web·api Go 시험 통과, node 476개 통과, gofmt·vet 통과. 맥에서 템플릿 파일 그대로 `npm ci`·tsc·jest-junit·`expo export` 통과.
 - **미확인**: `.github/workflows` 커밋 권한(토큰 범위), 실제 게이트 초록, GitHub Actions 실행, EAS 첫 빌드(`eas init`과 자격 증명 필요, README에 안내).
+
+## 실서버 시험 1 (2026-11-19~20)
+사용자가 콘솔에서 GitHub `swlee3306/expo-test-app`(비공개, 템플릿 expo)을 만들었다. 결과: 그룹 확인·저장소 만들기·**첫 커밋과 기본 브랜치 완료**, `main 브랜치 보호` **실패**, 이후 배포 키·등록·복제는 실행 안 됨(부분 생성, 이 도구는 지우지 않음).
+- **확인됨**: 토큰에 `.github/workflows` 커밋 권한이 있다(저장소에 파일 14개와 `check.yml`·`eas-build.yml` 모두 올라감). 템플릿 파일이 GitHub 쓰기 규칙을 통과한다(락파일 포함).
+- **발견(expo와 무관, 기존 설계)**: 브랜치 보호는 GitHub 무료 요금제의 **비공개 저장소에서 쓸 수 없어**(docs/19) `create_project`가 닫힌 채로 실패한다. 즉 이 도구는 지금 무료 요금제에서 비공개 GitHub 저장소를 만들 수 없다(공개는 가능). 선택지: 공개로 만들기 / 유료 요금제 / 룰셋 대안 설계(별도 결정).
+- **이어가는 방법**: 연결(link) 흐름은 브랜치 보호를 호출하지 않으므로(`EnsureProtectedMain`은 `create_project`에서만 호출) 올라간 저장소를 `기존 저장소 가져오기`로 등록하면 삭제·재생성 없이 시험을 이어갈 수 있다. 이때 `main` 보호는 없는 상태다.
