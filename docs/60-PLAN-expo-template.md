@@ -63,3 +63,6 @@ orch-vm에 Node를 설치하지 않으면 expo 템플릿의 게이트 시험이 
 
 ### 정정 (중요)
 이 문서의 "사실 확인 결과 1"과 Node 설치는 **전제가 틀렸다**. "게이트는 orch-vm 자신에서 돈다(`executor_local.go`가 유일한 실행기)"고 적었지만, 실제 검증은 **시험 VM(`--test-host`, 스냅샷 `test-vm-clean3`)을 복원해서 거기서 돈다**(작업 75 이벤트: `restore 54s (delete_server, create_volume, create_server, wait_ssh) | gate 79s`). 근거: orch-vm에 `/home/orch/.npm`이 없고 `node_modules`도 새로 생기지 않았으며, 시험 VM의 `npm ci`·jest·tsc는 시험 VM의 Node로 통과했다(그 VM에 Node가 이미 있다). 따라서 orch-vm에 설치한 Node v22.23.5(`/opt/node22` 등)와 자원 시험은 이번 기능에 **필요하지 않았다**. 원인: `executor_local.go`만 읽고 orchd의 `--test-host` 파이프라인(복원된 시험 VM)을 확인하지 않았다.
+
+### 정리 (2026-11-20, 사용자 승인 "제거해줘")
+비종료 작업 0개 확인 후 orch-vm에서 Node를 제거: `/usr/local/bin/{node,npm,npx}`(링크가 `/opt/node22/…`를 가리키는 것만 확인하고 삭제), `/opt/node22`, `/opt/node-v22.23.5-linux-x64`. 이후 `/usr/local/bin`에는 `orch-broker`만, `/opt`는 비어 있고 `which node npm npx`는 없음, 디스크 여유 3.9GB, orchd·broker active(재시작·설정 변경 없음). 서비스 영향은 없다(게이트는 시험 VM의 Node를 쓴다).
