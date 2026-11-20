@@ -9,6 +9,7 @@ import { el, inline, formatSeconds, formatTime, errorPane } from '../render.js';
 import { registerView } from '../router.js';
 import { replaceContent } from '../shell.js';
 import { progressBar, holdBars, skeleton } from '../ui.js';
+import { settingsSection } from './settings-view.js';
 
 // Never faster than every 15 s (the cloud picture is cached for 60 s).
 export const OPS_POLL_MS = 20000;
@@ -201,6 +202,9 @@ export function opsView(ctx) {
   let last = '';
   let have = false;
   let widths = null; // quota bar widths of the last paint (holdBars)
+  // docs/61: the read-only 설정 보기 section, fetched once per visit; its node outlives the repaints below
+  const settings = settingsSection();
+  settings.load((path) => ctx.get(path), ctx.signal);
   ctx.poll(async () => {
     try {
       const ops = await ctx.get('/api/v1/ops', { polling: true });
@@ -210,6 +214,7 @@ export function opsView(ctx) {
       last = key;
       have = true;
       const view = renderOps(ops);
+      view.firstChild.append(settings.node);
       const hold = holdBars(view, widths);
       widths = hold.widths;
       replaceContent(ctx.root, view);
