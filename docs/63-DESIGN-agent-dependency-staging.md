@@ -122,3 +122,22 @@ M0는 에이전트 VM을 수동으로 바꾸는 일이라 **별도 승인**을 �
 ## 11. 하지 않는 것
 
 에이전트 VM의 방화벽 변경, 에이전트가 새 의존성을 추가하게 하는 것, 저장소가 설치 명령을 정하게 하는 것, 게이트 규칙·보호 경로·승인 규칙 변경, 서버 반영과 서버 설정 변경(이 문서의 승인과는 별개), go·python·모노레포(workspaces)·git/파일 의존성 지원(v1).
+
+## 12. M0 결과 (2026-11-23, 수동 검증)
+
+**접속 방법(확인됨):** 맥에서 orch-vm을 점프 호스트로 거쳐 에이전트 VM의 `ubuntu`(관리자 키)로 접속한다. 점프 구간에도 같은 키를 쓰려면 `-J`가 아니라 `-o ProxyCommand="ssh -i <키> -o IdentitiesOnly=yes -W %h:%p ubuntu@192.168.1.200"`를 써야 한다(`-i`는 점프 구간에 전달되지 않는다). 키는 VM에 복사되지 않는다(infra/README의 규칙 준수).
+
+**에이전트 VM 자원(측정):** CPU 2, 메모리 3.9GB(가용 약 3.4GB), 디스크 19GB 중 여유 약 14GB. node v22.23.4, npm 9.2.0, `claude` CLI. `/srv/aigate/work`에 작업 폴더 85개가 쌓여 있다(약 389MB). → **D7(정리)이 필수**다: `node_modules`가 작업마다 1.4~1.5GB이므로 정리 없이는 몇 개 작업 뒤 디스크가 찬다.
+
+**확인된 것**
+- 에이전트 VM의 npm 9.2.0은 **맥의 npm 11이 만든 캐시**로 `npm ci --offline`을 한다(캐시 형식 호환, D3의 열린 질문 해소). 1,025개 패키지, 약 42~46초, `node_modules` 1.4GB, 업로드(맥에서 점프 호스트 경유 약 416~445MB) 46~146초.
+- `prepare` 패치본(최소 추가)이 임시 작업 폴더에서 응답 형식(`AGENT-RUNNER-PREPARE-OK`)을 그대로 유지하고, 43초에 `node_modules`를 채우고, `.git/info/exclude`로 git 상태를 깨끗하게 유지했다. 그 작업 공간에서 `tsc`(5초)와 `jest`(8개 묶음 52개, CanvasKit 픽셀 시험 포함, 9초)가 통과한다.
+
+**설계에 반영해야 할 발견 (D2/D3 보강)**
+1. **캐시는 소비하는 플랫폼에서 만들어야 한다.** 맥에서 만든 캐시는 Linux용 선택 의존성(예: `@unrs/resolver-binding-linux-x64-gnu`)이 없어 `tsc`는 통과하지만 **`jest`가 실패**했다(런타임에 내려받으려다 네트워크가 막혀 167초 정지). 검사 VM(Linux x64)에서 만드는 원래 설계는 맞고 이 요건을 명시한다. M0는 맥에서 `--os=linux --cpu=x64 --libc=glibc`를 줘서 Linux용 패키지를 캐시에 담아 해결했다(445MB). **검사 VM에서 만든 캐시도 이 플랫폼 요건을 자동으로 만족하는지 M1에서 확인한다.**
+2. **npm은 `--userconfig`와 `--globalconfig`에 같은 파일을 주면 거부한다**(위 D2에 정정 반영).
+3. 선택 의존성이 캐시에 없으면 `npm ci --offline`이 **조용히 건너뛰고 성공**한다. 설치 성공만으로는 충분하지 않으므로 M1의 검증 단계에 "핵심 네이티브 패키지 존재" 같은 확인이나 `jest` 스모크를 넣을지 결정한다.
+
+**현재 서버 상태(M0 실험 중, 임시):** 에이전트 VM의 `/usr/local/sbin/agent-runner`가 M0 패치본(sha256 `2b13c7d8…`)이고 원본은 `/usr/local/sbin/agent-runner.pre-m0`(sha256 `8c3866ee…`)에 있다. 캐시는 `/srv/aigate/cache/npm/8ced1f8a875690de7d454ef1809c16da1cc4e1b35cd2d958a6bf5cfa85182563/`(film-cam 락파일 해시 하나, 약 414MB). 이 락파일과 해시가 다른 프로젝트·락파일에는 아무 영향이 없다.
+**되돌리기:** 에이전트 VM에서 `sudo cp -p /usr/local/sbin/agent-runner.pre-m0 /usr/local/sbin/agent-runner` (실행 중 작업이 없을 때). 캐시는 `sudo rm -rf /srv/aigate/cache`로 지운다.
+**남은 M0 단계:** 같은 요청(작업 4)을 `node_modules`가 있는 환경에서 제출해 에이전트가 스스로 `tsc`와 `jest`를 돌려 보고 첫 제출에 게이트를 통과하는지 본다(가설의 직접 증거).
