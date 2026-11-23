@@ -15,3 +15,16 @@ REVIEW_OUT_MAX=65536
 CLAUDE_REVIEW_ARGS=(-p --tools "" --strict-mcp-config --permission-prompts none --no-session-persistence)
 # Codex: non-interactive, read-only sandbox, no saved session; the prompt is read from stdin ("-").
 CODEX_REVIEW_ARGS=(exec --skip-git-repo-check --sandbox read-only --ephemeral --color never -)
+# Dependency staging (docs/63). The wrapper has these defaults built in, so an existing /etc/agent-runner.conf needs no change;
+# set a line here only to override. The caller (orchd) can never change any of them.
+#CACHE_ROOT=/srv/aigate/cache/npm   # one dir per sha256 of package-lock.json, written by stage-store
+#STAGE_MAX=1073741824               # stage-store: largest accepted tar (bytes)
+#STAGE_MAX_ENTRIES=500000           # stage-store: most tar members
+#STAGE_MIN_FREE_KB=5242880          # stage-store and `prepare ... deps` refuse below this much free disk (5 GiB)
+#STAGE_INSTALL_TIMEOUT=600          # seconds for `npm ci --offline`
+#STAGE_KEEP=3                       # cache dirs kept (newest by mtime)
+#STAGE_PLATFORM_OS=linux            # optional native packages for this platform must be installed (else failed:optional_missing)
+#STAGE_PLATFORM_CPU=x64
+#STAGE_PLATFORM_LIBC=glibc
+#NPM_BIN=npm
+#NODE_BIN=node
