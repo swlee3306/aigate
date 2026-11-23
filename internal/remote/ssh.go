@@ -493,6 +493,7 @@ stage-build)
 	sfail() { printf 'AIGATE-STAGE1-FAIL\ncode=%s\n' "$1"; exit 0; }
 	stage_detect_js='const fs=require("fs");try{const d=process.argv[1];const pj=JSON.parse(fs.readFileSync(d+"/package.json","utf8"));const lk=JSON.parse(fs.readFileSync(d+"/package-lock.json","utf8"));const pre="https://registry.npmjs.org/";let bad=!pj||typeof pj!=="object"||pj.workspaces!==undefined||(lk.lockfileVersion!==2&&lk.lockfileVersion!==3)||!lk.packages||typeof lk.packages!=="object";const odd=v=>typeof v==="string"&&/^(file:|git\+|git:|github:|link:)/.test(v);const off=v=>v!==undefined&&!(typeof v==="string"&&v.startsWith(pre));if(!bad){for(const [k,e] of Object.entries(lk.packages)){if(!e||typeof e!=="object"){bad=true;break}if(e.link===true||odd(e.version)||odd(e.resolved)){bad=true}if(k!==""&&off(e.resolved)){bad=true}if(k===""&&e.workspaces!==undefined){bad=true}}}const walk=o=>{for(const e of Object.values(o||{})){if(odd(e.version)||odd(e.resolved)||off(e.resolved)){bad=true}if(e.dependencies){walk(e.dependencies)}}};if(!bad){walk(lk.dependencies)}process.exit(bad?10:0)}catch(e){process.exit(10)}'
 	mkdir "$d/in" || exit 3
+	git --git-dir="$repo" cat-file -e "$sha^{commit}" 2>/dev/null || exit 5   # not in the repo: an infrastructure error, not no_lockfile
 	git --git-dir="$repo" show "$sha:package.json" > "$d/in/package.json" 2>/dev/null || sfail no_lockfile
 	git --git-dir="$repo" show "$sha:package-lock.json" > "$d/in/package-lock.json" 2>/dev/null || sfail no_lockfile
 	command -v node >/dev/null 2>&1 || sfail build_failed

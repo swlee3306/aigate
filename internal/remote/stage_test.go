@@ -357,6 +357,19 @@ func TestStageBuildWrapperValidatesItsArguments(t *testing.T) {
 	}
 }
 
+// a commit that is not in the bare repo is an infrastructure error (exit 5), never the fixed code no_lockfile
+func TestStageBuildMissingCommitIsNotNoLockfile(t *testing.T) {
+	f := newStageFixture(t)
+	f.commitProject(t, map[string]string{"package.json": "{}", "package-lock.json": lockOK})
+	var w bytes.Buffer
+	_, _, err := f.ex.StageBuild(context.Background(), strings.Repeat("a", 40), &w)
+	var se *StageError
+	if err == nil || errors.As(err, &se) || !strings.Contains(err.Error(), "exit 5") {
+		t.Fatalf("err %v", err)
+	}
+	f.noTempDirs(t)
+}
+
 func TestStageBuildRejectsABadSHAClientSide(t *testing.T) {
 	f := newStageFixture(t)
 	var w bytes.Buffer
