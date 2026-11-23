@@ -34,6 +34,9 @@ var (
 	stageCodeRE = regexp.MustCompile(`^(no_lockfile|unsupported|build_failed|too_large)$`)
 )
 
+// errStageEOF marks a reply that ended early: the process has usually died, and its exit status says why.
+var errStageEOF = errors.New("reply ended early")
+
 // StageError is a build the VM reported as failed, with one of the fixed codes
 // no_lockfile, unsupported, build_failed, too_large.
 type StageError struct{ Code string }
@@ -78,22 +81,33 @@ func (e *SSH) StageBuild(ctx context.Context, sha string, w io.Writer) (lock str
 	}
 	lock, size, perr := ParseStageStream(out, w, stageMax)
 	if perr != nil {
+		if errors.Is(perr, errStageEOF) {
+			// the stream ended: ssh has exited or is about to, and its status and stderr explain it better
+			if werr := c.Wait(); werr != nil {
+				return "", 0, e.exitError(cctx, werr, stderr)
+			}
+			return "", 0, perr
+		}
 		cancel() // stop the VM side, then reap
 		_ = c.Wait()
 		return "", 0, perr
 	}
 	if err := c.Wait(); err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) && cctx.Err() == nil {
-			kind := "remote command failed"
-			if ee.ExitCode() == 255 {
-				kind = "ssh connection failed"
-			}
-			return "", 0, fmt.Errorf("%s (exit %d): %s", kind, ee.ExitCode(), clip(stderr.b.Bytes()))
-		}
-		return "", 0, fmt.Errorf("ssh: %w", err)
+		return "", 0, e.exitError(cctx, err, stderr)
 	}
 	return lock, size, nil
+}
+
+func (e *SSH) exitError(cctx context.Context, err error, stderr *capBuf) error {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && cctx.Err() == nil {
+		kind := "remote command failed"
+		if ee.ExitCode() == 255 {
+			kind = "ssh connection failed"
+		}
+		return fmt.Errorf("%s (exit %d): %s", kind, ee.ExitCode(), clip(stderr.b.Bytes()))
+	}
+	return fmt.Errorf("ssh: %w", err)
 }
 
 // ParseStageStream reads one stage-build reply from r and copies the tar payload to w as it arrives. It
@@ -107,7 +121,7 @@ func ParseStageStream(r io.Reader, w io.Writer, max int64) (lock string, size in
 		for sb.Len() <= 128 {
 			c, err := br.ReadByte()
 			if err != nil {
-				return "", errors.New("malformed stage reply: short header")
+				return "", fmt.Errorf("malformed stage reply: short header: %w", errStageEOF)
 			}
 			if c == '\n' {
 				return sb.String(), nil
@@ -158,7 +172,7 @@ func ParseStageStream(r io.Reader, w io.Writer, max int64) (lock string, size in
 	got, err := io.CopyN(w, br, n)
 	if err != nil {
 		if err == io.EOF {
-			return "", 0, fmt.Errorf("malformed stage reply: truncated payload (%d of %d bytes)", got, n)
+			return "", 0, fmt.Errorf("malformed stage reply: truncated payload (%d of %d bytes): %w", got, n, errStageEOF)
 		}
 		return "", 0, fmt.Errorf("stage payload: %w", err)
 	}
