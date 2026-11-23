@@ -317,15 +317,31 @@ func (e *SSH) call(ctx context.Context, remote string, stdin io.Reader, maxOut, 
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ctx.Err() == nil {
-			kind := "remote command failed"
-			if ee.ExitCode() == 255 {
-				kind = "ssh connection failed"
-			}
-			return nil, fmt.Errorf("%s (exit %d): %s", kind, ee.ExitCode(), clip(stderr.b.Bytes()))
+			return nil, newExitError(ee.ExitCode(), stderr.b.Bytes())
 		}
 		return nil, fmt.Errorf("ssh: %w", err)
 	}
 	return stdout.b.Bytes(), nil
+}
+
+// ExitError is a remote command that ended with a non-zero status (or ssh itself failing, status 255). Its text is
+// the same as before it became a type; callers that must tell the wrapper's own exit codes apart (docs/63: 2 =
+// "command not allowed", 6 = no disk) use errors.As.
+type ExitError struct {
+	Code   int
+	Stderr string // clipped, untrusted
+}
+
+func newExitError(code int, stderr []byte) *ExitError {
+	return &ExitError{Code: code, Stderr: clip(stderr)}
+}
+
+func (e *ExitError) Error() string {
+	kind := "remote command failed"
+	if e.Code == 255 {
+		kind = "ssh connection failed"
+	}
+	return fmt.Sprintf("%s (exit %d): %s", kind, e.Code, e.Stderr)
 }
 
 // capBuf keeps at most max bytes. With a cancel func (stdout) one byte more

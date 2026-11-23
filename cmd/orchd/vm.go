@@ -42,7 +42,9 @@ type vmFlags struct {
 	PruneMax                                                   int
 	BaseCache                                                  bool
 	BaseCacheTTL                                               time.Duration
-	ReportDir, GateHome                                        string
+	// AgentStage is --agent-stage (docs/63): "off" (default) or "auto".
+	AgentStage          string
+	ReportDir, GateHome string
 	// Publishing (all optional; none given = local-only, nothing is pushed).
 	// live is the policy in force (nil without --policy); limits come from it.
 	live *policy.Live
@@ -128,6 +130,8 @@ func (v *vmFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&v.BaseCache, "base-cache", true,
 		"reuse clean base-commit check output from earlier tasks on the same base (key: repo, base SHA, check request, gate build, test VM image)")
 	fs.DurationVar(&v.BaseCacheTTL, "base-cache-ttl", 24*time.Hour, "how long a cached base result stays valid")
+	fs.StringVar(&v.AgentStage, "agent-stage", envOr("ORCHD_AGENT_STAGE", steps.StageOff),
+		"install the project's npm dependencies into the agent's workspace before the agent runs (docs/63): off or auto; off changes nothing, and the agent VM's agent-runner must be reinstalled before auto is useful")
 	fs.BoolVar(&v.AllowPublishWithoutRestore, "allow-publish-without-restore", false,
 		"allow --restore-each-job=false together with publishing (a check can then leave a process that forges the next task's results)")
 }
@@ -141,6 +145,14 @@ func (v *vmFlags) enabled() bool {
 		}
 	}
 	return false
+}
+
+// agentStageMode is the effective --agent-stage value.
+func (v *vmFlags) agentStageMode() string {
+	if v.AgentStage == "" {
+		return steps.StageOff
+	}
+	return v.AgentStage
 }
 
 // validate refuses a half-specified VM configuration.
@@ -165,6 +177,15 @@ func (v *vmFlags) validate() error {
 		return errors.New("--agent-timeout must be positive")
 	}
 	return nil
+}
+
+// checkAgentStage refuses a --agent-stage value other than off or auto (an empty value is off). It runs
+// whether or not the VM flags are given: a typo must not pass silently.
+func (v *vmFlags) checkAgentStage() error {
+	if v.AgentStage == "" || v.AgentStage == steps.StageOff || v.AgentStage == steps.StageAuto {
+		return nil
+	}
+	return fmt.Errorf("--agent-stage must be %q or %q, got %q", steps.StageOff, steps.StageAuto, v.AgentStage)
 }
 
 // publishConfigured reports whether any publishing flag is set.
@@ -234,6 +255,7 @@ func (v *vmFlags) provider(st *store.Store, dbPath string) (api.StepProvider, er
 	cfg := steps.DefaultConfig()
 	cfg.Agent, cfg.Test = agent, test
 	cfg.AgentTimeout, cfg.RestoreEachJob = v.AgentTimeout, v.RestoreEachJob
+	cfg.AgentStage = v.AgentStage
 	cfg.ReportDir, cfg.GateHome = reportDir, gateHome
 	cfg.Policy = v.live
 	if v.BrokerSocket != "" {
@@ -414,6 +436,7 @@ func (v *vmFlags) describe(db string, concurrency int) []string {
 		fmt.Sprintf("concurrency %d, agent timeout %s", concurrency, v.AgentTimeout),
 		fmt.Sprintf("restore test VM before each job: %t", v.RestoreEachJob),
 		fmt.Sprintf("base result cache: %t (ttl %s)", v.BaseCache, v.BaseCacheTTL),
+		"agent dependency staging: " + v.agentStageMode(),
 		fmt.Sprintf("prune old restore volumes after a restore: %t (max %d per restore)", v.PruneRestoreVolumes, v.PruneMax),
 		"publish allowlist: " + allow + " (source: " + source + ")",
 	}

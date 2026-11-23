@@ -115,6 +115,10 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, "orchd:", err)
 		return 2
 	}
+	if err := vf.checkAgentStage(); err != nil {
+		fmt.Fprintln(os.Stderr, "orchd:", err)
+		return 2
+	}
 	if err := checkBrokerFlag(cfg.BrokerSocket); err != nil {
 		fmt.Fprintln(os.Stderr, "orchd:", err)
 		return 2

@@ -113,6 +113,9 @@ type AgentVM struct {
 	MaxBytes   int64
 	// FetchTimeout bounds the git fetch (default 5m).
 	FetchTimeout time.Duration
+	// StageStoreTimeout and DepsTimeout override the staging call limits (StageStoreTimeout, DepsPrepareTimeout;
+	// Grace is added); zero keeps the defaults. For tests.
+	StageStoreTimeout, DepsTimeout time.Duration
 }
 
 func (a *AgentVM) ssh() (*remote.SSH, error) {
@@ -144,23 +147,39 @@ func (a *AgentVM) Prepare(ctx context.Context, task, repo, baseSHA string) error
 	if err != nil {
 		return err
 	}
-	path, cleanup, err := remote.MakeBundle(repo, []string{baseSHA})
+	f, cleanup, err := openBundle(repo, baseSHA)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
+	return a.prepareCall(ctx, ex, task, baseSHA, f)
+}
+
+// openBundle makes the git bundle of baseSHA (size-checked against PrepareMaxBytes) and opens it.
+func openBundle(repo, baseSHA string) (*os.File, func(), error) {
+	path, cleanup, err := remote.MakeBundle(repo, []string{baseSHA})
+	if err != nil {
+		return nil, nil, err
+	}
 	st, err := os.Stat(path)
 	if err != nil {
-		return err
+		cleanup()
+		return nil, nil, err
 	}
 	if st.Size() > PrepareMaxBytes {
-		return fmt.Errorf("vm: bundle is %d bytes, over the %d byte limit", st.Size(), PrepareMaxBytes)
+		cleanup()
+		return nil, nil, fmt.Errorf("vm: bundle is %d bytes, over the %d byte limit", st.Size(), PrepareMaxBytes)
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		cleanup()
+		return nil, nil, err
 	}
-	defer f.Close()
+	return f, func() { f.Close(); cleanup() }, nil
+}
+
+// prepareCall is the plain `prepare <task>` call with the bundle f.
+func (a *AgentVM) prepareCall(ctx context.Context, ex *remote.SSH, task, baseSHA string, f io.Reader) error {
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute+graceOf(a.Grace))
 	defer cancel()
 	out, err := ex.Call(cctx, "prepare "+task, f, 256, 512)

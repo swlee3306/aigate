@@ -2238,3 +2238,15 @@ README.md, docs/install.md
 **재시도 규칙.** `truncated`·`json_invalid`·`empty`면 같은 요청을 **한 번** 더 부른다(`truncated`는 상한 `min(2 x openai.max_output_tokens, 4000)`; 설정값이 이미 4000 이상이면 재시도 없음). `shape`·`refusal`은 재시도 없음. 시도마다 시간당 리뷰 제한과 주간 예산을 따로 쓰므로 **실패하는 리뷰는 모델 비용이 최대 두 배**다. 둘째가 제한·예산에 막히면 `rate_limited`/`budget_exceeded`가 나가고 첫 실패의 이유는 로그에 남는다. orchd가 받는 오류 코드는 그대로 `bad_review`다.
 **시간.** `review_mr` op 제한(85초)은 그대로다. 재시도는 남은 시간에서 10초를 뺀 만큼만(최대 60초) 쓰고, 10초도 안 남으면 재시도하지 않는다.
 **변하지 않는 것.** 설정 키, 프롬프트·스키마, 허용 API·호스트, 게시되는 댓글, diagnose(`diagnose_base`)의 동작. broker만 교체하면 되고 orchd·DB 변경은 없다. 롤백은 직전 broker 바이너리 복원.
+
+## 29. 에이전트 의존성 준비: `--agent-stage=off|auto` (docs/63, M2, **아직 서버에서 실행하지 않음**)
+
+orchd가 에이전트를 돌리기 전에 프로젝트의 npm 의존성을 에이전트 작업 공간에 미리 설치해 두게 하는 플래그다(원인과 설계는 docs/63, 구현 결과는 docs/35의 "M2" 절).
+
+- **기본은 `off`** (`--agent-stage` 생략과 같다; 환경 변수 `ORCHD_AGENT_STAGE`도 같은 값을 받고, 플래그가 이긴다). `off`이면 orchd는 에이전트 래퍼의 새 명령(`stage-have`, `stage-store`, `prepare <task> deps <h>`)을 **한 번도 부르지 않고** `prepare` 단계의 이벤트 문구도 예전 그대로(`agent vm prepared`)다. `off`/`auto` 이외의 값은 시작할 때 거절한다(종료 코드 2, DB·소켓을 만들기 전).
+- **`auto`로 켜기 전에 반드시** 운영 에이전트 VM의 `agent-runner`를 이 저장소의 `infra/agent-runner/agent-runner`(M1)로 다시 설치해야 한다(`infra/agent-runner/install.sh`, README의 절차). **이 재설치는 M3이고 M2에서는 하지 않았다.** 옛 래퍼에 `auto`를 켜도 작업은 깨지지 않는다: 새 명령은 "command not allowed"(종료 코드 2)로 거절되고, orchd는 인자 없는 `prepare`로 한 번 다시 보낸 뒤 작업 이벤트에 `deps: skipped(old_wrapper)`를 남긴다(다만 아무 이득이 없다).
+- **켜기:** orchd 서비스 유닛에 `--agent-stage=auto`를 더하고 orchd를 다시 시작한다(비종료 작업이 없을 때). **끄기/롤백:** 플래그를 지우거나 `off`로 바꾸고 다시 시작한다. 에이전트 VM에 쌓인 캐시(`/srv/aigate/cache/npm`)와 작업 공간은 그대로 두어도 무해하다.
+- **작업 상세에서 보기:** `auto`에서 `prepare`를 마친 작업의 단계 기록에 `agent vm prepared | deps: ok` 또는 `deps: skipped(<사유>)` / `deps: failed(<사유>)`가 남고, 작업 상세에 `의존성 준비: 성공/건너뜀(사유)/실패(사유)` 한 줄이 보인다. 사유 코드는 고정 집합이다: `no_lockfile`, `unsupported`, `disk`, `build_failed`, `transfer_failed`, `install_failed`, `integrity`, `optional_missing`, `no_cache`, `hash_mismatch`, `no_node`, `old_wrapper`, `too_large`, `stage_error`. npm·ssh의 원문 출력은 이벤트에 들어가지 않는다(orchd 로그에는 짧은 오류가 남는다).
+- **실패해도 작업은 계속된다.** 의존성 준비가 어떤 이유로 실패하든(레지스트리 장애, 시간 초과, 디스크 부족, 시험 VM이 다른 검증에 쓰이는 중…) 작업은 의존성 없는 평범한 `prepare`로 이어서 진행되고 위 이벤트만 남는다.
+- **시간.** 캐시가 이미 있으면 `stage-have`와 `prepare ... deps` 호출뿐이다(`npm ci --offline`, 맥에서 약 11초·M0의 에이전트 VM에서 약 43초). 해당 락파일의 첫 작업은 시험 VM 복원(약 1분)과 캐시 만들기·전송이 더해진다. `prepare ... deps` 호출의 상한은 20분 + 60초(평범한 `prepare`의 10분 + 래퍼의 설치 제한 600초)이고, 넘으면 평범한 `prepare`로 대신한다.
+- **시험 VM을 쓴다.** 캐시를 만들 때 orchd는 검증이 쓰는 것과 같은 시험 VM(같은 잠금)을 쓴다. `--concurrency`가 1이면 겹치지 않고, 2 이상이면 다른 작업의 검증이 끝나길 최대 2분 기다린 뒤 포기하고 의존성 없이 진행한다.

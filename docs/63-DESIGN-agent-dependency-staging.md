@@ -107,6 +107,7 @@ M0는 에이전트 VM을 수동으로 바꾸는 일이라 **별도 승인**을 �
 - **M1** 래퍼 두 개(`agent-runner`의 새 명령, 검사 쪽 `stage-build`) + 시험(가짜 npm과 임시 폴더로 래퍼를 직접 실행하는 셸 시험, 압축 해제 거부 시험, 무결성 실패 시험)
   - (2026-11-23 기록) **M1 구현 완료**(브랜치 `impl/stage-m1`, 병합·반영 전): 두 래퍼와 Go 쪽 `StageBuild`·틀 파서, 시험. 상세와 설계와 다른 점은 docs/35 마지막 절. **미룬 것**: orchd 쪽(`AgentVM.StageHave/StageStore/Prepare(..., deps)`, `steps.prepare`, 두 ssh의 스트림 연결, `--agent-stage`, 이벤트 기록, 옛 래퍼 재시도)은 M2; 운영 에이전트 VM의 래퍼 교체(M0 실험본 대체)와 콘솔 표시는 M3; 실제 VM·레지스트리 검증은 하지 못했다. M2가 알아둘 것: `prepare ... deps`는 설치가 최대 600초라 orchd의 prepare 호출 제한(현재 10분+Grace)을 넘길 수 있다.
 - **M2** orchd 단계(`prepare`)와 스트리밍, 이벤트 기록, `--agent-stage` 플래그, 단위·통합 시험(가짜 VM)
+  - (2026-11-23 기록) **M2 구현 완료**(브랜치 `impl/stage-m2`, 병합·반영 전): `AgentVM.StageHave/StageStore/PrepareDeps`, `steps.prepare`의 자동 모드(락파일 해시, 두 ssh를 `io.Pipe`로 이은 스트림, 옛 래퍼 재시도, 이벤트 `deps:`), `--agent-stage=off|auto`(기본 `off`), 작업 상세의 읽기 전용 한 줄, 시험(가짜 VM + 진짜 래퍼). 상세와 설계와 다른 점은 docs/35 마지막 절, 사용법은 docs/10 29장. **M3에 남은 것**: 운영 에이전트 VM의 `agent-runner` 재설치(M0 실험본 교체, 캐시 소유자 확인), orchd 반영과 `auto`로 켜기, 실제 VM·레지스트리·두 VM 사이 전송의 실측(처리량, 시험 VM의 npm 버전과 `--libc`, 하드 링크가 있는 실제 캐시가 `stage-store`를 통과하는지, film-cam 락파일의 `unsupported` 판별), 중단 뒤 시험 VM에 남는 임시 폴더 확인.
 - **M3** 콘솔 표시, 운영 문서, 반영(에이전트 VM 래퍼 재설치 포함, 기본 `off`로 먼저), 이후 `auto`로 켜기
 - **M4** 후속(별도 설계): go·python, 게이트 실패 되먹임(보조 안전망), 저장소 지침 파일(`CLAUDE.md`)로 규약을 한 번만 적기
 

@@ -165,6 +165,11 @@ type Config struct {
 	// on the parent PR (docs/46): "started" when the new task is created and
 	// "pr" when its Draft PR is. Best effort. Nil: never.
 	Notice Noticer
+	// AgentStage is docs/63's dependency staging: StageOff ("" too, the default) prepares exactly as before and
+	// never calls the agent wrapper's staging commands; StageAuto installs the project's npm dependencies into
+	// the agent's workspace before the agent runs, best effort (see stage.go). Auto needs an Agent that
+	// implements the staging calls (*vm.AgentVM does).
+	AgentStage string
 }
 
 // DefaultConfig returns a Config with the documented defaults.
@@ -203,6 +208,11 @@ type Provider struct {
 	notices       sync.WaitGroup
 	// docs/47: one repair check-and-create at a time (repair.go).
 	repairMu sync.Mutex
+	// docs/63 (stage.go): lockfiles known to be unusable, and the limits tests shorten (zero: the defaults).
+	stageMu       sync.Mutex
+	stageBad      map[string]string
+	stageLockWait time.Duration
+	stageBudget   time.Duration
 }
 
 // NewProvider validates cfg and fills the defaults.
@@ -224,6 +234,14 @@ func NewProvider(st *store.Store, cfg Config) (*Provider, error) {
 	}
 	if cfg.Gate == nil {
 		cfg.Gate = gate.Run
+	}
+	if !ValidStageMode(cfg.AgentStage) {
+		return nil, fmt.Errorf("steps: AgentStage must be %q or %q, got %q", StageOff, StageAuto, cfg.AgentStage)
+	}
+	if cfg.AgentStage == StageAuto {
+		if _, ok := cfg.Agent.(stageDriver); !ok {
+			return nil, errors.New("steps: AgentStage auto needs an agent driver with the dependency staging calls")
+		}
 	}
 	if cfg.Policy != nil {
 		if _, ok := cfg.Publisher.(Planner); !ok {
@@ -342,6 +360,9 @@ func (p *Provider) prepare(ctx context.Context, t store.Task) (machine.Outcome, 
 	base, err := gitx.ResolveAt(t.Repo, t.Base)
 	if err != nil {
 		return machine.Outcome{}, fmt.Errorf("resolve base: %w", err)
+	}
+	if p.stageAuto() {
+		return p.prepareStaged(ctx, t, base)
 	}
 	if err := p.cfg.Agent.Prepare(ctx, taskID(t), t.Repo, base); err != nil {
 		return machine.Outcome{}, fmt.Errorf("prepare agent vm: %w", err)

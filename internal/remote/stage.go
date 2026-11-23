@@ -54,6 +54,19 @@ func (e *StageError) Error() string { return "stage-build failed: " + e.Code }
 //
 // or AIGATE-STAGE1-FAIL\ncode=<fixed code>\n, and nothing after either.
 func (e *SSH) StageBuild(ctx context.Context, sha string, w io.Writer) (lock string, size int64, err error) {
+	return e.StageBuildFor(ctx, sha, "", w)
+}
+
+// ErrStageLockMismatch means the VM built the cache of a different package-lock.json than the caller expected.
+var ErrStageLockMismatch = errors.New("stage-build: the VM's lockfile hash differs from the expected one")
+
+// StageBuildFor is StageBuild that also checks the lock the VM reports against wantLock (when not empty) as
+// soon as the header arrives, BEFORE any payload byte reaches w: a mismatch fails with ErrStageLockMismatch and
+// nothing is written. The orchestrator uses it so that a cache is never stored under a hash it was not built for.
+func (e *SSH) StageBuildFor(ctx context.Context, sha, wantLock string, w io.Writer) (lock string, size int64, err error) {
+	if wantLock != "" && !stageLockRE.MatchString(wantLock) {
+		return "", 0, fmt.Errorf("remote: %q is not a lockfile hash", wantLock)
+	}
 	if !shaRE.MatchString(sha) {
 		return "", 0, fmt.Errorf("remote: %q is not a full commit id", sha)
 	}
@@ -79,7 +92,7 @@ func (e *SSH) StageBuild(ctx context.Context, sha string, w io.Writer) (lock str
 	if err := c.Start(); err != nil {
 		return "", 0, fmt.Errorf("ssh: %w", err)
 	}
-	lock, size, perr := ParseStageStream(out, w, stageMax)
+	lock, size, perr := parseStageStream(out, w, stageMax, wantLock)
 	if perr != nil {
 		if errors.Is(perr, errStageEOF) {
 			// the stream ended: ssh has exited or is about to, and its status and stderr explain it better
@@ -101,11 +114,7 @@ func (e *SSH) StageBuild(ctx context.Context, sha string, w io.Writer) (lock str
 func (e *SSH) exitError(cctx context.Context, err error, stderr *capBuf) error {
 	var ee *exec.ExitError
 	if errors.As(err, &ee) && cctx.Err() == nil {
-		kind := "remote command failed"
-		if ee.ExitCode() == 255 {
-			kind = "ssh connection failed"
-		}
-		return fmt.Errorf("%s (exit %d): %s", kind, ee.ExitCode(), clip(stderr.b.Bytes()))
+		return newExitError(ee.ExitCode(), stderr.b.Bytes())
 	}
 	return fmt.Errorf("ssh: %w", err)
 }
@@ -115,6 +124,11 @@ func (e *SSH) exitError(cctx context.Context, err error, stderr *capBuf) error {
 // max, fewer or more payload bytes than declared, or anything after the payload. A failure frame yields a
 // *StageError. The payload goes to w only after the header validated.
 func ParseStageStream(r io.Reader, w io.Writer, max int64) (lock string, size int64, err error) {
+	return parseStageStream(r, w, max, "")
+}
+
+// parseStageStream is ParseStageStream with an optional expected lock, checked before the payload is copied.
+func parseStageStream(r io.Reader, w io.Writer, max int64, wantLock string) (lock string, size int64, err error) {
 	br := bufio.NewReaderSize(r, 4096)
 	line := func() (string, error) {
 		var sb strings.Builder
@@ -156,6 +170,9 @@ func ParseStageStream(r io.Reader, w io.Writer, max int64) (lock string, size in
 	lock, ok := strings.CutPrefix(ll, "lock=")
 	if !ok || !stageLockRE.MatchString(lock) {
 		return "", 0, errors.New("malformed stage reply: bad lock")
+	}
+	if wantLock != "" && lock != wantLock {
+		return "", 0, ErrStageLockMismatch
 	}
 	sl, err := line()
 	if err != nil {

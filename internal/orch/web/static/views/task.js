@@ -167,6 +167,30 @@ export function agentTailBlock(t, steps) {
   ]);
 }
 
+// --- dependency staging (docs/63): one read-only line from the prepare step's note ----
+
+// The reason codes the server may name (fixed set; an unknown code is not shown).
+const DEPS_CODES = new Set(['no_lockfile', 'unsupported', 'disk', 'build_failed', 'transfer_failed', 'install_failed',
+  'integrity', 'optional_missing', 'no_cache', 'hash_mismatch', 'no_node', 'old_wrapper', 'too_large', 'stage_error']);
+const DEPS_NOTE_RE = /(?:^|\| )deps: (ok|skipped|failed)(?:\(([a-z_]{1,32})\))?$/;
+
+// depsLine: '의존성 준비: 성공' / '건너뜀(<코드>)' / '실패(<코드>)', or null when the task has no such note (staging
+// off, an older server, a task that has not been prepared). The LAST agent_running step with the note wins (a
+// retried prepare writes a new one). Text only.
+export function depsLine(steps) {
+  if (!Array.isArray(steps)) return null;
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const s = steps[i];
+    if (!s || typeof s !== 'object' || s.state !== 'agent_running' || typeof s.note !== 'string' || s.note.length > 300) continue;
+    const m = DEPS_NOTE_RE.exec(s.note);
+    if (!m) continue;
+    const word = m[1] === 'ok' ? '성공' : m[1] === 'skipped' ? '건너뜀' : '실패';
+    const code = m[1] !== 'ok' && m[2] && DEPS_CODES.has(m[2]) ? '(' + m[2] + ')' : '';
+    return el('p', { class: 'note', 'data-section': 'deps' }, '의존성 준비: ' + word + code);
+  }
+  return null;
+}
+
 // --- merge request (Draft MR on GitLab or Draft PR on GitHub, made by the broker after publish) ----
 
 // Why a merge request failed, by the server's fixed code. Unknown or hostile
@@ -475,6 +499,7 @@ export function renderTask(data, extras) {
     act.msg ? el('p', { class: ['note', act.msg.kind === 'ok' ? 'ok' : 'err'], role: act.msg.kind === 'ok' ? 'status' : 'alert', 'data-focus-key': 'act-msg' }, act.msg.text) : null,
     mrBlock(t, extras),
     el('div', { class: ['sec', 'ui-section'] }, [el('h2', {}, '시간 분포'), renderTimeline(data && data.steps, { now: extras.now })]),
+    depsLine(data && data.steps),
     reason,
     agentTailBlock(t, data && data.steps),
     el('div', { class: ['sec', 'ui-section'] }, [el('h2', {}, '요청 내용'), requestBlock(t.prompt)]),
