@@ -311,6 +311,7 @@ stage_deps_run() {
 	wd=$!
 	wait "$pid"; rc=$?
 	kill -s KILL -- "-$wd" >/dev/null 2>&1
+	{ wait "$wd"; } 2>/dev/null   # reap it here so bash does not print "Killed" on our stderr
 	kill -s KILL -- "-$pid" >/dev/null 2>&1    # stragglers
 	set +m
 	# a cache that cannot serve the install is marked incomplete, so the next stage-have asks for it again (docs/63 section 6)
