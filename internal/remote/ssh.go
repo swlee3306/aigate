@@ -458,6 +458,7 @@ func parseReply(b []byte, adapter string, resultMax, tailMax int) (gate.CheckOut
 // dir under $3, run setup then the command with output bounded to the last
 // $9 bytes, a hard timeout that kills the process group, and the result file
 // read through head -c limit+1; reply with the frame parseReply checks.
+// stage-build (docs/63): see StageBuild in stage.go.
 const wrapper = `set -m
 mode=$1
 case $mode in
@@ -472,6 +473,53 @@ prep)
 	git -C "$repo" fetch -q --no-tags "$tmp/b" 'refs/aigate/*:refs/aigate/*' >&2 || exit 4
 	for s in "$@"; do git -C "$repo" cat-file -e "$s^{commit}" || exit 5; done
 	echo AIGATE-PREP-OK
+	exit 0
+	;;
+stage-build)
+	# docs/63: build the npm cache of the lockfile at commit $5 (already in the bare repo $2) in a CLEAN temp dir under $3
+	# and reply with the frame StageBuild parses. Failures are framed (exit 0); only infrastructure problems exit non-zero.
+	repo=$2 work=$3 rid=$4 sha=$5 smax=$6 stmo=$7
+	[[ $sha =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || exit 2
+	[[ $rid =~ ^[0-9a-f]{16}$ ]] || exit 2
+	[[ $smax =~ ^[0-9]{1,10}$ ]] && [[ $stmo =~ ^[0-9]{1,5}$ ]] || exit 2
+	# the caller may tighten the limits (tests do), never loosen them
+	STAGE_MAX=1073741824
+	STAGE_TIMEOUT=600
+	[ "$smax" -ge 1 ] && [ "$smax" -lt "$STAGE_MAX" ] && STAGE_MAX=$smax
+	[ "$stmo" -ge 1 ] && [ "$stmo" -lt "$STAGE_TIMEOUT" ] && STAGE_TIMEOUT=$stmo
+	umask 077
+	mkdir -p "$work" && d="$work/aigate-stage-$rid" && mkdir "$d" || exit 3
+	trap 'cd /; rm -rf "$d"' EXIT
+	sfail() { printf 'AIGATE-STAGE1-FAIL\ncode=%s\n' "$1"; exit 0; }
+	stage_detect_js='const fs=require("fs");try{const d=process.argv[1];const pj=JSON.parse(fs.readFileSync(d+"/package.json","utf8"));const lk=JSON.parse(fs.readFileSync(d+"/package-lock.json","utf8"));const pre="https://registry.npmjs.org/";let bad=!pj||typeof pj!=="object"||pj.workspaces!==undefined||(lk.lockfileVersion!==2&&lk.lockfileVersion!==3)||!lk.packages||typeof lk.packages!=="object";const odd=v=>typeof v==="string"&&/^(file:|git\+|git:|github:|link:)/.test(v);const off=v=>v!==undefined&&!(typeof v==="string"&&v.startsWith(pre));if(!bad){for(const [k,e] of Object.entries(lk.packages)){if(!e||typeof e!=="object"){bad=true;break}if(e.link===true||odd(e.version)||odd(e.resolved)){bad=true}if(k!==""&&off(e.resolved)){bad=true}if(k===""&&e.workspaces!==undefined){bad=true}}}const walk=o=>{for(const e of Object.values(o||{})){if(odd(e.version)||odd(e.resolved)||off(e.resolved)){bad=true}if(e.dependencies){walk(e.dependencies)}}};if(!bad){walk(lk.dependencies)}process.exit(bad?10:0)}catch(e){process.exit(10)}'
+	mkdir "$d/in" || exit 3
+	git --git-dir="$repo" show "$sha:package.json" > "$d/in/package.json" 2>/dev/null || sfail no_lockfile
+	git --git-dir="$repo" show "$sha:package-lock.json" > "$d/in/package-lock.json" 2>/dev/null || sfail no_lockfile
+	command -v node >/dev/null 2>&1 || sfail build_failed
+	node -e "$stage_detect_js" "$d/in" >/dev/null 2>&1 || sfail unsupported
+	if command -v sha256sum >/dev/null 2>&1; then lock=$(sha256sum < "$d/in/package-lock.json")
+	else lock=$(shasum -a 256 < "$d/in/package-lock.json"); fi
+	lock=${lock%% *}
+	[[ $lock =~ ^[0-9a-f]{64}$ ]] || sfail build_failed
+	: > "$d/in/user.empty" && : > "$d/in/global.empty" || exit 3
+	( cd "$d/in" && exec npm ci --ignore-scripts --no-audit --no-fund --os=linux --cpu=x64 --libc=glibc \
+		--userconfig "$d/in/user.empty" --globalconfig "$d/in/global.empty" \
+		--registry https://registry.npmjs.org/ --cache "$d/cache" ) > "$d/npm.out" 2>&1 < /dev/null &
+	pid=$!
+	( sleep "$STAGE_TIMEOUT"; : > "$d/to"; kill -s KILL -- "-$pid" ) >/dev/null 2>&1 < /dev/null &
+	wd=$!
+	wait "$pid"; rc=$?
+	kill -s KILL -- "-$wd" >/dev/null 2>&1
+	kill -s KILL -- "-$pid" >/dev/null 2>&1
+	if [ "$rc" -ne 0 ] || [ -e "$d/to" ] || [ ! -d "$d/in/node_modules" ]; then sfail build_failed; fi
+	[ -d "$d/cache" ] || sfail build_failed
+	tar -cf - -C "$d/cache" . 2>/dev/null | head -c "$((STAGE_MAX + 1))" > "$d/out.tar"
+	trc=${PIPESTATUS[0]}
+	size=$(wc -c < "$d/out.tar" | tr -d ' ')
+	[ "$size" -gt "$STAGE_MAX" ] && sfail too_large
+	{ [ "$trc" -ne 0 ] || [ "$size" -eq 0 ]; } && sfail build_failed
+	printf 'AIGATE-STAGE1\nlock=%s\nsize=%s\n' "$lock" "$size"
+	cat "$d/out.tar"
 	exit 0
 	;;
 run) ;;

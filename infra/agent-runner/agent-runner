@@ -7,6 +7,10 @@
 #   review <task> <claude|codex> stdin: review prompt (size-capped) -> the CLI in an EMPTY temp dir with no tools /
 #                             a read-only sandbox (docs/39); never reads the task workspace; bounded time and output
 #   upload-pack '/<task>'     git-upload-pack of exactly that task's workspace repo (read-only fetch by the orchestrator)
+#   stage-have <h>            is the npm cache for lockfile hash <h> stored? (docs/63)
+#   stage-store <h>           stdin: plain tar of an npm cache (size-capped, every member validated) -> CACHE_ROOT/<h>
+#   prepare <task> deps <h>   prepare, then (best effort, never fails the prepare) `npm ci --offline` from that cache
+# <h> is exactly 64 lowercase hex chars (sha256 of package-lock.json).
 # <task> is [0-9]{1,18}. Anything else exits 2 before any side effect. Nothing here connects to another machine
 # except the agent CLIs themselves (egress is limited by the VM firewall).
 # Settings live in a root-owned file (default /etc/agent-runner.conf, sourced); the caller cannot change them.
@@ -31,6 +35,19 @@ REVIEW_TIMEOUT=180      # seconds; the orchestrator cannot raise it
 REVIEW_OUT_MAX=65536    # stdout bytes; more is reported as overflow=1 with no output
 CLAUDE_REVIEW_ARGS=(-p --tools "" --strict-mcp-config --permission-prompts none --no-session-persistence)
 CODEX_REVIEW_ARGS=(exec --skip-git-repo-check --sandbox read-only --ephemeral --color never -)
+# dependency staging (docs/63); all tunable here only, never by the caller:
+CACHE_ROOT=/srv/aigate/cache/npm
+STAGE_MAX=1073741824            # stage-store: tar bytes (more is refused)
+STAGE_MAX_ENTRIES=500000        # stage-store: tar members
+STAGE_MIN_FREE_KB=5242880       # refuse to store / install below this much free disk (5 GiB)
+STAGE_INSTALL_TIMEOUT=600       # seconds for `npm ci --offline`
+STAGE_KEEP=3                    # cache dirs kept by stage-store
+STAGE_PLATFORM_OS=linux         # optional native packages must exist for this platform (docs/63 M0)
+STAGE_PLATFORM_CPU=x64
+STAGE_PLATFORM_LIBC=glibc
+STAGE_FREE_KB_OVERRIDE=         # test hook, only honoured when AGENT_RUNNER_CONF is set
+NPM_BIN=npm
+NODE_BIN=node
 GIT_NAME="agent-runner"
 GIT_EMAIL="agent-runner@localhost"
 if [ -r "$CONF" ]; then . "$CONF" || exit 5; fi
@@ -41,8 +58,11 @@ fail()   { echo "agent-runner: $1" >&2; exit "${2:-3}"; }
 # ---- parse and validate the requested command before touching anything ----
 cmd=${SSH_ORIGINAL_COMMAND-}
 case $cmd in *$'\n'* | *$'\r'* | *$'\t'* | '') reject ;; esac
-sub= task= agent=
+sub= task= agent= hash=
 if   [[ $cmd =~ ^prepare\ ([0-9]{1,18})$ ]];                 then sub=prepare task=${BASH_REMATCH[1]}
+elif [[ $cmd =~ ^prepare\ ([0-9]{1,18})\ deps\ ([0-9a-f]{64})$ ]]; then sub=prepare task=${BASH_REMATCH[1]} hash=${BASH_REMATCH[2]}
+elif [[ $cmd =~ ^stage-have\ ([0-9a-f]{64})$ ]];             then sub=stage-have hash=${BASH_REMATCH[1]}
+elif [[ $cmd =~ ^stage-store\ ([0-9a-f]{64})$ ]];            then sub=stage-store hash=${BASH_REMATCH[1]}
 elif [[ $cmd =~ ^collect-info\ ([0-9]{1,18})$ ]];            then sub=collect-info task=${BASH_REMATCH[1]}
 elif [[ $cmd =~ ^run\ ([0-9]{1,18})\ (claude|codex)$ ]];     then sub=run task=${BASH_REMATCH[1]} agent=${BASH_REMATCH[2]}
 elif [[ $cmd =~ ^review\ ([0-9]{1,18})\ (claude|codex)$ ]];  then sub=review task=${BASH_REMATCH[1]} agent=${BASH_REMATCH[2]}
@@ -160,6 +180,159 @@ review_cleanup() {
 	cd / && [ -n "$rv" ] && rm -rf "$rv"
 }
 
+# ---- dependency staging (docs/63) ----
+# Fixed node scripts; they read only the two JSON files named by their arguments and print nothing.
+# (internal/remote's stage-build mode holds a byte-identical copy of stage_detect_js; a test keeps them equal.)
+#   detect: exit 10 when the project is not supported (workspaces, non-registry resolved, link/file:/git+, lockfile v1)
+stage_detect_js='const fs=require("fs");try{const d=process.argv[1];const pj=JSON.parse(fs.readFileSync(d+"/package.json","utf8"));const lk=JSON.parse(fs.readFileSync(d+"/package-lock.json","utf8"));const pre="https://registry.npmjs.org/";let bad=!pj||typeof pj!=="object"||pj.workspaces!==undefined||(lk.lockfileVersion!==2&&lk.lockfileVersion!==3)||!lk.packages||typeof lk.packages!=="object";const odd=v=>typeof v==="string"&&/^(file:|git\+|git:|github:|link:)/.test(v);const off=v=>v!==undefined&&!(typeof v==="string"&&v.startsWith(pre));if(!bad){for(const [k,e] of Object.entries(lk.packages)){if(!e||typeof e!=="object"){bad=true;break}if(e.link===true||odd(e.version)||odd(e.resolved)){bad=true}if(k!==""&&off(e.resolved)){bad=true}if(k===""&&e.workspaces!==undefined){bad=true}}}const walk=o=>{for(const e of Object.values(o||{})){if(odd(e.version)||odd(e.resolved)||off(e.resolved)){bad=true}if(e.dependencies){walk(e.dependencies)}}};if(!bad){walk(lk.dependencies)}process.exit(bad?10:0)}catch(e){process.exit(10)}'
+#   optional: exit 11 when a lockfile package restricted by os/cpu/libc that matches THIS platform is missing from <dir>/node_modules
+stage_optional_js='const fs=require("fs");try{const [d,os,cpu,libc]=process.argv.slice(1);const lk=JSON.parse(fs.readFileSync(d+"/package-lock.json","utf8"));const ok=(l,v)=>{if(l===undefined){return true}if(!Array.isArray(l)){return false}let pos=false,allow=false;for(const x of l){if(typeof x!=="string"){return false}if(x.startsWith("!")){if(x.slice(1)===v){return false}}else{pos=true;if(x===v){allow=true}}}return pos?allow:true};let miss=false;for(const [k,e] of Object.entries(lk.packages||{})){if(k===""||!e||typeof e!=="object"){continue}if(e.os===undefined&&e.cpu===undefined&&e.libc===undefined){continue}if(!ok(e.os,os)||!ok(e.cpu,cpu)||!ok(e.libc,libc)){continue}if(!/^node_modules\//.test(k)||k.split("/").includes("..")||!fs.existsSync(d+"/"+k)){miss=true}}process.exit(miss?11:0)}catch(e){process.exit(11)}'
+
+sha256_of() { # prints the sha256 (64 hex) of a file; fails if it cannot
+	local o
+	if command -v sha256sum >/dev/null 2>&1; then o=$(sha256sum < "$1" 2>/dev/null) || return 1
+	elif command -v shasum >/dev/null 2>&1; then o=$(shasum -a 256 < "$1" 2>/dev/null) || return 1
+	else return 1; fi
+	o=${o%% *}
+	[[ $o =~ ^[0-9a-f]{64}$ ]] || return 1
+	printf '%s' "$o"
+}
+
+free_kb() { # free KiB on the filesystem of a directory; 0 when unknown (so the callers refuse)
+	local v
+	if [ -n "${AGENT_RUNNER_CONF-}" ] && [ -n "$STAGE_FREE_KB_OVERRIDE" ]; then v=$STAGE_FREE_KB_OVERRIDE   # test hook
+	else v=$(df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}'); fi
+	[[ $v =~ ^[0-9]{1,15}$ ]] || v=0
+	printf '%s' "$v"
+}
+
+nl=$'\n'
+# stage_validate <tar> <scratch dir>: every member must be a regular file or a directory with a safe name.
+# Sets stage_why on refusal. Works with GNU tar and bsdtar (type character of `tar -tv`, names of `tar -t`).
+stage_validate() {
+	local f=$1 sc=$2 n=0 name v nn nv bs='\'
+	stage_why=
+	tar -tf "$f" > "$sc/names" 2>/dev/null || { stage_why="not a readable tar"; return 1; }
+	tar -tvf "$f" > "$sc/verbose" 2>/dev/null || { stage_why="not a readable tar"; return 1; }
+	nn=$(wc -l < "$sc/names"); nv=$(wc -l < "$sc/verbose")
+	if [ "$((nn + 0))" -eq 0 ] || [ "$((nn + 0))" -ne "$((nv + 0))" ]; then stage_why="member listing inconsistent"; return 1; fi
+	exec 3< "$sc/names" 4< "$sc/verbose"
+	while IFS= read -r name <&3 && IFS= read -r v <&4; do
+		n=$((n + 1))
+		if [ "$n" -gt "$STAGE_MAX_ENTRIES" ]; then stage_why="too many members"; break; fi
+		if [ -z "$name" ] || [ "${#name}" -gt 4096 ]; then stage_why="member name empty or too long"; break; fi
+		case $name in
+		/*) stage_why="absolute member name"; break ;;
+		*"$bs"* | *[[:cntrl:]]*) stage_why="member name with a backslash or control character"; break ;;
+		esac
+		case "/$name/" in */../*) stage_why="member name with .."; break ;; esac
+		if ! [[ $v =~ ^[-d][rwxsStT-]{9}[[:space:]@+.] ]]; then stage_why="member that is not a regular file or directory"; break; fi
+		case $v in *" link to "* | *" -> "*) stage_why="link member"; break ;; esac
+		case $v in *"$name") ;; *) stage_why="member listing inconsistent"; break ;; esac
+	done
+	exec 3<&- 4<&-
+	[ -z "$stage_why" ]
+}
+
+# after extraction: nothing but plain files and directories, no hard-linked files, no newline in a name
+stage_postcheck() {
+	[ -z "$(find "$1" ! -type f ! -type d 2>/dev/null | head -n 1)" ] || return 1
+	[ -z "$(find "$1" -type f -links +1 2>/dev/null | head -n 1)" ] || return 1
+	[ -z "$(find "$1" -name "*$nl*" 2>/dev/null | head -n 1)" ] || return 1
+}
+
+stmp=
+stage_cleanup() {
+	trap - EXIT INT TERM HUP
+	[ -n "$stmp" ] && { chmod -R u+rwX "$stmp" 2>/dev/null; rm -rf "$stmp"; }
+}
+
+# keep the newest STAGE_KEEP complete cache dirs (by mtime), drop older ones and stale .tmp-* (> 1 hour)
+stage_prune() {
+	local p b n=0
+	set +f   # the wrapper runs with globbing off; this one listing needs it
+	while IFS= read -r p; do
+		b=${p##*/}
+		[[ $b =~ ^[0-9a-f]{64}$ ]] && [ -d "$p" ] && [ ! -L "$p" ] && [ -f "$p/.complete" ] || continue
+		n=$((n + 1))
+		if [ "$n" -gt "$STAGE_KEEP" ]; then chmod -R u+rwX "$p" 2>/dev/null; rm -rf "$p"; fi
+	done < <(ls -1dt "$CACHE_ROOT"/* 2>/dev/null)
+	set -f
+	find "$CACHE_ROOT" -mindepth 1 -maxdepth 1 -name '.tmp-*' -mmin +60 -exec rm -rf {} + >/dev/null 2>&1
+	return 0
+}
+
+# keep node_modules of the two newest workspaces only (disk). `ls -t` = newest first.
+prune_node_modules() {
+	local p
+	set +f
+	while IFS= read -r p; do
+		[ "$p" = "$ws/node_modules" ] && continue
+		rm -rf "$p"
+	done < <(ls -1dt "$ROOT"/*/repo/node_modules 2>/dev/null | tail -n +3)
+	set -f
+	return 0
+}
+
+# stage_deps <hash>: best effort `npm ci --offline` from the staged cache into $ws/node_modules.
+# Sets depsres to ok | skipped:<code> | failed:<code> and ALWAYS returns 0: a deps problem never fails the prepare.
+depsres=
+stage_deps() {
+	stage_deps_run "$1"
+	rm -rf "$d/stage" "$d/npm.out"
+	return 0
+}
+stage_deps_run() {
+	local h=$1 s=$d/stage cache=$CACHE_ROOT/$1 got pid wd rc
+	rm -rf "$s"
+	if [ ! -f "$ws/package.json" ] || [ -L "$ws/package.json" ] || [ ! -f "$ws/package-lock.json" ] || [ -L "$ws/package-lock.json" ]; then
+		depsres=skipped:no_lockfile; return 0
+	fi
+	# a clean dir holding ONLY the two files: the repository's own .npmrc is never read
+	if ! mkdir "$s" || ! cp "$ws/package.json" "$ws/package-lock.json" "$s/"; then depsres=failed:install_failed; return 0; fi
+	got=$(sha256_of "$s/package-lock.json") || got=
+	if [ "$got" != "$h" ]; then depsres=skipped:hash_mismatch; return 0; fi
+	if [ ! -d "$cache" ] || [ -L "$cache" ] || [ ! -f "$cache/.complete" ] || [ -L "$cache/.complete" ]; then depsres=skipped:no_cache; return 0; fi
+	if [ "$(free_kb "$ROOT")" -lt "$STAGE_MIN_FREE_KB" ]; then
+		prune_node_modules   # old node_modules are the usual reason; look once more
+		if [ "$(free_kb "$ROOT")" -lt "$STAGE_MIN_FREE_KB" ]; then depsres=skipped:disk; return 0; fi
+	fi
+	if ! command -v "$NODE_BIN" >/dev/null 2>&1; then depsres=skipped:no_node; return 0; fi
+	"$NODE_BIN" -e "$stage_detect_js" "$s" >/dev/null 2>&1; rc=$?
+	if [ "$rc" -ne 0 ]; then depsres=skipped:unsupported; return 0; fi
+	if [ -e "$ws/node_modules" ] || [ -L "$ws/node_modules" ]; then depsres=skipped:unsupported; return 0; fi   # the project tracks node_modules itself
+	: > "$s/user.empty" && : > "$s/global.empty" || { depsres=failed:install_failed; return 0; }
+	set -m   # the install is its own process group, so the time limit kills the whole tree
+	( cd "$s" && exec env -u SSH_ORIGINAL_COMMAND -u SSH_CONNECTION -u SSH_CLIENT -u SSH_AUTH_SOCK \
+		"$NPM_BIN" ci --offline --ignore-scripts --no-audit --no-fund \
+		--userconfig "$s/user.empty" --globalconfig "$s/global.empty" --cache "$cache" ) > "$d/npm.out" 2>&1 < /dev/null &
+	pid=$!
+	( sleep "$STAGE_INSTALL_TIMEOUT"; : > "$s/to"; kill -s KILL -- "-$pid" ) >/dev/null 2>&1 < /dev/null &
+	wd=$!
+	wait "$pid"; rc=$?
+	kill -s KILL -- "-$wd" >/dev/null 2>&1
+	kill -s KILL -- "-$pid" >/dev/null 2>&1    # stragglers
+	set +m
+	# a cache that cannot serve the install is marked incomplete, so the next stage-have asks for it again (docs/63 section 6)
+	if [ "$rc" -ne 0 ] || [ -e "$s/to" ]; then
+		if grep -q EINTEGRITY "$d/npm.out" 2>/dev/null; then depsres=failed:integrity; else depsres=failed:install_failed; fi
+		rm -f "$cache/.complete"; return 0
+	fi
+	if [ ! -d "$s/node_modules" ] || [ -L "$s/node_modules" ]; then depsres=failed:install_failed; rm -f "$cache/.complete"; return 0; fi
+	# npm ci --offline silently skips optional packages that are not in the cache; require the ones THIS platform needs
+	"$NODE_BIN" -e "$stage_optional_js" "$s" "$STAGE_PLATFORM_OS" "$STAGE_PLATFORM_CPU" "$STAGE_PLATFORM_LIBC" >/dev/null 2>&1; rc=$?
+	if [ "$rc" -ne 0 ]; then depsres=failed:optional_missing; rm -f "$cache/.complete"; return 0; fi
+	# keep node_modules out of `git add -A` (before the move: a failing exclude must not leave it exposed)
+	mkdir -p "$ws/.git/info" || { depsres=failed:install_failed; return 0; }
+	if [ -s "$ws/.git/info/exclude" ] && [ -n "$(tail -c 1 "$ws/.git/info/exclude")" ]; then printf '\n' >> "$ws/.git/info/exclude"; fi
+	if ! printf 'node_modules/\n' >> "$ws/.git/info/exclude"; then depsres=failed:install_failed; return 0; fi
+	if ! mv "$s/node_modules" "$ws/node_modules"; then rm -rf "$ws/node_modules"; depsres=failed:install_failed; return 0; fi
+	touch "$cache" 2>/dev/null   # "last used": stage-store keeps the newest few
+	prune_node_modules
+	depsres=ok
+	return 0
+}
+
 case $sub in
 review)
 	rv=$(mktemp -d "${TMPDIR:-/tmp}/agent-review.XXXXXXXX") || fail "cannot create a temp dir" 5
@@ -206,6 +379,48 @@ upload-pack)
 		upload-pack --strict --timeout=60 "$ws/.git"
 	;;
 
+stage-have)
+	p=$CACHE_ROOT/$hash
+	if [ -d "$p" ] && [ ! -L "$p" ] && [ -f "$p/.complete" ] && [ ! -L "$p/.complete" ]; then
+		printf 'AGENT-RUNNER-STAGE-HAVE\n'
+	else
+		printf 'AGENT-RUNNER-STAGE-MISSING\n'
+	fi
+	;;
+
+stage-store)
+	mkdir -p "$CACHE_ROOT" || fail "cannot create $CACHE_ROOT" 5
+	if [ "$(free_kb "$CACHE_ROOT")" -lt "$STAGE_MIN_FREE_KB" ]; then fail "not enough free disk on the cache filesystem (need $STAGE_MIN_FREE_KB KiB)" 6; fi
+	stmp=$(mktemp -d "$CACHE_ROOT/.tmp-XXXXXXXX") || fail "cannot create a temp dir" 5
+	trap stage_cleanup EXIT
+	trap 'exit 143' INT TERM HUP
+	head -c "$((STAGE_MAX + 1))" > "$stmp/in.tar"
+	tsize=$(wc -c < "$stmp/in.tar" | tr -d ' ')
+	if [ "$tsize" -eq 0 ] || [ "$tsize" -gt "$STAGE_MAX" ]; then fail "tar empty or over $STAGE_MAX bytes"; fi
+	stage_validate "$stmp/in.tar" "$stmp" || fail "tar refused: $stage_why"
+	rm -f "$stmp/names" "$stmp/verbose"
+	target=$CACHE_ROOT/$hash
+	if [ -d "$target" ] && [ ! -L "$target" ] && [ -f "$target/.complete" ]; then
+		touch "$target" 2>/dev/null   # already stored: keep it
+	else
+		if [ -e "$target" ] || [ -L "$target" ]; then chmod -R u+rwX "$target" 2>/dev/null; rm -rf "$target"; fi   # not complete: never trusted
+		mkdir "$stmp/x" || fail "cannot create a temp dir" 5
+		tar --no-same-owner -xf "$stmp/in.tar" -C "$stmp/x" >/dev/null 2>&1 || fail "tar extraction failed"
+		chmod -R u+rwX "$stmp/x" 2>/dev/null
+		stage_postcheck "$stmp/x" || fail "tar refused: unexpected entry after extraction"
+		: > "$stmp/x/.complete" || fail "cannot mark the cache complete" 5
+		rm -f "$stmp/in.tar"
+		# mv would move INTO an existing directory, so look right before it and verify right after it
+		if [ -e "$target" ] || [ -L "$target" ]; then fail "cache dir appeared meanwhile" 5; fi
+		mv "$stmp/x" "$target" || fail "cannot move the cache into place" 5
+		if [ -e "$target/x/.complete" ]; then rm -rf "$target/x"; fi
+		[ -f "$target/.complete" ] || fail "cache is not complete after the move" 5
+	fi
+	stage_cleanup
+	stage_prune
+	printf 'AGENT-RUNNER-STAGE-STORED\nsize=%s\n' "$tsize"
+	;;
+
 prepare)
 	mkdir -p "$ROOT" || fail "cannot create $ROOT" 5
 	if [ -d "$d" ] && [ ! -L "$d" ]; then reap_previous; fi
@@ -227,7 +442,9 @@ prepare)
 	g -C "$ws" symbolic-ref HEAD "refs/heads/$branch"
 	g -C "$ws" reset -q --hard "$branch" >/dev/null 2>&1 || { rm -rf "$d"; fail "checkout failed" 5; }
 	printf '%s\n' "$base" > "$d/base"
+	if [ -n "$hash" ]; then stage_deps "$hash"; fi
 	printf 'AGENT-RUNNER-PREPARE-OK\nbase=%s\n' "$base"
+	if [ -n "$hash" ]; then printf 'deps=%s\n' "$depsres"; fi
 	;;
 
 collect-info)
