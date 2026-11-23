@@ -53,7 +53,7 @@ echo "   public key fingerprint: $fp"
 echo "   plan:"
 echo "     1. install $here/agent-runner -> /usr/local/sbin/agent-runner (root:root 0755)"
 echo "     2. install $here/agent-runner.conf.example -> /etc/agent-runner.conf (root:root 0644, only if absent)"
-echo "     3. create /srv/aigate/work (agent:agent 0700)"
+echo "     3. create /srv/aigate/work and /srv/aigate/cache/npm (agent:agent 0700; the npm cache of docs/63, an existing one is kept)"
 echo "     4. write /etc/ssh/aigate/agent_authorized_keys (root:root 0644) with:"
 echo "        $LINE"
 echo "     5. install $here/sshd-agent.conf -> /etc/ssh/sshd_config.d/aigate-agent.conf, run sshd -t, reload ssh"
@@ -71,7 +71,7 @@ vm 'f=/usr/local/sbin/agent-runner; [ ! -e $f ] || sudo cp -n $f $f.pre-agent-ru
 echo "== 2/6 config"
 vm 'test -e /etc/agent-runner.conf && echo "kept existing /etc/agent-runner.conf" || { sudo tee /etc/agent-runner.conf >/dev/null && sudo chown root:root /etc/agent-runner.conf && sudo chmod 0644 /etc/agent-runner.conf && echo "wrote /etc/agent-runner.conf"; }' < "$here/agent-runner.conf.example"
 echo "== 3/6 workspace root"
-vm 'sudo install -d -o agent -g agent -m 0700 /srv/aigate/work'
+vm 'sudo install -d -o agent -g agent -m 0700 /srv/aigate/work /srv/aigate/cache /srv/aigate/cache/npm'
 echo "== 4/6 authorized_keys (root-owned)"
 vm 'sudo install -d -o root -g root -m 0755 /etc/ssh/aigate; f=/etc/ssh/aigate/agent_authorized_keys; [ ! -e $f ] || sudo cp -n $f $f.pre-agent-runner; sudo tee $f >/dev/null && sudo chown root:root $f && sudo chmod 0644 $f' <<EOF2
 $LINE
