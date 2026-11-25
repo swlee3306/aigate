@@ -8,12 +8,32 @@ import (
 	"aigate/internal/rules"
 )
 
+// junitProblem is a <failure> or <error> element: the message attribute, or the text when there is none.
+type junitProblem struct {
+	Message string `xml:"message,attr"`
+	Text    string `xml:",chardata"`
+}
+
+// maxMessageBytes bounds the raw failure text kept per test.
+const maxMessageBytes = 4096
+
+func (p junitProblem) text() string {
+	t := p.Message
+	if t == "" {
+		t = p.Text
+	}
+	if len(t) > maxMessageBytes {
+		t = t[:maxMessageBytes]
+	}
+	return t
+}
+
 type junitCase struct {
-	Classname string     `xml:"classname,attr"`
-	Name      string     `xml:"name,attr"`
-	Failure   []struct{} `xml:"failure"`
-	Error     []struct{} `xml:"error"`
-	Skipped   []struct{} `xml:"skipped"`
+	Classname string         `xml:"classname,attr"`
+	Name      string         `xml:"name,attr"`
+	Failure   []junitProblem `xml:"failure"`
+	Error     []junitProblem `xml:"error"`
+	Skipped   []struct{}     `xml:"skipped"`
 }
 
 // ParseJUnit parses JUnit XML. data == nil means the runner produced no file
@@ -26,6 +46,7 @@ func ParseJUnit(data []byte) Parsed {
 		return Parsed{Results: rules.Results{}, ParseFailed: true}
 	}
 	res := rules.Results{}
+	msgs := map[string]string{}
 	var suites []string // names of the enclosing <testsuite> elements
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	for {
@@ -81,6 +102,21 @@ func ParseJUnit(data []byte) Parsed {
 			st = rules.Skipped
 		}
 		put(res, id, st)
+		if _, seen := msgs[id]; !seen {
+			var m string
+			switch {
+			case len(c.Error) > 0:
+				m = c.Error[0].text()
+			case len(c.Failure) > 0:
+				m = c.Failure[0].text()
+			}
+			if m != "" {
+				msgs[id] = m
+			}
+		}
 	}
-	return Parsed{Results: res}
+	if len(msgs) == 0 {
+		msgs = nil
+	}
+	return Parsed{Results: res, Messages: msgs}
 }

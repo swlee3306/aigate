@@ -269,3 +269,19 @@ func TestNodePresetsNeverInstall(t *testing.T) {
 		}
 	}
 }
+
+func TestParseJUnitKeepsFailureMessages(t *testing.T) {
+	xmlText := `<testsuites><testsuite name="s"><testcase classname="a" name="ok"/>` +
+		`<testcase classname="a" name="bad"><failure message="Expected: 1 Received: 2">stack</failure></testcase>` +
+		`<testcase classname="a" name="textonly"><failure>Error: boom at x</failure></testcase></testsuite></testsuites>`
+	p := ParseJUnit([]byte(xmlText))
+	if p.Messages["a::bad"] != "Expected: 1 Received: 2" {
+		t.Fatalf("message attr: %q", p.Messages["a::bad"])
+	}
+	if p.Messages["a::textonly"] != "Error: boom at x" {
+		t.Fatalf("text fallback: %q", p.Messages["a::textonly"])
+	}
+	if _, ok := p.Messages["a::ok"]; ok {
+		t.Fatal("a passed test has no message")
+	}
+}

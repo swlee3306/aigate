@@ -51,6 +51,9 @@ type RunInfo struct {
 	// Tail is the cleaned end of the runner output, kept only for diagnostics;
 	// the rules never read it.
 	Tail string
+	// Messages is the raw failure text per failed id from the runner's result file,
+	// kept only for diagnostics; the rules never read it.
+	Messages map[string]string
 }
 
 type Input struct {

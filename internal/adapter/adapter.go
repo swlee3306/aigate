@@ -15,6 +15,9 @@ import (
 type Parsed struct {
 	Results     rules.Results
 	ParseFailed bool
+	// Messages holds the first failure message per failed or errored id (JUnit
+	// only). Untrusted text: it is only shown after cleaning, never read by rules.
+	Messages map[string]string
 }
 
 // NormalizeID trims, collapses runs of whitespace to one space and applies

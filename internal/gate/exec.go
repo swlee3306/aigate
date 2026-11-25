@@ -62,7 +62,7 @@ func runSide(ctx context.Context, ex Executor, sha string, c config.Check) (rule
 		default:
 			p = adapter.ExitCode(c.ID, o.RC)
 		}
-		info.Results, info.ParseFailed = p.Results, p.ParseFailed
+		info.Results, info.ParseFailed, info.Messages = p.Results, p.ParseFailed, p.Messages
 	}
 	return info, summary(info, o.Seconds), nil
 }
@@ -136,6 +136,9 @@ func withCause(v rules.Violation, base, head rules.RunInfo) rules.Violation {
 		return v
 	case "base_unreliable":
 		side = base
+	case "regression":
+		// Which tests regressed is in the ids; why is in the runner's failure text.
+		return withMessages(v, head)
 	case "no_tests_ran", "parse_failed", "timeout", "setup_or_collection_error":
 	case "runner_error": // results exist but do not explain the exit status
 		if side.Tail != "" {
@@ -173,4 +176,38 @@ func short(sha string) string {
 		return sha[:10]
 	}
 	return sha
+}
+
+const (
+	maxMessageIDs = 3
+	messageRunes  = 240
+)
+
+// withMessages appends the cleaned failure text of the first few ids of v.
+// The text comes from untrusted test code: it is cleaned like the output tail
+// (escapes stripped, secrets masked, whitespace collapsed) and cut by runes.
+func withMessages(v rules.Violation, side rules.RunInfo) rules.Violation {
+	n := 0
+	for _, id := range v.IDs {
+		m := cleanText(side.Messages[id], messageRunes)
+		if m == "" {
+			continue
+		}
+		if n == maxMessageIDs {
+			break
+		}
+		v.Detail += " | 실패 메시지(" + id + "): " + m
+		n++
+	}
+	return v
+}
+
+// cleanText is cleanTail with the FIRST max runes kept (a failure text starts with its cause).
+func cleanText(s string, max int) string {
+	s = ansiRe.ReplaceAllString(strings.ToValidUTF8(s, ""), "")
+	s = strings.Join(strings.Fields(maskSecrets(s)), " ")
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max]) + "…"
+	}
+	return s
 }
