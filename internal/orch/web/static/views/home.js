@@ -140,13 +140,36 @@ export async function checkRepairs(ids, get, signal) {
   return out;
 }
 
+// oldestId: the smallest checked number of a list of rows ({id}); null when no row has a good number.
+export function oldestId(rows) {
+  let best = null;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const id = r !== null && typeof r === 'object' ? idOf(r.id) : null;
+    if (id !== null && (best === null || Number(id) < Number(best))) best = id;
+  }
+  return best;
+}
+
+// newestId: the checked number of the most recently updated row (ties and rows without a time: the highest number).
+export function newestId(rows) {
+  let best = null;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const id = r !== null && typeof r === 'object' ? idOf(r.id) : null;
+    if (id === null) continue;
+    if (best === null || timeOf(r) > timeOf(best.row) || (timeOf(r) === timeOf(best.row) && Number(id) > Number(best.id))) best = { id, row: r };
+  }
+  return best === null ? null : best.id;
+}
+
 // todoCards: the cards with a count above 0, the labels of the cards that could not be checked, and whether
 // some card is still being checked. `repairs` is a Map id -> available, or null while not checked yet.
 export function todoCards(src, repairs) {
   const cards = [];
   const failed = [];
   let pending = false;
-  const add = (key, count, text, desc, href, go) => { if (count > 0) cards.push({ key, count, text, desc, href, go }); };
+  // `more` is the second link of a card that stands for several items (the list), set only when the main link
+  // goes to one item: {href, go}.
+  const add = (key, count, text, desc, href, go, more) => { if (count > 0) cards.push({ key, count, text, desc, href, go, more: more || null }); };
 
   // 승인 대기: the approvals list; when it cannot be read, the overview's count
   const ap = data(src, 'approvals');
@@ -154,7 +177,12 @@ export function todoCards(src, repairs) {
   let apN = null;
   if (ap !== null) apN = ap.length;
   else if (ov !== null && Number.isSafeInteger(ov.pending_approvals) && ov.pending_approvals >= 0) apN = ov.pending_approvals;
-  if (apN !== null) add('approvals', apN, '승인 대기 ' + apN + '건', '사람이 승인해야 다음으로 넘어갑니다', '#/approvals', '승인 보기');
+  if (apN !== null) {
+    // the oldest waiting one (smallest checked number); without a readable list the card goes to the list
+    const first = ap !== null ? oldestId(ap) : null;
+    if (first !== null) add('approvals', apN, '승인 대기 ' + apN + '건', '사람이 승인해야 다음으로 넘어갑니다', '#/approvals/' + first, '승인 #' + first + ' 보기', apN > 1 ? { href: '#/approvals', go: '승인 ' + apN + '건 모두 보기' } : null);
+    else add('approvals', apN, '승인 대기 ' + apN + '건', '사람이 승인해야 다음으로 넘어갑니다', '#/approvals', '승인 보기');
+  }
   else if (stateOf(src, 'approvals') === 'loading' || stateOf(src, 'overview') === 'loading') pending = true;
   else failed.push('승인 대기');
 
@@ -165,7 +193,7 @@ export function todoCards(src, repairs) {
     if (ids.length > 0 && repairs === null) pending = true;
     else if (ids.length > 0) {
       const ok = ids.filter((id) => repairs.get(id) === true); // newest first
-      if (ok.length > 0) add('repair', ok.length, '복구할 수 있는 실패 ' + ok.length + '건', '최근 실패한 작업 중 복구 작업을 만들 수 있는 것입니다', '#/tasks/' + ok[0], '작업 #' + ok[0] + ' 보기');
+      if (ok.length > 0) add('repair', ok.length, '복구할 수 있는 실패 ' + ok.length + '건', '최근 실패한 작업 중 복구 작업을 만들 수 있는 것입니다', '#/tasks/' + ok[0], '작업 #' + ok[0] + ' 보기', ok.length > 1 ? { href: '#/tasks', go: '작업 목록 보기' } : null);
     }
   } else if (stateOf(src, 'tasks') === 'loading') pending = true;
   else failed.push('복구할 수 있는 실패', '진행 중인 작업');
@@ -189,8 +217,12 @@ export function todoCards(src, repairs) {
   else failed.push('중단된 생성·연결');
 
   if (tasks !== null) {
-    const n = tasks.filter((t) => RUNNING_STATES.includes(t.state)).length;
-    add('running', n, '진행 중인 작업 ' + n + '건', '처리 중이거나 차례를 기다리는 작업입니다', '#/tasks', '작업 보기');
+    const running = tasks.filter((t) => RUNNING_STATES.includes(t.state));
+    const n = running.length;
+    // the most recently updated one (then the highest number), by its checked number
+    const newest = newestId(running);
+    if (newest !== null) add('running', n, '진행 중인 작업 ' + n + '건', '처리 중이거나 차례를 기다리는 작업입니다', '#/tasks/' + newest, '작업 #' + newest + ' 보기', n > 1 ? { href: '#/tasks', go: '진행 중인 작업 ' + n + '건 모두 보기' } : null);
+    else add('running', n, '진행 중인 작업 ' + n + '건', '처리 중이거나 차례를 기다리는 작업입니다', '#/tasks', '작업 보기');
   }
   // the cards keep a fixed order whatever answered first
   const order = ['approvals', 'repair', 'expiry', 'orphans', 'running'];
@@ -255,6 +287,8 @@ export function renderTodos(src, repairs) {
           el('p', { class: 'note' }, c.desc),
         ]),
         el('a', { class: 'btn', href: c.href, 'data-focus-key': 'home-card-' + c.key }, c.go),
+        // after the main link: the tab order and the reading order keep "the action" first
+        c.more ? el('a', { class: 'ui-home-more', href: c.more.href, 'data-focus-key': 'home-card-' + c.key + '-more' }, c.more.go) : null,
       ]))));
   } else if (r.failed.length === 0 && !r.pending) {
     body.push(el('p', { class: ['note', 'ui-home-empty'], 'data-empty': 'todo' }, '지금 할 일이 없습니다'));

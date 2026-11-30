@@ -189,11 +189,11 @@ test('TestHomeUsesNoStorage', async () => {
 test('TestTodoCardsCountsAndLinks', async () => {
   const ctx = await mount();
   const want = {
-    approvals: ['2', '승인 대기 2건', '#/approvals'],
+    approvals: ['2', '승인 대기 2건', '#/approvals/9'], // the oldest waiting one (9 before 10), not the list
     repair: ['1', '복구할 수 있는 실패 1건', '#/tasks/51'],
     expiry: ['2', '토큰 만료 임박·만료 2개', '#/connections/tokens'],
     orphans: ['1', '중단된 생성·연결 1건', '#/projects'],
-    running: ['2', '진행 중인 작업 2건', '#/tasks'],
+    running: ['2', '진행 중인 작업 2건', '#/tasks/49'], // the newest running task (49 and 48 share a time: the higher number)
   };
   assert.deepEqual(byCls(ctx.root, 'ui-home-card').map((c) => c.getAttribute('data-card')), Object.keys(want), 'fixed order');
   for (const [k, [n, t, href]] of Object.entries(want)) {
@@ -205,6 +205,17 @@ test('TestTodoCardsCountsAndLinks', async () => {
     assert.ok(cls(link(c)).includes('btn'), k);
   }
   assert.equal(text(link(card(ctx.root, 'repair'))), '작업 #51 보기');
+  // a card that stands for several items names the one it opens and keeps a second link to the whole list
+  assert.equal(text(link(card(ctx.root, 'approvals'))), '승인 #9 보기');
+  assert.equal(text(link(card(ctx.root, 'running'))), '작업 #49 보기');
+  const more = (k) => byCls(card(ctx.root, k), 'ui-home-more')[0];
+  assert.equal(more('approvals').getAttribute('href'), '#/approvals');
+  assert.equal(text(more('approvals')), '승인 2건 모두 보기');
+  assert.equal(more('running').getAttribute('href'), '#/tasks');
+  assert.equal(text(more('running')), '진행 중인 작업 2건 모두 보기');
+  assert.equal(more('repair'), undefined, 'one repairable failure: the main link is the whole answer');
+  assert.equal(more('expiry'), undefined, 'the token and project screens hold their items themselves');
+  assert.equal(more('orphans'), undefined);
   assert.equal(byData(ctx.root, 'empty', 'todo').length, 0);
   // the old 사람이 볼 것 bar is gone; the approvals card replaces it
   assert.equal(byCls(ctx.root, 'todo').length, 0);
@@ -393,7 +404,7 @@ test('TestHomeHostileStringsStayText', async () => {
   assert.equal(findAll(ctx.root, (e) => !['MAIN', 'DIV', 'SECTION', 'ASIDE', 'H1', 'H2', 'P', 'SPAN', 'STRONG', 'OL', 'UL', 'LI', 'A', 'BUTTON'].includes(e.tagName)).length, 0);
   assert.ok(!s.includes('onerror') && !s.includes('‮'), 'no server text is drawn: counts and fixed words only');
   // every link goes to a fixed route or a checked task number
-  for (const a of findAll(ctx.root, (e) => e.tagName === 'A')) assert.match(a.getAttribute('href'), /^#\/(approvals|tasks(\/\d+|\/new)?|connections\/(tokens|providers)|projects)$/);
+  for (const a of findAll(ctx.root, (e) => e.tagName === 'A')) assert.match(a.getAttribute('href'), /^#\/(approvals(\/\d+)?|tasks(\/\d+|\/new)?|connections\/(tokens|providers)|projects)$/);
   ctx.leave();
 });
 
@@ -447,4 +458,79 @@ test('TestHomeCssBlock', () => {
     assert.ok(!css.slice(0, at).includes('.' + c), c + ' collides with an older rule');
   }
   assert.doesNotMatch(src, /style:\s*['"{]|setAttribute\('style'|\.style\./, 'no inline style (CSP)');
+});
+
+
+// ---- cards open the item itself, not only the category ----------------------------------------------
+
+test('TestTodoApprovalCardOpensTheOldestApproval', async () => {
+  // one waiting approval: its page, and no second link
+  let ctx = await mount({ '/api/v1/approvals': [{ id: 12, task_id: 3, status: 'pending' }] });
+  assert.equal(link(card(ctx.root, 'approvals')).getAttribute('href'), '#/approvals/12');
+  assert.equal(text(link(card(ctx.root, 'approvals'))), '승인 #12 보기');
+  assert.equal(byCls(card(ctx.root, 'approvals'), 'ui-home-more').length, 0);
+  ctx.leave();
+  // several, in any order: the smallest checked number; a bad number is skipped (never put into an address)
+  ctx = await mount({ '/api/v1/approvals': [{ id: 30 }, { id: '../x' }, { id: 11 }, { id: -4 }, { id: 20 }] });
+  assert.equal(link(card(ctx.root, 'approvals')).getAttribute('href'), '#/approvals/11');
+  assert.equal(byCls(card(ctx.root, 'approvals'), 'ui-home-more')[0].getAttribute('href'), '#/approvals');
+  ctx.leave();
+  // rows without a good number are dropped when the list is read, so nothing hostile can reach an address:
+  // with none left there is no card at all (as before this change)
+  ctx = await mount({ '/api/v1/approvals': [{ id: HOSTILE }, { id: null }] });
+  assert.equal(card(ctx.root, 'approvals'), undefined);
+  ctx.leave();
+  // the list cannot be read: the overview's count, and the list (there is no number to open)
+  ctx = await mount({ '/api/v1/approvals': fail(500) });
+  assert.equal(link(card(ctx.root, 'approvals')).getAttribute('href'), '#/approvals');
+  assert.equal(text(byCls(card(ctx.root, 'approvals'), 'ui-home-card-title')[0]), '승인 대기 2건');
+  ctx.leave();
+});
+
+test('TestTodoRunningCardOpensTheNewestRunningTask', async () => {
+  const run = (id, state, at) => task(id, state, at);
+  let ctx = await mount({ '/api/v1/tasks': [run(61, 'agent_running', '2026-11-09T09:00:00Z'), run(62, 'queued', '2026-11-09T12:00:00Z'), run(63, 'done', '2026-11-09T13:00:00Z')] });
+  // 62 was updated last among the running ones (63 is done and does not count)
+  assert.equal(link(card(ctx.root, 'running')).getAttribute('href'), '#/tasks/62');
+  assert.equal(text(link(card(ctx.root, 'running'))), '작업 #62 보기');
+  assert.equal(byCls(card(ctx.root, 'running'), 'ui-home-more')[0].getAttribute('href'), '#/tasks');
+  ctx.leave();
+  // one running task: its page, no second link
+  ctx = await mount({ '/api/v1/tasks': [run(70, 'verifying'), run(69, 'done')] });
+  assert.equal(link(card(ctx.root, 'running')).getAttribute('href'), '#/tasks/70');
+  assert.equal(byCls(card(ctx.root, 'running'), 'ui-home-more').length, 0);
+  ctx.leave();
+  // a running task without a usable number is dropped when the list is read: no card, no address built from it
+  ctx = await mount({ '/api/v1/tasks': [{ id: HOSTILE, state: 'queued', updated_at: '2026-11-09T09:00:00Z' }] });
+  assert.equal(card(ctx.root, 'running'), undefined);
+  ctx.leave();
+});
+
+test('TestTodoRepairCardKeepsListLinkWhenSeveral', () => {
+  const ok = (d) => ({ ok: true, data: d });
+  const src = {
+    approvals: ok([]), overview: ok({ pending_approvals: 0 }),
+    tasks: ok([task(5, 'failed', '2026-11-09T12:00:00Z'), task(4, 'failed', '2026-11-09T11:00:00Z')]),
+    tokens: ok({ tokens: [], warn_days: 14 }), registry: ok({ orphans: [] }),
+  };
+  const r = H.todoCards(src, new Map([['5', true], ['4', true]]));
+  const c = r.cards.find((x) => x.key === 'repair');
+  assert.equal(c.href, '#/tasks/5');
+  assert.deepEqual(c.more, { href: '#/tasks', go: '작업 목록 보기' });
+  const one = H.todoCards(src, new Map([['5', true], ['4', false]])).cards.find((x) => x.key === 'repair');
+  assert.equal(one.more, null);
+});
+
+test('TestOldestAndNewestIdIgnoreBadRows', () => {
+  assert.equal(H.oldestId([{ id: 9 }, { id: 10 }]), '9');
+  assert.equal(H.oldestId([null, 'x', { id: 0 }, { id: -1 }, { id: '7' }]), '7');
+  assert.equal(H.oldestId('nope'), null);
+  assert.equal(H.oldestId([]), null);
+  const t = (id, at) => ({ id, updated_at: at });
+  assert.equal(H.newestId([t(1, '2026-11-09T10:00:00Z'), t(2, '2026-11-09T11:00:00Z')]), '2');
+  assert.equal(H.newestId([t(8, '2026-11-09T10:00:00Z'), t(9, '2026-11-09T10:00:00Z')]), '9', 'a tie: the higher number');
+  assert.equal(H.newestId([t(3, undefined), t(4, '2026-11-09T10:00:00Z')]), '4', 'a row without a time is the oldest');
+  assert.equal(H.newestId([t(5, undefined), t(6, undefined)]), '6');
+  assert.equal(H.newestId([null, { id: 'x' }]), null);
+  assert.equal(H.newestId(undefined), null);
 });
