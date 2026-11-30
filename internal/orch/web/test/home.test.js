@@ -191,7 +191,7 @@ test('TestTodoCardsCountsAndLinks', async () => {
   const want = {
     approvals: ['2', '승인 대기 2건', '#/approvals/9'], // the oldest waiting one (9 before 10), not the list
     repair: ['1', '복구할 수 있는 실패 1건', '#/tasks/51'],
-    expiry: ['2', '토큰 만료 임박·만료 2개', '#/connections/tokens'],
+    expiry: ['2', '토큰 만료 임박·만료 2개', '#/connections/tokens/old'], // the one that expires first
     orphans: ['1', '중단된 생성·연결 1건', '#/projects'],
     running: ['2', '진행 중인 작업 2건', '#/tasks/49'], // the newest running task (49 and 48 share a time: the higher number)
   };
@@ -214,7 +214,9 @@ test('TestTodoCardsCountsAndLinks', async () => {
   assert.equal(more('running').getAttribute('href'), '#/tasks');
   assert.equal(text(more('running')), '진행 중인 작업 2건 모두 보기');
   assert.equal(more('repair'), undefined, 'one repairable failure: the main link is the whole answer');
-  assert.equal(more('expiry'), undefined, 'the token and project screens hold their items themselves');
+  assert.equal(text(link(card(ctx.root, 'expiry'))), '가장 급한 토큰 보기');
+  assert.equal(more('expiry').getAttribute('href'), '#/connections/tokens');
+  assert.equal(text(more('expiry')), '토큰 2개 모두 보기');
   assert.equal(more('orphans'), undefined);
   assert.equal(byData(ctx.root, 'empty', 'todo').length, 0);
   // the old 사람이 볼 것 bar is gone; the approvals card replaces it
@@ -404,7 +406,7 @@ test('TestHomeHostileStringsStayText', async () => {
   assert.equal(findAll(ctx.root, (e) => !['MAIN', 'DIV', 'SECTION', 'ASIDE', 'H1', 'H2', 'P', 'SPAN', 'STRONG', 'OL', 'UL', 'LI', 'A', 'BUTTON'].includes(e.tagName)).length, 0);
   assert.ok(!s.includes('onerror') && !s.includes('‮'), 'no server text is drawn: counts and fixed words only');
   // every link goes to a fixed route or a checked task number
-  for (const a of findAll(ctx.root, (e) => e.tagName === 'A')) assert.match(a.getAttribute('href'), /^#\/(approvals(\/\d+)?|tasks(\/\d+|\/new)?|connections\/(tokens|providers)|projects)$/);
+  for (const a of findAll(ctx.root, (e) => e.tagName === 'A')) assert.match(a.getAttribute('href'), /^#\/(approvals(\/\d+)?|tasks(\/\d+|\/new)?|connections\/(tokens(\/[a-z][a-z0-9-]{0,39})?|providers)|projects)$/);
   ctx.leave();
 });
 
@@ -533,4 +535,15 @@ test('TestOldestAndNewestIdIgnoreBadRows', () => {
   assert.equal(H.newestId([t(5, undefined), t(6, undefined)]), '6');
   assert.equal(H.newestId([null, { id: 'x' }]), null);
   assert.equal(H.newestId(undefined), null);
+});
+
+test('TestUrgentRefPicksTheSoonestWellNamedToken', () => {
+  return import('../static/views/home.js').then(({ urgentRef }) => {
+    assert.equal(urgentRef([{ ref: 'a', days_left: 5 }, { ref: 'b', days_left: -2 }, { ref: 'c', days_left: 1 }]), 'b', 'past comes first');
+    assert.equal(urgentRef([{ ref: 'a', days_left: 3 }, { ref: 'b', days_left: 3 }]), 'a', 'a tie: the first listed');
+    assert.equal(urgentRef([{ ref: 'Bad/../x', days_left: -9 }, { ref: 'ok-1', days_left: 4 }]), 'ok-1', 'a hostile name is never an address');
+    assert.equal(urgentRef([{ ref: 'a' }, { ref: 'b', days_left: 1.5 }, null, 7, { ref: 5, days_left: 1 }]), null, 'nothing usable');
+    assert.equal(urgentRef('x'), null);
+    assert.equal(urgentRef([]), null);
+  });
 });

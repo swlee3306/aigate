@@ -1033,7 +1033,8 @@ test('TestNoStorageNoNavigateTrap', async () => {
   }
   // wiring through the REAL router, the app and the page
   assert.deepEqual(parseRoute('#/connections/tokens'), { name: 'tokens', params: [] });
-  assert.deepEqual(parseRoute('#/connections/tokens/x'), { name: 'notfound', params: [] });
+  assert.deepEqual(parseRoute('#/connections/tokens/x'), { name: 'tokens', params: ['x'] });
+  for (const bad of ['#/connections/tokens/X', '#/connections/tokens/a%2Fb', '#/connections/tokens/-a', '#/connections/tokens/a/b', '#/connections/tokens/' + 'a'.repeat(41)]) assert.deepEqual(parseRoute(bad), { name: 'notfound', params: [] }, bad);
   assert.equal(navItem('tokens'), 'connections');
   assert.equal(typeof getView('tokens'), 'function');
   assert.match(app, /VIEW_MODULES = \[[^\]]*'tokens'/);
@@ -1341,4 +1342,38 @@ test('TestMaskScrollSyncIsWired', async () => {
   assert.equal(m.scrollLeft, 0);
   const css = src('style.css');
   assert.match(css, /\.ovlmask\s*\{[^}]*overflow:\s*hidden/);
+});
+
+// ---- 홈 카드에서 오는 길: #/connections/tokens/<이름> ----------------------------------------
+
+const rowOf = (ctx, ref) => findAll(ctx.root, (e) => e.tagName === 'TR' && e.getAttribute('data-token') === ref)[0];
+
+test('TestTokenTargetRowIsMarkedAndFocused', async () => {
+  const ctx = await mount(undefined, { params: ['github-old'] });
+  const row = rowOf(ctx, 'github-old');
+  assert.ok(row, 'the row exists');
+  assert.equal(row.getAttribute('aria-current'), 'true');
+  assert.ok(String(row.getAttribute('class')).includes('is-target'));
+  assert.equal(row.getAttribute('tabindex'), '-1');
+  for (const other of ['openai', 'gitlab-main', 'gitlab-docs']) {
+    const o = rowOf(ctx, other);
+    assert.equal(o.getAttribute('aria-current'), null, other);
+    assert.ok(!String(o.getAttribute('class') || '').includes('is-target'), other);
+  }
+  assert.ok(!text(ctx.root).includes('가리킨 토큰을 목록에서 찾지 못했습니다'));
+  ctx.leave();
+});
+
+test('TestTokenTargetMissingSaysSoAndMarksNothing', async () => {
+  const ctx = await mount(undefined, { params: ['gone-away'] });
+  assert.ok(text(ctx.root).includes('가리킨 토큰을 목록에서 찾지 못했습니다'));
+  assert.equal(findAll(ctx.root, (e) => e.getAttribute && e.getAttribute('aria-current') === 'true').length, 0);
+  ctx.leave();
+});
+
+test('TestTokenTargetBadNameIsIgnored', async () => {
+  const ctx = await mount(undefined, { params: ['../../x'] });
+  assert.ok(!text(ctx.root).includes('가리킨 토큰을 목록에서 찾지 못했습니다'), 'a name that fails the rule is no target at all');
+  assert.equal(findAll(ctx.root, (e) => e.getAttribute && e.getAttribute('aria-current') === 'true').length, 0);
+  ctx.leave();
 });

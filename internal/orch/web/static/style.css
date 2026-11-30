@@ -748,6 +748,8 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-ttable .ui-tc-exp { width: 112px; }
 .ui-ttable .ui-tc-days { width: 104px; }
 .ui-ttable .ui-tc-src { width: 88px; }
+.ui-ttable tr.is-target > td { background: var(--accent-bg); }
+.ui-ttable tr.is-target:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ui-ttable td .chip { vertical-align: middle; }
 .ui-list-page .ui-actions { flex-wrap: nowrap; }
 @media (max-width: 760px) {

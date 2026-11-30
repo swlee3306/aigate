@@ -35,7 +35,7 @@ test('TestNavAliasTable', () => {
   eq('#/ops', 'ops'); eq('#/server', 'ops');
   eq('#/overview', 'home');
   // unknown values are not routes of ours
-  for (const h of ['#/connections/other', '#/connections/tokens/x', '#/tokens/x', '#/providers/x', '#/ops/1', '#/server/x', '#/new/other', '#/new/plan/x',
+  for (const h of ['#/connections/other', '#/connections/tokens/x/y', '#/connections/tokens/A', '#/providers/x', '#/ops/1', '#/server/x', '#/new/other', '#/new/plan/x',
     '#/tasks/new/other', '#/tasks/new/plan/x', '#/constructor', '#/__proto__', '#/toString/x']) eq(h, 'notfound');
   // a task id is still a task, `new` is not one
   assert.deepEqual(parseRoute('#/tasks/38'), { name: 'task', params: ['38'] });
@@ -55,9 +55,10 @@ test('TestCanonicalHashRewritesAliasesAndKeepsQueries', () => {
   assert.equal(c('#/new/plan?project=7&x=%20'), '#/tasks/new/plan?project=7&x=%20');
   assert.equal(c('#/providers?a=1'), '#/connections/providers?a=1');
   assert.equal(c('#/ops?x'), '#/server?x');
+  assert.equal(c('#/tokens/x'), '#/connections/tokens/x');
   // already canonical, unknown, or not a route: left alone
-  for (const h of ['#/tasks/new', '#/tasks/new?project=7', '#/connections/tokens', '#/connections/providers?a=1', '#/server', '#/tasks?state=failed',
-    '#/projects?newproject=1&provider=gl', '#/tokens/x', '#/nope', '#main', 'tokens']) assert.equal(c(h), null, h);
+  for (const h of ['#/tasks/new', '#/tasks/new?project=7', '#/connections/tokens', '#/connections/tokens/x', '#/connections/providers?a=1', '#/server', '#/tasks?state=failed',
+    '#/projects?newproject=1&provider=gl', '#/nope', '#main', 'tokens']) assert.equal(c(h), null, h);
   // the old projects queries are not touched by this phase
   assert.equal(parseRoute('#/projects?newproject=1&provider=gl&group=a').name, 'projects');
 });

@@ -21,6 +21,7 @@ import { el, idOf, renderOverview } from '../render.js';
 import { replaceContent } from '../shell.js';
 import { skeleton } from '../ui.js';
 import { expiringRows, WARN_DAYS_DEFAULT } from '../expiry.js';
+import { TOKEN_REF_RE } from '../router.js';
 import { validOrphan, MAX_ORPHANS } from './projects.js';
 
 export const HOME_POLL_MS = 10000;
@@ -150,6 +151,17 @@ export function oldestId(rows) {
   return best;
 }
 
+// urgentRef: the name (checked with TOKEN_REF_RE, so it is safe in an address) of the token that expires first: the
+// fewest days left (a negative number, already expired, comes first); the first one listed on a tie. null when none has a good name.
+export function urgentRef(rows) {
+  let best = null;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (r === null || typeof r !== 'object' || typeof r.ref !== 'string' || !TOKEN_REF_RE.test(r.ref) || !Number.isInteger(r.days_left)) continue;
+    if (best === null || r.days_left < best.days_left) best = r;
+  }
+  return best === null ? null : best.ref;
+}
+
 // newestId: the checked number of the most recently updated row (ties and rows without a time: the highest number).
 export function newestId(rows) {
   let best = null;
@@ -202,9 +214,13 @@ export function todoCards(src, repairs) {
   const tokens = data(src, 'tokens');
   if (tokens !== null) {
     const warn = src.tokens.data.warn_days;
-    const n = expiringRows(tokens, warn).length;
+    const rows = expiringRows(tokens, warn);
+    const n = rows.length;
     const w = Number.isInteger(warn) && warn >= 0 && warn <= 3650 ? warn : WARN_DAYS_DEFAULT;
-    add('expiry', n, '토큰 만료 임박·만료 ' + n + '개', w + '일 안에 만료되거나 이미 만료된 토큰입니다', '#/connections/tokens', '토큰 보기');
+    // the one that expires first, on the token screen with its row marked; no name is drawn on the card (fixed words)
+    const first = urgentRef(rows);
+    if (first !== null) add('expiry', n, '토큰 만료 임박·만료 ' + n + '개', w + '일 안에 만료되거나 이미 만료된 토큰입니다', '#/connections/tokens/' + first, '가장 급한 토큰 보기', n > 1 ? { href: '#/connections/tokens', go: '토큰 ' + n + '개 모두 보기' } : null);
+    else add('expiry', n, '토큰 만료 임박·만료 ' + n + '개', w + '일 안에 만료되거나 이미 만료된 토큰입니다', '#/connections/tokens', '토큰 보기');
   } else if (stateOf(src, 'tokens') === 'loading') pending = true;
   else failed.push('토큰 만료');
 

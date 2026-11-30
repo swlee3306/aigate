@@ -2,7 +2,7 @@
 // (loaded by app.js) can import it without a cycle with app.js.
 //
 // Routes (docs/58 phases 3-4): #/home  #/tasks  #/tasks/ID  #/tasks/new  #/tasks/new/plan  #/projects  #/projects/add
-// #/projects/ID  #/connections/tokens #/connections/providers  #/server  #/approvals  #/approvals/ID  #/diff/ID.
+// #/projects/ID  #/connections/tokens #/connections/tokens/NAME #/connections/providers  #/server  #/approvals  #/approvals/ID  #/diff/ID.
 // Old addresses (ALIASES below, and the old projects queries translated by translateProjectsQuery) still parse.
 // View names: home, tasks, task, new, plan, projects, project, projects-add, providers, tokens, ops, approvals, approval, diff, login (and notfound).
 // tokens and providers are the two tabs of the 연결 screen; ops is the 서버·설정 screen.
@@ -14,6 +14,8 @@ const NAME_RE = /^[a-z][a-z-]{0,31}$/;
 // A project id (the same pattern as SUBJECT_RE in views/projects.js; a test pins that they agree). "add" fits it
 // and is the wizard, not a project: the wizard is matched first and a project can never be called "add" here.
 export const PROJECT_ID_RE = /^[a-z][a-z0-9-]{0,39}$/;
+// A token's name in an address: the same rule as TOKEN_REF_RE of views/tokens.js (test/ia_nav.test.js pins that they agree).
+export const TOKEN_REF_RE = /^[a-z][a-z0-9-]{0,39}$/;
 
 // registerView(name, fn): fn(ctx) renders into ctx.root (see app.js for ctx).
 // Registering again replaces the earlier view.
@@ -65,6 +67,8 @@ export function parseRoute(hash) {
     case 'connections':
       // #/connections alone opens the first tab (the first step of the setup order)
       if (rest.length === 0) return { name: 'tokens', params: [] };
+      // #/connections/tokens/<name>: the token screen with that token's row marked (the home's 토큰 만료 card opens it)
+      if (rest.length === 2 && rest[0] === 'tokens') return TOKEN_REF_RE.test(rest[1]) ? { name: 'tokens', params: [rest[1]] } : bad;
       return rest.length === 1 && (rest[0] === 'tokens' || rest[0] === 'providers') ? { name: rest[0], params: [] } : bad;
     case 'server':
       return rest.length === 0 ? { name: 'ops', params: [] } : bad;

@@ -372,6 +372,10 @@ export function tokensView(ctx) {
   let listSeq = 0; // list loads: a newer load or an apply makes older answers stale
   let propSeq = 0; // proposals: a cancel or a newer proposal makes older answers stale
   const gone = () => !!(ctx.signal && ctx.signal.aborted);
+  // #/connections/tokens/NAME (the home's 토큰 만료 card): that token's row is marked once, after the first list is drawn.
+  // The name is checked here again (the router checked it too); only a name that passed TOKEN_REF_RE is ever compared.
+  const target = ctx.params && typeof ctx.params[0] === 'string' && TOKEN_REF_RE.test(ctx.params[0]) ? ctx.params[0] : null;
+  let targetDone = false;
 
   function paint() {
     replaceContent(ctx.root, render());
@@ -420,7 +424,33 @@ export function tokensView(ctx) {
     if (st.step === 'loading' || st.step === 'list') {
       st.step = 'list';
       paint();
+      showTarget();
     }
+  }
+
+  // findTokenRow walks the drawn nodes for the row of one name (works on the real DOM and on the test stub).
+  function findTokenRow(node, ref) {
+    if (node && node.nodeType === 1 && typeof node.getAttribute === 'function' && node.getAttribute('data-token') === ref) return node;
+    for (const c of (node && node.childNodes) || []) {
+      const f = findTokenRow(c, ref);
+      if (f) return f;
+    }
+    return null;
+  }
+
+  // showTarget: once per visit, bring the addressed token's row into view and focus it (the row is not a control:
+  // tabindex -1, so nothing is pressed by it). A name that is not in the list says so, in fixed words.
+  function showTarget() {
+    if (target === null || targetDone || st.step !== 'list' || st.list === null) return;
+    targetDone = true;
+    const row = findTokenRow(ctx.root, target);
+    if (row === null) {
+      st.note = { text: '가리킨 토큰을 목록에서 찾지 못했습니다. 삭제됐거나 이름이 바뀌었을 수 있습니다', error: false };
+      paint();
+      return;
+    }
+    if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'center' });
+    if (typeof row.focus === 'function') row.focus({ preventScroll: true });
   }
 
   // backToList is the way out of a result: it always shows a freshly read list.
@@ -866,7 +896,10 @@ export function tokensView(ctx) {
       acts.push(el('span', { class: 'note' }, '-'));
     }
     const actCell = refOk && kindOk ? el('div', { class: 'ui-actions' }, acts.filter((a) => a !== ' ')) : acts;
-    return el('tr', {}, [
+    const isTarget = refOk && target !== null && r.ref === target;
+    const rowAttrs = refOk ? { 'data-token': r.ref } : {};
+    if (isTarget) Object.assign(rowAttrs, { class: 'is-target', 'aria-current': 'true', tabindex: '-1', 'data-focus-key': 'target' });
+    return el('tr', rowAttrs, [
       el('td', { class: 'mono', 'data-label': '이름' }, [inline(r.ref, 64), r.usable === false ? [' ', el('span', { class: ['chip', 'c-fail'] }, '사용 불가')] : null]),
       el('td', { class: 'mono', 'data-label': '종류' }, inline(r.kind, 32)),
       el('td', { class: 'mono', 'data-label': '마지막 4자' }, typeof r.last4 === 'string' && r.last4 !== '' ? inline(r.last4, 8) : '-'),
