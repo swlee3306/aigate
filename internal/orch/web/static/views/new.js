@@ -16,6 +16,15 @@ import { parseTaskFile, readTaskFile, ImportError, IMPORT_TEXT, IMPORT_ACCEPT, E
 // MaxPromptBytes of the server (api.MaxPromptBytes): UTF-8 bytes, headers included.
 export const PROMPT_MAX_BYTES = 64 * 1024;
 
+// A prompt this large tends to need longer than the agent run limit of the policy (limits.agent_timeout,
+// 10 to 30 minutes), and a run that is cut off at the limit starts over from the beginning. This is only a
+// hint (the submit button stays enabled); the text is fixed and carries no server data.
+export const PROMPT_WARN_BYTES = 12 * 1024;
+export function sizeWarning(bytes) {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < PROMPT_WARN_BYTES) return '';
+  return '요청문이 큽니다(' + Math.round(bytes / 1024) + ' KiB). 에이전트 실행 제한 시간 안에 끝나지 않으면 중간에 끊기고 처음부터 다시 시작합니다. 한 번에 한 가지씩 나눠 제출하는 것을 권합니다.';
+}
+
 // The template headers are fixed English text; the agent prompt format does
 // not depend on the UI language.
 const FIELDS = [
@@ -267,6 +276,8 @@ function renderNewForm(env) {
   }
   h.preview = el('pre', { id: 'f-preview', class: 'block-pre', 'aria-label': '전송될 프롬프트' });
   h.count = el('p', { class: 'note', id: 'f-count' });
+  h.sizeWarn = el('p', { class: ['note', 'warn'], id: 'f-size-warn' });
+  h.sizeWarn.hidden = true;
   // A polite live region, rewritten only when the message changes: an
   // alert refilled on every keystroke would interrupt a screen reader each time.
   h.problem = el('p', { class: ['note', 'err'], 'aria-live': 'polite', id: 'f-problem' });
@@ -431,6 +442,12 @@ function renderNewForm(env) {
     h.preview.hidden = st.shown === null;
     clear(h.count);
     if (st.shown !== null) h.count.appendChild(globalThis.document.createTextNode(utf8Bytes(st.shown) + ' / ' + PROMPT_MAX_BYTES + ' 바이트'));
+    const warnText = st.shown === null ? '' : sizeWarning(utf8Bytes(st.shown));
+    if (warnText !== h.sizeWarn.textContent) {
+      clear(h.sizeWarn);
+      if (warnText) h.sizeWarn.appendChild(globalThis.document.createTextNode(warnText));
+    }
+    h.sizeWarn.hidden = warnText === '';
     const showProblem = st.problem && !(cur.empty && !touched());
     const want = showProblem ? st.problem : '';
     if (want !== h.problem.textContent) {
@@ -696,6 +713,7 @@ function renderNewForm(env) {
         el('h2', {}, '전송될 프롬프트'),
         h.preview,
         h.count,
+        h.sizeWarn,
         h.problem,
         el('div', { class: 'ui-actions' }, [h.submit, el('a', { class: 'btn', href: '#/tasks' }, '취소')]),
         h.result,

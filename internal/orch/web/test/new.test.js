@@ -6,7 +6,7 @@ import { fakeCtx, apiError } from './fake-ctx.js';
 
 const fx = (n) => JSON.parse(readFileSync(new URL('./fixtures/' + n, import.meta.url), 'utf8'));
 const N = await import('../static/views/new.js');
-const { assemblePrompt, newIdempotencyKey, PromptError, PROMPT_MAX_BYTES, newView } = N;
+const { assemblePrompt, newIdempotencyKey, PromptError, PROMPT_MAX_BYTES, PROMPT_WARN_BYTES, sizeWarning, newView } = N;
 const { getView } = await import('../static/router.js');
 
 const text = (n) => n.textContent;
@@ -638,4 +638,31 @@ test('TestNewViewSyncKeepsUserChoices', async () => {
   await c2.settle();
   assert.equal(text(syncLine(c2.root)), SYNC_TEXT.up_to_date, 'the stale answer is ignored');
   assert.equal(byId(c2.root, 'f-base').value, repos[1].head);
+});
+
+// ---- a large request gets a hint, never a block ------------------------------------------------
+
+test('TestSizeWarningBoundaryAndBadInput', () => {
+  assert.equal(PROMPT_WARN_BYTES, 12 * 1024);
+  assert.equal(sizeWarning(PROMPT_WARN_BYTES - 1), '');
+  assert.match(sizeWarning(PROMPT_WARN_BYTES), /^요청문이 큽니다\(12 KiB\)/);
+  assert.match(sizeWarning(PROMPT_MAX_BYTES), /^요청문이 큽니다\(64 KiB\)/);
+  for (const bad of [undefined, null, NaN, Infinity, -5, '20000', {}, []]) assert.equal(sizeWarning(bad), '', String(bad));
+  // fixed text: it never takes server or user text
+  assert.doesNotMatch(sizeWarning(20000), /[<>]/);
+});
+
+test('TestNewViewShowsTheSizeHintForALargePromptAndStaysSubmittable', async () => {
+  const ctx = await mount();
+  const warn = byId(ctx.root, 'f-size-warn');
+  assert.ok(warn, 'the hint element exists');
+  assert.equal(warn.hidden, true, 'hidden while the prompt is small');
+  fill(ctx.root, { goal: 'a'.repeat(PROMPT_WARN_BYTES + 100) });
+  assert.equal(warn.hidden, false);
+  assert.match(text(warn), /^요청문이 큽니다\(12 KiB\)/);
+  assert.equal(submitBtn(ctx.root).getAttribute('aria-disabled'), 'false', 'a hint, not a block');
+  fill(ctx.root, { goal: 'README 오타를 고친다' });
+  assert.equal(warn.hidden, true);
+  assert.equal(text(warn), '');
+  ctx.leave();
 });

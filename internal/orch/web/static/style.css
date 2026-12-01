@@ -184,7 +184,7 @@ pre.msg { font-family: var(--mono); font-size: 13px; background: var(--bg); bord
 .btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .btn.primary:hover { background: var(--accent-hover); }
 .btn[disabled], .btn[disabled]:hover { background: var(--raised-2); color: var(--faint); cursor: not-allowed; }
-.note.err { color: var(--red); } .note.ok { color: var(--accent); }
+.note.err { color: var(--red); } .note.ok { color: var(--accent); } .note.warn { color: var(--amber); }
 .login { max-width: 640px; }
 .login .sec { display: grid; gap: 8px; margin-top: 24px; }
 
