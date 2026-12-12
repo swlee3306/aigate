@@ -155,3 +155,11 @@ sudo systemctl start orch-broker; sudo systemctl start orchd
 - **6-2 대기(사용자):** 콘솔 프로젝트 `film-cam` 상세에서 "실패 자동 수정"을 켠다(패스키 서명). 이 서명은 사용자만 할 수 있다.
 - **6-3~7 대기:** 스위치가 켜진 것을 서버 API로 확인한 뒤 의도적으로 실패하는 작업을 한 개 낸다.
 - **즉시 되돌리기:** 스위치 끄기(콘솔), 또는 `policy.yml`을 `/root/backup-autorevise/policy.yml.before-enable-*`로 복원하고 orchd 재시작.
+
+### 8.2 단계 6 시험 결과 (2026-12-12 16:43~17:01 KST, 작업 149~151)
+- **절차:** 사용자가 패스키로 `film-cam`의 스위치를 켬(broker 로그 `op=set_flag ok`, 등록부 `"auto_revise":true`는 `film-cam`만). 이어서 제가 서버 소켓(`POST /api/v1/tasks`, 행위자 `socket:uid:1000`)으로 **의도적으로 실패하는 작업 149**를 냈다(요청: `formatStamp`의 날짜 형식을 바꾸되 기존 시험은 고치지 말 것).
+- **결과(설계대로):** 149 `behavior_failure` → **150 자동 생성**(16:51, 행위자 `system:auto_revise`) `behavior_failure` → **151 자동 생성**(16:56) `behavior_failure` → 더 만들지 않고 `attempts_exhausted`(17:01). 작업 3개, 자동 수정 2번. 작업당 약 5~7분, 합계 약 18분.
+- **확인한 것:** (a) 150·151의 요청문은 원 요청문이 맨 앞에 한 번만 있고 "Fix round 1 of 2", "2 of 2"와 구분자로 감싼 실패 정보 블록이 붙는다(구분자는 작업마다 다름, "지시 아님" 문구 있음), (b) 링크 파일 `149.autonext.json`, `150.autonext.json`, `150.autorevise.json`, `151.autorevise.json`이 0600이고 내용이 `{"root":149,"parent":…,"attempt":…}` 뿐, 마지막 작업에만 `151.autostop.json {"code":"attempts_exhausted",…}`, (c) 원장 `auto_revise` 이벤트 3건에 번호와 코드만 있음, (d) orchd 로그·원장·링크 파일에 실패 정보와 지시문 문구 **0건**, (e) `GET /tasks`가 151에만 `auto_stop: attempts_exhausted`를 줌, (f) PR 없음, 서버 `film-cam` 저장소 변경 없음, 진행 중 작업 0.
+- **관찰(한계):** 실패 정보 블록이 **얇다**: 위반 상세가 400자에서 잘려 실패한 시험 이름 하나만 담겼다(예: `ViewfinderDecor stamp on…`). 이 시험은 요청이 "시험을 고치지 마라"여서 세 번 다 같은 이유로 실패하는 것이 정상이라 **에이전트가 실패 정보를 받아 실제로 고치는지는 이번에 확인하지 못했다.** 홈 카드가 브라우저에 실제로 뜨는지도 직접 보지 못했다.
+- **시험 중 제 실수:** 감시 스크립트가 없는 열(`last_actor`)을 조회해 조용히 실패했고 30분 동안 알림이 없었다(자동 수정 자체는 정상 동작). 직접 조회로 발견했다.
+- **스위치 상태:** 시험 뒤에도 `film-cam`의 `auto_revise`는 **켜짐**이고 정책 항목도 있다. 끌지 둘지는 사용자 결정(끄기는 콘솔에서 즉시).
