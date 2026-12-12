@@ -149,3 +149,9 @@ sudo systemctl start orch-broker; sudo systemctl start orchd
 - **단계 5(확인, orchd 소켓 읽기 API):** 세 프로젝트 모두 `switches`가 `pr/review_openai/review_claude/review_codex = true`, **`auto_revise = false`**. 설정 보기 기능 7개 중 `auto_revise` `false`. 빌드 식별 orchd·broker 모두 `20d33479c30c`. 작업 148개 중 `auto_stop`이 있는 것 0개. 웹 정적 파일(`projects.js`, `home.js`)에 새 코드가 서비스됨, HTTP 200.
 - **확인하지 못한 것:** 로그인한 브라우저에서의 실제 화면(프로젝트 상세의 "실패 자동 수정" 줄과 "정책에서 허용되지 않음" 표시), 패스키 서명으로 켜기, 자동 수정의 실제 동작은 **사용자 확인과 단계 6이 필요하다.**
 - 서버의 임시 폴더 `/tmp/ar`는 지웠다. 롤백 바이너리와 등록부 백업은 `/root/backup-autorevise`에 있다(안정화되면 사용자가 정리).
+
+### 8.1 단계 6 진행 기록 (2026-12-12 16:29 KST)
+- **6-1 완료:** `/home/orch/orchd/policy.yml`의 `allowlist`에 `auto_revise` 추가(한 줄 변경, 소유자·모드 `orch:orch 600` 유지, 변경 전 사본 `/root/backup-autorevise/policy.yml.before-enable-<시각>`). 진행 중 작업 0을 확인하고 orchd 재시작: `active`, 로그의 허용 목록에 `auto_revise` 포함, 정책 해시 `d4fa97cce82b` → `57d4ccbdc0cc`. 설정 보기의 "실패 자동 수정"이 `켜짐`(정책 한도). **프로젝트 스위치는 세 프로젝트 모두 여전히 `false`라서 자동 수정은 돌지 않는다.**
+- **6-2 대기(사용자):** 콘솔 프로젝트 `film-cam` 상세에서 "실패 자동 수정"을 켠다(패스키 서명). 이 서명은 사용자만 할 수 있다.
+- **6-3~7 대기:** 스위치가 켜진 것을 서버 API로 확인한 뒤 의도적으로 실패하는 작업을 한 개 낸다.
+- **즉시 되돌리기:** 스위치 끄기(콘솔), 또는 `policy.yml`을 `/root/backup-autorevise/policy.yml.before-enable-*`로 복원하고 orchd 재시작.
