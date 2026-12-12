@@ -1,0 +1,76 @@
+import re, unittest
+import poller
+
+def ev(task, code="accepted", ts="2026-12-12T07:51:05Z", **kw):
+    d = {"ts": ts, "task": task, "code": code, "repo": "film-cam"}
+    if code == "accepted":
+        d.update(attempt=1, new_task=task + 1)
+    d.update(kw)
+    return d
+
+class Sender:
+    def __init__(self, ok=True): self.ok, self.texts = ok, []
+    def __call__(self, t):
+        self.texts.append(t); return self.ok
+
+NOLOG = lambda m: None
+
+class PollerTest(unittest.TestCase):
+    def test_first_run_sends_nothing(self):
+        s = Sender()
+        st = poller.process([ev(149), ev(151, "attempts_exhausted")], None, s, 1000, NOLOG)
+        self.assertEqual(s.texts, [])
+        self.assertEqual(len(st["seen"]), 2)
+
+    def test_new_event_sent_once(self):
+        s = Sender(); st = {"seen": [], "sent": []}
+        st = poller.process([ev(149)], st, s, 1000, NOLOG)
+        st = poller.process([ev(149)], st, s, 1100, NOLOG)
+        self.assertEqual(s.texts, ["[orch] film-cam 작업 #149이 실패해 자동 수정 작업 #150을 만들었습니다 (수정 1/2)."])
+
+    def test_exact_exhausted_text(self):
+        s = Sender(); poller.process([ev(151, "attempts_exhausted")], {"seen": [], "sent": []}, s, 1, NOLOG)
+        self.assertEqual(s.texts, ["[orch] film-cam 작업 #151: 자동 수정이 한도(2번)에 닿아 멈췄습니다. 콘솔에서 확인해 주세요."])
+
+    def test_failed_send_retried_next_run(self):
+        bad = Sender(ok=False); st = {"seen": [], "sent": []}
+        st = poller.process([ev(149)], st, bad, 1000, NOLOG)
+        self.assertEqual(st["seen"], [])
+        good = Sender(); poller.process([ev(149)], st, good, 1200, NOLOG)
+        self.assertEqual(len(good.texts), 1)
+
+    def test_unknown_code_and_bad_fields_dropped(self):
+        s = Sender()
+        bad = [ev(1, "weird"), ev(2, repo="a b\n{x}"), ev(3, ts="nope"), ev(4, "accepted", new_task=None), "str", ev(True)]
+        poller.process(bad, {"seen": [], "sent": []}, s, 1, NOLOG)
+        self.assertEqual(s.texts, [])
+
+    def test_hourly_cap_and_single_summary(self):
+        s = Sender(); events = [ev(i, ts="2026-12-12T07:%02d:00Z" % i) for i in range(10)]
+        T = 1_700_000_000
+        st = poller.process(events, {"seen": [], "sent": []}, s, T, NOLOG)
+        self.assertEqual(len(s.texts), 7)  # 6 + one summary
+        self.assertIn("4건이 더 있습니다", s.texts[-1])
+        self.assertEqual(len(st["seen"]), 10)
+        s2 = Sender(); more = [ev(20 + i, ts="2026-12-12T09:%02d:00Z" % i) for i in range(3)]
+        st = poller.process(events + more, st, s2, T + 500, NOLOG)
+        self.assertEqual(s2.texts, [])  # cap still full, summary only hourly
+        self.assertEqual(len(st["seen"]), 13)
+
+    def test_feed_parse_failure(self):
+        with self.assertRaises(ValueError): poller.parse_feed("not json\n")
+        self.assertEqual(poller.parse_feed(""), [])
+
+    def test_seen_truncated(self):
+        st = {"seen": ["k%d" % i for i in range(600)], "sent": []}
+        st = poller.process([], st, Sender(), 1, NOLOG)
+        self.assertEqual(len(st["seen"]), 500)
+
+    def test_messages_have_no_control_chars(self):
+        for code in poller.TEMPLATES:
+            t = poller.render(ev(5, code))
+            self.assertIsNotNone(t, code)
+            self.assertFalse(re.search(r"[{}<>\n\r\x00-\x1f]", t), code)
+
+if __name__ == "__main__":
+    unittest.main()

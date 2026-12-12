@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""orch-notify poller (Mac mini, docs/68 N-D3..N-D7). Python 3.9, stdlib only."""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+DIR = os.path.join(HOME, ".openclaw", "orch-notify")
+STATE = os.path.join(DIR, "state.json")
+KEY = os.path.join(HOME, ".ssh", "orch_notify_ed25519")
+HOST = "ubuntu@192.168.1.200"
+OPENCLAW = "/opt/homebrew/bin/openclaw"
+TARGET = "user:000000000000000000"
+MAX_SEEN = 500
+HOURLY_CAP = 6
+
+TEMPLATES = {
+    "accepted": "[orch] {repo} 작업 #{task}이 실패해 자동 수정 작업 #{new_task}을 만들었습니다 (수정 {attempt}/2).",
+    "attempts_exhausted": "[orch] {repo} 작업 #{task}: 자동 수정이 한도(2번)에 닿아 멈췄습니다. 콘솔에서 확인해 주세요.",
+    "rerun_used": "[orch] {repo} 작업 #{task}: 같은 원인의 재실행을 이미 한 번 써서 멈췄습니다. 콘솔에서 확인해 주세요.",
+    "rate_limited": "[orch] {repo} 작업 #{task}: 시간당 자동 작업 상한에 닿아 멈췄습니다.",
+    "queue_full": "[orch] {repo} 작업 #{task}: 대기열이 가득 차 자동 수정을 만들지 못했습니다.",
+    "invalid": "[orch] {repo} 작업 #{task}: 요청문이 너무 커서 자동 수정을 만들지 못했습니다.",
+    "failed": "[orch] {repo} 작업 #{task}: 자동 수정을 만들지 못했습니다(내부 오류). 콘솔에서 확인해 주세요.",
+}
+_REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
+_TS_RE = re.compile(r"^[0-9T:.+\-Z]{10,40}$")
+
+
+def _int(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10**9 else None
+
+
+def event_key(ev):
+    return "%s|%s|%s" % (ev["ts"], ev["task"], ev["code"])
+
+
+def render(ev):
+    """Return the fixed sentence for a valid event, else None (event dropped)."""
+    if not isinstance(ev, dict):
+        return None
+    code = ev.get("code")
+    tpl = TEMPLATES.get(code) if isinstance(code, str) else None
+    if tpl is None:
+        return None
+    ts, repo = ev.get("ts"), ev.get("repo")
+    task, new_task, attempt = _int(ev.get("task")), _int(ev.get("new_task")), _int(ev.get("attempt"))
+    if not isinstance(ts, str) or not _TS_RE.match(ts) or task is None:
+        return None
+    if not isinstance(repo, str) or not (_REPO_RE.match(repo) or repo == "?"):
+        return None
+    if code == "accepted" and (new_task is None or attempt is None or attempt > 9):
+        return None
+    return tpl.format(repo=repo, task=task, new_task=new_task, attempt=attempt)
+
+
+def parse_feed(text):
+    events = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        d = json.loads(line)  # raises ValueError -> feed failure
+        if not isinstance(d, dict):
+            raise ValueError("not an object")
+        events.append(d)
+    return events
+
+
+def load_state(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            s = json.load(f)
+        if isinstance(s, dict) and isinstance(s.get("seen"), list):
+            return s
+    except Exception:
+        pass
+    return None
+
+
+def save_state(path, s):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(s, f)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def process(events, state, send, now, log):
+    """Pure core. send(text)->bool. Returns the new state. state None = first run."""
+    if state is None:
+        seen = [event_key(e) for e in events if render(e)]
+        log("first run: recorded %d events, sent nothing" % len(seen))
+        return {"seen": seen[-MAX_SEEN:], "sent": [], "last_ok": now}
+    seen = list(state["seen"])
+    sent = [t for t in state.get("sent", []) if isinstance(t, (int, float)) and now - t < 3600]
+    summary_at = state.get("summary_at", 0)
+    pending = []
+    for e in events:
+        text = render(e)
+        if text is None:
+            log("dropped event (code=%r)" % (e.get("code") if isinstance(e, dict) else None))
+            continue
+        k = event_key(e)
+        if k not in seen:
+            pending.append((k, text))
+    overflow = 0
+    for k, text in pending:
+        if len(sent) < HOURLY_CAP:
+            if send(text):
+                sent.append(now)
+                seen.append(k)
+            else:
+                log("send failed, will retry: %s" % k)
+        else:
+            overflow += 1
+            seen.append(k)
+    if overflow and now - summary_at >= 3600:
+        if send("[orch] 자동 수정 알림 %d건이 더 있습니다. 콘솔을 확인해 주세요." % overflow):
+            summary_at = now
+    return {"seen": seen[-MAX_SEEN:], "sent": sent, "summary_at": summary_at, "last_ok": now}
+
+
+def fetch_feed():
+    cmd = ["/usr/bin/ssh", "-i", KEY, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+           "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=yes", HOST]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=40)
+    if r.returncode != 0:
+        raise RuntimeError("ssh exit %d" % r.returncode)
+    return r.stdout
+
+
+def send_openclaw(text, dry_run=False):
+    cmd = [OPENCLAW, "message", "send", "--channel", "discord", "--target", TARGET, "-m", text]
+    if dry_run:
+        cmd.append("--dry-run")
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    except Exception:
+        return False
+    return r.returncode == 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="print texts, send nothing, do not save state")
+    ap.add_argument("--test-message", action="store_true", help="send one fixed test DM and exit")
+    a = ap.parse_args(argv)
+
+    def log(m):
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), m, flush=True)
+
+    if a.test_message:
+        return 0 if send_openclaw("[orch] 알림 시험입니다", a.dry_run) else 1
+    try:
+        events = parse_feed(fetch_feed())
+    except Exception as ex:
+        log("feed failed: %s" % type(ex).__name__)
+        return 1
+    state = load_state(STATE)
+    if a.dry_run:
+        process(events, state, lambda t: (log("DRY: " + t) or True), time.time(), log)
+        return 0
+    new = process(events, state, lambda t: send_openclaw(t), time.time(), log)
+    save_state(STATE, new)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
