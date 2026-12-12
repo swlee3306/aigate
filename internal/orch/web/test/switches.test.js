@@ -97,17 +97,21 @@ const stateOf = (ctx, flag) => findAll(ctx.root, (e) => e.tagName === 'LI' && e.
 test('TestSwitchesShownWithPolicyLimits', async () => {
   const ctx = await mount();
   const sw = switchDivs(ctx.root);
-  assert.deepEqual(sw.map((d) => d.getAttribute('data-switch')), ['pr', 'review_openai', 'review_claude', 'review_codex'], 'only the linked row has switches');
-  assert.deepEqual(sw.map((d) => d.getAttribute('data-state')), ['off', 'on', 'on', 'on']);
+  assert.deepEqual(sw.map((d) => d.getAttribute('data-switch')), ['pr', 'review_openai', 'review_claude', 'review_codex', 'auto_revise'], 'only the linked row has switches');
+  // docs/66: a row without auto_revise reads it as OFF (the others as on)
+  assert.deepEqual(sw.map((d) => d.getAttribute('data-state')), ['off', 'on', 'on', 'on', 'off']);
   // each row: the name (병합 요청 만들기 on this screen), a state badge and one button; the button says the next state
-  assert.deepEqual(sw.map((d) => text(findAll(d, (e) => (e.getAttribute('class') || '') === 'ui-switch-name')[0])), ['병합 요청 만들기', 'AI 리뷰: OpenAI', 'AI 리뷰: Claude', 'AI 리뷰: Codex']);
-  assert.deepEqual(sw.map((d) => text(findAll(d, (e) => e.tagName === 'SPAN' && (e.getAttribute('class') || '').includes('chip'))[0])), ['꺼짐', '켜짐', '켜짐', '켜짐']);
-  assert.deepEqual(['pr', 'review_openai', 'review_claude', 'review_codex'].map((f) => text(swBtn(ctx, f)).replace(/\s+/g, ' ').split(':')[0].trim()), ['켜기', '끄기', '끄기', '끄기']);
+  assert.deepEqual(sw.map((d) => text(findAll(d, (e) => (e.getAttribute('class') || '') === 'ui-switch-name')[0])), ['병합 요청 만들기', 'AI 리뷰: OpenAI', 'AI 리뷰: Claude', 'AI 리뷰: Codex', '실패 자동 수정']);
+  assert.deepEqual(sw.map((d) => text(findAll(d, (e) => e.tagName === 'SPAN' && (e.getAttribute('class') || '').includes('chip'))[0])), ['꺼짐', '켜짐', '켜짐', '켜짐', '꺼짐']);
+  assert.deepEqual(['pr', 'review_openai', 'review_claude', 'review_codex', 'auto_revise'].map((f) => text(swBtn(ctx, f)).replace(/\s+/g, ' ').split(':')[0].trim()), ['켜기', '끄기', '끄기', '끄기', '켜기']);
   // codex is not in the policy's reviewer list: shown, disabled, one line why
   const codex = swBtn(ctx, 'review_codex');
   assert.ok(codex.hasAttribute('disabled'));
-  assert.equal(attr(ctx.root, 'data-policy', 'off').length, 1);
+  // this policy has no auto_revise entry either: shown, disabled, one line why
+  assert.equal(attr(ctx.root, 'data-policy', 'off').length, 2);
   assert.match(text(sw[3]), /정책에서 허용되지 않음/);
+  assert.match(text(sw[4]), /정책에서 허용되지 않음/);
+  assert.ok(swBtn(ctx, 'auto_revise').hasAttribute('disabled'));
   assert.ok(!swBtn(ctx, 'pr').hasAttribute('disabled'));
   // the AI-transfer row is next to them, with its own state and button
   assert.equal(text(findAll(ctx.root, (e) => e.tagName === 'LI' && e.getAttribute('data-switch') === 'ai_context')[0]).includes('허용 안 함'), true);
@@ -115,7 +119,7 @@ test('TestSwitchesShownWithPolicyLimits', async () => {
   assert.doesNotMatch(text(ctx.root), /review_|draft_pr|ai_review|switches/);
   // a policy without draft_pr: every switch is limited
   const ctx2 = await mount({ '/api/v1/policy': { ...POLICY, allowlist: ['origin'] } });
-  assert.equal(attr(ctx2.root, 'data-policy', 'off').length, 4);
+  assert.equal(attr(ctx2.root, 'data-policy', 'off').length, 5);
   // policy unknown (read fails): nothing is marked or blocked
   const ctx3 = await mount({ '/api/v1/policy': () => { throw apiError(503, 'x'); } });
   assert.equal(attr(ctx3.root, 'data-policy', 'off').length, 0);
@@ -124,9 +128,9 @@ test('TestSwitchesShownWithPolicyLimits', async () => {
   const plain = await mountDetail(fakeCtx({ '/api/v1/projects/registry': registry(), '/api/v1/policy': POLICY }, { session: SESSION }), 'plain');
   assert.equal(switchDivs(plain.root).length, 0);
   assert.equal(attr(plain.root, 'data-note', 'no-switches').length, 1);
-  // a row from an older server without `switches`: every switch reads as on
+  // a row from an older server without `switches`: every old switch reads as on, auto_revise (docs/66) as off
   const ctx4 = await mount(null, registry(null));
-  assert.deepEqual(switchDivs(ctx4.root).map((d) => d.getAttribute('data-state')), ['on', 'on', 'on', 'on']);
+  assert.deepEqual(switchDivs(ctx4.root).map((d) => d.getAttribute('data-state')), ['on', 'on', 'on', 'on', 'off']);
 });
 
 // docs/51 phase 3 (D-8): turning off signs nothing, so the question is a dialog (not a line in the menu)
@@ -257,9 +261,36 @@ test('TestPolicyLimits', () => {
   assert.equal(P.policyLimits({ hash: '', allowlist: ['draft_pr'] }), null, 'no policy file: unknown');
   assert.equal(P.policyLimits({ hash: 'h' }), null);
   assert.deepEqual(P.policyLimits({ hash: 'h', allowlist: ['draft_pr', 'ai_review'], ai_review_reviewers: null }),
-    { pr: true, review_openai: true, review_claude: false, review_codex: false }, 'default reviewers: openai');
+    { pr: true, review_openai: true, review_claude: false, review_codex: false, auto_revise: false }, 'default reviewers: openai');
   assert.deepEqual(P.policyLimits({ hash: 'h', allowlist: ['ai_review'], ai_review_reviewers: ['openai', 'codex'] }),
-    { pr: false, review_openai: false, review_claude: false, review_codex: false }, 'no draft_pr: no PR, so no review');
+    { pr: false, review_openai: false, review_claude: false, review_codex: false, auto_revise: false }, 'no draft_pr: no PR, so no review');
   assert.deepEqual(P.policyLimits({ hash: 'h', allowlist: ['draft_pr'], ai_review_reviewers: ['claude'] }),
-    { pr: true, review_openai: false, review_claude: false, review_codex: false });
+    { pr: true, review_openai: false, review_claude: false, review_codex: false, auto_revise: false });
+  // docs/66: auto_revise follows its own allowlist entry (it needs no PR)
+  assert.equal(P.policyLimits({ hash: 'h', allowlist: ['auto_revise'] }).auto_revise, true);
+  assert.equal(P.policyLimits({ hash: 'h', allowlist: ['draft_pr', 'ai_review'] }).auto_revise, false);
+});
+
+// docs/66: auto_revise follows its own policy entry; absent in the row = off; the explicit true reads on.
+test('TestAutoReviseSwitchFollowsItsOwnPolicyEntry', async () => {
+  const allowed = { ...POLICY, allowlist: [...POLICY.allowlist, 'auto_revise'] };
+  const ctx = await mount({ '/api/v1/policy': allowed });
+  assert.equal(stateOf(ctx, 'auto_revise'), 'off');
+  assert.ok(!swBtn(ctx, 'auto_revise').hasAttribute('disabled'), 'the policy allows it: the button works');
+  assert.equal(attr(ctx.root, 'data-policy', 'off').length, 1, 'only codex is still limited');
+  const on = await mount({ '/api/v1/policy': allowed }, registry({ pr: true, review_openai: true, review_claude: true, review_codex: true, auto_revise: true }));
+  assert.equal(stateOf(on, 'auto_revise'), 'on');
+  assert.equal(text(swBtn(on, 'auto_revise')).replace(/\s+/g, ' ').split(':')[0].trim(), '끄기');
+  // an older server that sends no auto_revise at all: off
+  const old = await mount({ '/api/v1/policy': allowed }, registry({ pr: true }));
+  assert.equal(stateOf(old, 'auto_revise'), 'off');
+  assert.equal(stateOf(old, 'review_codex'), 'on', 'the other switches still read a missing field as on');
+});
+
+test('TestSwitchesOfAutoReviseDefaultsOff', () => {
+  assert.equal(P.switchesOf({}).auto_revise, false);
+  assert.equal(P.switchesOf({ switches: { auto_revise: true } }).auto_revise, true);
+  assert.equal(P.switchesOf({ switches: { auto_revise: false } }).auto_revise, false);
+  assert.equal(P.switchesOf({ switches: { auto_revise: 'yes' } }).auto_revise, false, 'only a real true is on');
+  assert.equal(P.switchesOf({}).pr, true);
 });

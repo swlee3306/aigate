@@ -21,17 +21,19 @@ import (
 // attempt is one project_change ledger record with the flag name.
 
 // SwitchesView is a project's switches as the console reads them: a switch
-// the registry row does not carry is on.
+// the registry row does not carry is on, except auto_revise (docs/66), which is off.
 type SwitchesView struct {
 	PR           bool `json:"pr"`
 	ReviewOpenAI bool `json:"review_openai"`
 	ReviewClaude bool `json:"review_claude"`
 	ReviewCodex  bool `json:"review_codex"`
+	AutoRevise   bool `json:"auto_revise"`
 }
 
 func switchesOf(p broker.Project) *SwitchesView {
 	return &SwitchesView{PR: broker.SwitchOn(p.PR), ReviewOpenAI: broker.SwitchOn(p.ReviewOpenAI),
-		ReviewClaude: broker.SwitchOn(p.ReviewClaude), ReviewCodex: broker.SwitchOn(p.ReviewCodex)}
+		ReviewClaude: broker.SwitchOn(p.ReviewClaude), ReviewCodex: broker.SwitchOn(p.ReviewCodex),
+		AutoRevise: broker.SwitchExplicitOn(p.AutoRevise)}
 }
 
 // switchLabels are the human names of the switches on a signing screen (the
@@ -41,6 +43,7 @@ var switchLabels = map[string]string{
 	registrymsg.FlagReviewOpenAI: "AI 리뷰: OpenAI",
 	registrymsg.FlagReviewClaude: "AI 리뷰: Claude",
 	registrymsg.FlagReviewCodex:  "AI 리뷰: Codex",
+	registrymsg.FlagAutoRevise:   "실패 자동 수정",
 }
 
 // Marks of the server's switch sentences: the browser checks that the preview
@@ -56,10 +59,17 @@ func switchPreview(c registryChange) []string {
 	v, _ := c.Fields["value"].(bool)
 	label := switchLabels[flag]
 	out := []string{}
-	if v {
+	switch {
+	case v && flag == registrymsg.FlagAutoRevise:
+		out = append(out, "프로젝트 '"+c.Subject+"'의 '"+label+"' "+switchOnMark,
+			"정책이 허용하는 범위에서만 동작합니다. 켜면 게이트에서 실패한 작업을 AI가 고쳐 새 작업으로 자동 제출합니다(작업당 2번까지). 에이전트 실행 시간과 구독 한도를 씁니다")
+	case !v && flag == registrymsg.FlagAutoRevise:
+		out = append(out, "프로젝트 '"+c.Subject+"'의 '"+label+"' "+switchOffMark,
+			"끄면 이 프로젝트에서 실패한 작업을 자동으로 다시 제출하지 않습니다")
+	case v:
 		out = append(out, "프로젝트 '"+c.Subject+"'의 '"+label+"' "+switchOnMark,
 			"정책이 허용하는 범위에서만 동작합니다. 켜면 이 프로젝트의 초안 PR이나 리뷰 의견이 GitHub·GitLab에 올라갈 수 있습니다")
-	} else {
+	default:
 		out = append(out, "프로젝트 '"+c.Subject+"'의 '"+label+"' "+switchOffMark,
 			"끄면 이 프로젝트에서 이 기능이 동작하지 않습니다")
 	}
@@ -68,7 +78,7 @@ func switchPreview(c registryChange) []string {
 }
 
 // projectsDisable is POST /api/v1/projects/disable: one switch of one project
-// off, now. Strict body {id, flag}; flag is one of the four switches.
+// off, now. Strict body {id, flag}; flag is one of the five switches.
 func (h *handler) projectsDisable(w http.ResponseWriter, r *http.Request) {
 	raw, err := readProjectsBody(w, r)
 	if err != nil {
@@ -131,6 +141,8 @@ func switchValue(s SwitchesView, flag string) bool {
 		return s.ReviewClaude
 	case registrymsg.FlagReviewCodex:
 		return s.ReviewCodex
+	case registrymsg.FlagAutoRevise:
+		return s.AutoRevise
 	}
 	return false
 }

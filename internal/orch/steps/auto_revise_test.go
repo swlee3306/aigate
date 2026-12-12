@@ -8,11 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"aigate/internal/gate"
 	"aigate/internal/ledger"
+	"aigate/internal/orch/broker"
 	"aigate/internal/orch/policy"
 	"aigate/internal/orch/store"
 	"aigate/internal/report"
@@ -27,6 +29,7 @@ const autoMark = "AUTO-MARK-71c2"
 func failGate(cat rules.Category, viol ...rules.Violation) func(*Config, *env) {
 	return func(c *Config, _ *env) {
 		c.MRAllow = policy.NewAllowlist("auto_revise")
+		c.AutoReviseOn = func(context.Context, string) bool { return true } // docs/66: the project's switch
 		c.Gate = func(_ context.Context, o gate.Options) (report.Report, error) {
 			return report.Report{SchemaVersion: 1, Category: cat, Repo: o.Repo, Base: o.Base, Head: o.Head, Violations: viol}, nil
 		}
@@ -402,5 +405,135 @@ func TestAutoStopCodeShapeAndWindow(t *testing.T) {
 	}
 	if AutoStopCode(dir, 99, now) != "" || AutoStopCode("", 1, now) != "" {
 		t.Fatal("no file / no directory: nothing")
+	}
+}
+
+// ---------- the project switch (docs/66) ----------
+
+func TestAutoReviseNeedsTheProjectSwitch(t *testing.T) {
+	var asked []string
+	cases := map[string]func(*Config){
+		"no switch function": func(c *Config) { c.AutoReviseOn = nil },
+		"switch off": func(c *Config) {
+			c.AutoReviseOn = func(_ context.Context, repo string) bool { asked = append(asked, repo); return false }
+		},
+	}
+	for name, set := range cases {
+		e := newEnv(t, func(c *Config, e *env) { failGate(rules.CategoryBehavior, behaviorViol())(c, e); set(c) })
+		sub := &fakeSubmitter{st: e.st}
+		e.p.SetSubmitter(sub.submit, sub.cancel)
+		e.drain()
+		if sub.n() != 0 || len(e.allTasks()) != 1 || len(e.ledgerOf("auto_revise")) != 0 {
+			t.Fatalf("%s: submits %d tasks %d events %d", name, sub.n(), len(e.allTasks()), len(e.ledgerOf("auto_revise")))
+		}
+	}
+	if len(asked) != 1 {
+		t.Fatalf("the switch must be asked once per failed task, asked %v", asked)
+	}
+	// the policy alone is not enough, the switch alone is not enough
+	e := newEnv(t, func(c *Config, e *env) {
+		failGate(rules.CategoryBehavior, behaviorViol())(c, e)
+		c.MRAllow = policy.NewAllowlist()
+	})
+	sub := &fakeSubmitter{st: e.st}
+	e.p.SetSubmitter(sub.submit, sub.cancel)
+	e.drain()
+	if sub.n() != 0 {
+		t.Fatalf("a switch that is on does not replace the policy: submits %d", sub.n())
+	}
+}
+
+func TestAutoReviseSwitchIsAskedForTheTasksRepo(t *testing.T) {
+	var asked []string
+	e := newEnv(t, func(c *Config, e *env) {
+		failGate(rules.CategoryBehavior, behaviorViol())(c, e)
+		c.AutoReviseOn = func(_ context.Context, repo string) bool { asked = append(asked, repo); return true }
+	})
+	sub := &fakeSubmitter{st: e.st}
+	e.p.SetSubmitter(sub.submit, sub.cancel)
+	e.drain()
+	if len(asked) == 0 {
+		t.Fatal("the switch was never asked")
+	}
+	for _, r := range asked {
+		if r != e.repo {
+			t.Fatalf("asked for %q, want the task's repo %q", r, e.repo)
+		}
+	}
+}
+
+// fakeProjects answers the registry read.
+type fakeProjects struct {
+	mu    sync.Mutex
+	calls int
+	rows  []broker.Project
+	err   *broker.OpError
+}
+
+func (f *fakeProjects) Projects(context.Context) (*broker.RegistryView, *broker.OpError) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &broker.RegistryView{Projects: append([]broker.Project(nil), f.rows...)}, nil
+}
+
+func linkedRow(path string, autoRevise *bool) broker.Project {
+	prov := "gh"
+	return broker.Project{ID: "p", Path: path, Provider: &prov, Remote: &broker.RemoteLink{Path: "o/r"}, AutoRevise: autoRevise}
+}
+
+func TestAutoReviseSwitchFromTheRegistryIsFailClosed(t *testing.T) {
+	tr, fa := true, false
+	clock := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	now := func() time.Time { return clock }
+	ctx := context.Background()
+	f := &fakeProjects{rows: []broker.Project{
+		linkedRow("/srv/on", &tr), linkedRow("/srv/off", &fa), linkedRow("/srv/absent", nil),
+		{ID: "legacy", Path: "/srv/legacy", AutoRevise: &tr}, // not provider-linked: never on
+		linkedRow("/srv/dup", &tr), linkedRow("/srv/dup", &fa),
+	}}
+	on := newAutoReviseSwitch(f, 30*time.Second, now)
+	want := map[string]bool{"/srv/on": true, "/srv/off": false, "/srv/absent": false, "/srv/legacy": false, "/srv/dup": false, "/srv/unknown": false, "": false}
+	for repo, w := range want {
+		if got := on(ctx, repo); got != w {
+			t.Fatalf("%q: %v, want %v", repo, got, w)
+		}
+	}
+	if f.calls != 1 {
+		t.Fatalf("one registry read serves the TTL: %d reads", f.calls)
+	}
+	// after the TTL the registry is read again and a change shows
+	f.mu.Lock()
+	f.rows = []broker.Project{linkedRow("/srv/on", &fa)}
+	f.mu.Unlock()
+	clock = clock.Add(31 * time.Second)
+	if on(ctx, "/srv/on") || f.calls != 2 {
+		t.Fatalf("after the TTL: on=%v reads=%d", on(ctx, "/srv/on"), f.calls)
+	}
+	// a failed read is OFF and leaves nothing to reuse: the next call reads again
+	f.mu.Lock()
+	f.err = &broker.OpError{Code: "registry_unavailable"}
+	f.rows = []broker.Project{linkedRow("/srv/on", &tr)}
+	f.mu.Unlock()
+	clock = clock.Add(31 * time.Second)
+	if on(ctx, "/srv/on") {
+		t.Fatal("a failed read must be off")
+	}
+	reads := f.calls
+	if on(ctx, "/srv/on") || f.calls != reads+1 {
+		t.Fatalf("a failure is not cached: reads %d -> %d", reads, f.calls)
+	}
+	f.mu.Lock()
+	f.err = nil
+	f.mu.Unlock()
+	if !on(ctx, "/srv/on") {
+		t.Fatal("the read works again: on")
+	}
+	// no client: off
+	if newAutoReviseSwitch(nil, time.Second, now)(ctx, "/srv/on") {
+		t.Fatal("no client must be off")
 	}
 }

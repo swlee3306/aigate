@@ -58,12 +58,12 @@ export const ACTION_SET_FLAG = 'set_flag';
 export const FLAG_AI_CONTEXT = 'ai_context';
 // docs/42: the project switches (registrymsg.SwitchFlags) and every name a
 // set_flag may carry (registrymsg.SetFlagNames), with their screen labels.
-export const SWITCH_FLAGS = ['pr', 'review_openai', 'review_claude', 'review_codex'];
-export const SET_FLAG_NAMES = ['ai_context', 'pr', 'review_openai', 'review_claude', 'review_codex'];
-export const SWITCH_LABELS = { pr: 'PR 만들기', review_openai: 'AI 리뷰: OpenAI', review_claude: 'AI 리뷰: Claude', review_codex: 'AI 리뷰: Codex' };
+export const SWITCH_FLAGS = ['pr', 'review_openai', 'review_claude', 'review_codex', 'auto_revise'];
+export const SET_FLAG_NAMES = ['ai_context', 'pr', 'review_openai', 'review_claude', 'review_codex', 'auto_revise'];
+export const SWITCH_LABELS = { pr: 'PR 만들기', review_openai: 'AI 리뷰: OpenAI', review_claude: 'AI 리뷰: Claude', review_codex: 'AI 리뷰: Codex', auto_revise: '실패 자동 수정' };
 // The detail screen's own names for the switches (docs/58 glossary: 병합 요청). SWITCH_LABELS above keeps the
 // server's name (the signed confirmation names the switch the way the server's sentences do).
-export const SWITCH_DETAIL_LABELS = { pr: '병합 요청 만들기', review_openai: 'AI 리뷰: OpenAI', review_claude: 'AI 리뷰: Claude', review_codex: 'AI 리뷰: Codex' };
+export const SWITCH_DETAIL_LABELS = { pr: '병합 요청 만들기', review_openai: 'AI 리뷰: OpenAI', review_claude: 'AI 리뷰: Claude', review_codex: 'AI 리뷰: Codex', auto_revise: '실패 자동 수정' };
 // Marks of the server's switch sentences (internal/orch/api switchPreview).
 export const SWITCH_ON_MARK = '스위치를 켭니다';
 export const SWITCH_OFF_MARK = '스위치를 끕니다';
@@ -482,14 +482,15 @@ export function policyLimits(r) {
   const revs = Array.isArray(r.ai_review_reviewers) ? r.ai_review_reviewers.filter((x) => typeof x === 'string') : ['openai'];
   const pr = allow.includes('draft_pr');
   const review = pr && allow.includes('ai_review');
-  return { pr, review_openai: review && revs.includes('openai'), review_claude: review && revs.includes('claude'), review_codex: review && revs.includes('codex') };
+  return { pr, review_openai: review && revs.includes('openai'), review_claude: review && revs.includes('claude'), review_codex: review && revs.includes('codex'), auto_revise: allow.includes('auto_revise') };
 }
 
-// switchesOf: a row's switches; a row without them (an older server) reads every switch as on.
+// switchesOf: a row's switches; a row without them (an older server) reads every switch as on, except
+// auto_revise (docs/66), which is off unless the row says true.
 export function switchesOf(p) {
   const sw = isObj(p.switches) ? p.switches : {};
   const out = {};
-  for (const f of SWITCH_FLAGS) out[f] = sw[f] !== false;
+  for (const f of SWITCH_FLAGS) out[f] = f === 'auto_revise' ? sw[f] === true : sw[f] !== false;
   return out;
 }
 
@@ -2205,7 +2206,7 @@ export function createProjectsController(ctx, opts) {
   function switchSummary(p, idOk) {
     if (!linked(p, idOk)) return '-';
     const sw = switchesOf(p);
-    const revs = SWITCH_FLAGS.filter((f) => f !== 'pr' && sw[f]).map((f) => SWITCH_LABELS[f].replace('AI 리뷰: ', ''));
+    const revs = SWITCH_FLAGS.filter((f) => f !== 'pr' && f !== 'auto_revise' && sw[f]).map((f) => SWITCH_LABELS[f].replace('AI 리뷰: ', ''));
     // unbreakable parts, so a narrow column breaks only between them (never inside "PR 켜짐")
     return [el('span', { class: 'rowsum-part' }, '병합 요청 ' + (sw.pr ? '켜짐' : '꺼짐') + ' ·'), ' ',
       el('span', { class: 'rowsum-part' }, 'AI 리뷰'), ' ',

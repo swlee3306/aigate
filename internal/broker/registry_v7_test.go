@@ -36,7 +36,7 @@ func TestRegistryV6MigratesToV7Atomically(t *testing.T) {
 		t.Fatalf("file differs from the expected v7:\n%s\n%s", got, curOf(v6Rich))
 	}
 	snap := st.Snapshot()
-	if snap.Version != 8 || len(snap.Groups) != 0 || strings.Contains(string(readFile(t, p)), `"groups"`) {
+	if snap.Version != 9 || len(snap.Groups) != 0 || strings.Contains(string(readFile(t, p)), `"groups"`) {
 		t.Fatalf("migrated: version %d groups %v", snap.Version, snap.Groups)
 	}
 	var old Registry
@@ -103,7 +103,7 @@ func TestRegistryV6MigratesToV7Atomically(t *testing.T) {
 // A docs/42 broker (registry version 6) refuses every v7 file by its version;
 // a v6 file can never carry groups.
 func TestOldBrokerRefusesV7(t *testing.T) {
-	if registryVersion != 8 || registryVersionV6 != 6 || emptyRegistry().Version != 8 {
+	if registryVersion != 9 || registryVersionV6 != 6 || emptyRegistry().Version != 9 {
 		t.Fatalf("version constants moved: %d %d", registryVersion, registryVersionV6)
 	}
 	oldAccepts := func(b []byte) bool {
@@ -128,7 +128,7 @@ func TestOldBrokerRefusesV7(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	forced := strings.Replace(string(readFile(t, path)), `"version":8`, `"version":6`, 1)
+	forced := strings.Replace(string(readFile(t, path)), `"version":9`, `"version":6`, 1)
 	if oldAccepts([]byte(forced)) {
 		t.Fatal("v7 groups would pass the v6 strict decoder")
 	}

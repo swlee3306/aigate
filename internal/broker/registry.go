@@ -61,12 +61,14 @@ const (
 	RegistryFileName     = "registry.json"
 	UsedRequestsFileName = "used-requests.json"
 
-	// registryVersion is what this code writes. registryVersionV7, V6, V5, V4,
+	// registryVersion is what this code writes. registryVersionV8, V7, V6, V5, V4,
 	// V3, V2 and V1 are the older versions it still reads (and migrates).
-	// TestOldBrokerRefusesV8, TestOldBrokerRefusesV7, TestOldBrokerRefusesV6, TestOldBrokerRefusesV5,
+	// TestOldBrokerRefusesV9, TestOldBrokerRefusesV8, TestOldBrokerRefusesV7, TestOldBrokerRefusesV6, TestOldBrokerRefusesV5,
 	// TestOldBrokerRefusesV4, TestOldBrokerRefusesV3 and
 	// TestOldBrokerVersionRefusesV2 pin them.
-	registryVersion = 8
+	registryVersion = 9
+	// registryVersionV8 is the docs/59 file shape: projects have no auto_revise.
+	registryVersionV8 = 8
 	// registryVersionV7 is the docs/52 file shape: providers have no web_url.
 	registryVersionV7 = 7
 	// registryVersionV6 is the docs/42 file shape: no group records.
@@ -281,6 +283,43 @@ type Project struct {
 	ReviewOpenAI *bool `json:"review_openai,omitempty"`
 	ReviewClaude *bool `json:"review_claude,omitempty"`
 	ReviewCodex  *bool `json:"review_codex,omitempty"`
+	// AutoRevise (version 9, docs/66): the automatic retry of a failed task.
+	// Absent (nil) means OFF, the opposite of the switches above. Only orchd
+	// reads it (no broker operation depends on it); set_flag (signed) writes
+	// true or false, disable_flag writes false.
+	AutoRevise *bool `json:"auto_revise,omitempty"`
+}
+
+// projectV8 is the exact version 6-8 project shape: Project without
+// auto_revise (so that key in a version 6, 7 or 8 file is an unknown key).
+type projectV8 struct {
+	ID              string      `json:"id"`
+	Path            string      `json:"path"`
+	Kind            string      `json:"kind"`
+	AIContext       bool        `json:"ai_context"`
+	Provider        *string     `json:"provider"`
+	Remote          *RemoteLink `json:"remote"`
+	AutoMerge       AutoMerge   `json:"auto_merge"`
+	Origin          string      `json:"origin"`
+	RemoteDeletedAt *string     `json:"remote_deleted_at,omitempty"`
+	PR              *bool       `json:"pr,omitempty"`
+	ReviewOpenAI    *bool       `json:"review_openai,omitempty"`
+	ReviewClaude    *bool       `json:"review_claude,omitempty"`
+	ReviewCodex     *bool       `json:"review_codex,omitempty"`
+}
+
+// projectsOfV8 converts version 6-8 rows to the current shape (auto_revise absent = off).
+func projectsOfV8(old []projectV8) []Project {
+	if old == nil {
+		return nil
+	}
+	out := make([]Project, 0, len(old))
+	for _, p := range old {
+		out = append(out, Project{ID: p.ID, Path: p.Path, Kind: p.Kind, AIContext: p.AIContext, Provider: p.Provider,
+			Remote: p.Remote, AutoMerge: p.AutoMerge, Origin: p.Origin, RemoteDeletedAt: p.RemoteDeletedAt,
+			PR: p.PR, ReviewOpenAI: p.ReviewOpenAI, ReviewClaude: p.ReviewClaude, ReviewCodex: p.ReviewCodex})
+	}
+	return out
 }
 
 // RemoteLink is the project's remote repository: Path is group/…/name (GitLab)
@@ -631,7 +670,7 @@ func cloneRegistry(r Registry) Registry {
 			v := *p.RemoteDeletedAt
 			p.RemoteDeletedAt = &v
 		}
-		for _, sw := range []**bool{&p.PR, &p.ReviewOpenAI, &p.ReviewClaude, &p.ReviewCodex} {
+		for _, sw := range []**bool{&p.PR, &p.ReviewOpenAI, &p.ReviewClaude, &p.ReviewCodex, &p.AutoRevise} {
 			if *sw != nil {
 				v := **sw
 				*sw = &v
@@ -677,12 +716,23 @@ func (g *remoteLinkV4) toRemote() *RemoteLink {
 	return r
 }
 
-// registryV7 is the exact version 7 file shape (docs/52): the current shape
+// registryV8 is the exact version 8 file shape (docs/59): the current shape
+// without the projects' auto_revise.
+type registryV8 struct {
+	Version         int            `json:"version"`
+	Providers       []Provider     `json:"providers"`
+	Projects        []projectV8    `json:"projects"`
+	AutoMergeGlobal AutoMergeGlob  `json:"auto_merge_global"`
+	Orphans         []Orphan       `json:"orphans"`
+	Groups          []CreatedGroup `json:"groups,omitempty"`
+}
+
+// registryV7 is the exact version 7 file shape (docs/52): the version 8 shape
 // without the providers' web_url.
 type registryV7 struct {
 	Version         int            `json:"version"`
 	Providers       []providerV7   `json:"providers"`
-	Projects        []Project      `json:"projects"`
+	Projects        []projectV8    `json:"projects"`
 	AutoMergeGlobal AutoMergeGlob  `json:"auto_merge_global"`
 	Orphans         []Orphan       `json:"orphans"`
 	Groups          []CreatedGroup `json:"groups,omitempty"`
@@ -693,7 +743,7 @@ type registryV7 struct {
 type registryV6 struct {
 	Version         int           `json:"version"`
 	Providers       []providerV7  `json:"providers"`
-	Projects        []Project     `json:"projects"`
+	Projects        []projectV8   `json:"projects"`
 	AutoMergeGlobal AutoMergeGlob `json:"auto_merge_global"`
 	Orphans         []Orphan      `json:"orphans"`
 }
@@ -813,7 +863,7 @@ func topLevelVersion(data []byte) string {
 // is never replaced, fsynced (file and directory). An existing backup is not an
 // error.
 func writeBackupOnce(path string, data []byte, version string) error {
-	if version != "1" && version != "2" && version != "3" && version != "4" && version != "5" && version != "6" && version != "7" {
+	if version != "1" && version != "2" && version != "3" && version != "4" && version != "5" && version != "6" && version != "7" && version != "8" {
 		return errors.New("unexpected version")
 	}
 	bak := path + ".v" + version + ".bak"
@@ -913,6 +963,24 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 	needOrigin := false // versions 1-3 have no project origin
 	switch string(head["version"]) {
 	case "8":
+		var v8 registryV8
+		if !strict(&v8) || v8.Version != registryVersionV8 || !switchKeysStrict(head["projects"]) || !groupsStrict(head["groups"]) ||
+			!webURLKeysStrict(head["providers"]) {
+			return Registry{}, false, ErrRegistryBroken
+		}
+		r = Registry{Version: registryVersion, Providers: v8.Providers, Projects: projectsOfV8(v8.Projects), AutoMergeGlobal: v8.AutoMergeGlobal,
+			Orphans: v8.Orphans, Groups: v8.Groups}
+		migrated = true
+		if r.Providers == nil {
+			r.Providers = []Provider{}
+		}
+		if r.Projects == nil {
+			r.Projects = []Project{}
+		}
+		if r.Orphans == nil {
+			r.Orphans = []Orphan{}
+		}
+	case "9":
 		if !strict(&r) || r.Version != registryVersion || !switchKeysStrict(head["projects"]) || !groupsStrict(head["groups"]) ||
 			!webURLKeysStrict(head["providers"]) {
 			return Registry{}, false, ErrRegistryBroken
@@ -931,7 +999,7 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 		if !strict(&v7) || v7.Version != registryVersionV7 || !switchKeysStrict(head["projects"]) || !groupsStrict(head["groups"]) {
 			return Registry{}, false, ErrRegistryBroken
 		}
-		r = Registry{Version: registryVersion, Providers: providersOf(v7.Providers), Projects: v7.Projects, AutoMergeGlobal: v7.AutoMergeGlobal,
+		r = Registry{Version: registryVersion, Providers: providersOf(v7.Providers), Projects: projectsOfV8(v7.Projects), AutoMergeGlobal: v7.AutoMergeGlobal,
 			Orphans: v7.Orphans, Groups: v7.Groups}
 		migrated = true
 		if r.Providers == nil {
@@ -948,7 +1016,7 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 		if !strict(&v6) || v6.Version != registryVersionV6 || !switchKeysStrict(head["projects"]) {
 			return Registry{}, false, ErrRegistryBroken
 		}
-		r = Registry{Version: registryVersion, Providers: providersOf(v6.Providers), Projects: v6.Projects, AutoMergeGlobal: v6.AutoMergeGlobal, Orphans: v6.Orphans}
+		r = Registry{Version: registryVersion, Providers: providersOf(v6.Providers), Projects: projectsOfV8(v6.Projects), AutoMergeGlobal: v6.AutoMergeGlobal, Orphans: v6.Orphans}
 		migrated = true
 		if r.Providers == nil {
 			r.Providers = []Provider{}

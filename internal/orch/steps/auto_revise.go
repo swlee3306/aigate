@@ -155,15 +155,19 @@ func (p *Provider) writeNew(dst string, body []byte) error {
 	return os.Rename(tmp, dst)
 }
 
-// autoReviseAllowed: auto_revise passes the floor and the allowlist and the
-// API's submitter is wired (without it nothing can be created).
-func (p *Provider) autoReviseAllowed() bool {
+// autoReviseAllowed: auto_revise passes the floor and the allowlist, the API's
+// submitter is wired (without it nothing can be created) AND the project's
+// switch is on (docs/66: no switch function, no automatic retry).
+func (p *Provider) autoReviseAllowed(ctx context.Context, repo string) bool {
 	allow := p.cfg.MRAllow
 	if p.cfg.Policy != nil {
 		allow = p.cfg.Policy.Current().AllowList()
 	}
 	f := p.submitFns()
-	return allow.Permit(publish.KindAutoRevise) == nil && f.submit != nil && f.cancel != nil
+	if allow.Permit(publish.KindAutoRevise) != nil || f.submit == nil || f.cancel == nil || p.cfg.AutoReviseOn == nil {
+		return false
+	}
+	return p.cfg.AutoReviseOn(ctx, repo)
 }
 
 // maybeAutoRevise runs right after the gate gave its verdict, before the task
@@ -183,7 +187,7 @@ func (p *Provider) maybeAutoRevise(ctx context.Context, t store.Task, r report.R
 	default:
 		return
 	}
-	if !p.autoReviseAllowed() {
+	if !p.autoReviseAllowed(ctx, t.Repo) {
 		return
 	}
 	// A parent that already has its child is done (verify may run again after an error).

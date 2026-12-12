@@ -279,6 +279,9 @@ func (v *vmFlags) provider(st *store.Store, dbPath string) (api.StepProvider, er
 		// broker; the new task itself goes through the API's submit path
 		// (api.NewDaemon calls SetSubmitter).
 		cfg.Notice = bmr
+		// docs/66: the automatic retry of a failed task also needs the project's
+		// auto_revise switch (read from the broker's registry, fail-closed).
+		cfg.AutoReviseOn = steps.NewAutoReviseSwitch(bmr.Client, steps.DefaultAutoReviseTTL)
 		// W3d-1: a Draft MR/PR only when draft_pr is allowed: the policy's
 		// allowlist (cfg.Policy) or, without a policy file, --publish-allow.
 		cfg.MRAllow = policy.NewAllowlist(splitList(v.PublishAllow)...)

@@ -79,10 +79,16 @@ type Project struct {
 	ReviewOpenAI *bool `json:"review_openai"`
 	ReviewClaude *bool `json:"review_claude"`
 	ReviewCodex  *bool `json:"review_codex"`
+	// AutoRevise (registry v9, docs/66): the automatic retry of a failed task.
+	// nil (absent, or an older broker) is OFF: the opposite of the switches above.
+	AutoRevise *bool `json:"auto_revise"`
 }
 
 // SwitchOn reads a switch of a project row: absent (nil) is on.
 func SwitchOn(v *bool) bool { return v == nil || *v }
+
+// SwitchExplicitOn reads a switch that is OFF unless the row says true (auto_revise).
+func SwitchExplicitOn(v *bool) bool { return v != nil && *v }
 
 // AutoMergeGlobal is the registry-wide switch.
 type AutoMergeGlobal struct {

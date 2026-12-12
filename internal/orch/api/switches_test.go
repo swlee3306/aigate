@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"aigate/internal/ledger"
+	"aigate/internal/orch/broker"
 	"aigate/internal/orch/policy"
 )
 
@@ -39,7 +40,7 @@ func TestProjectsReadCarriesSwitches(t *testing.T) {
 	e.rb.projects = []map[string]any{
 		{"id": "reg", "path": e.reg, "kind": "docs", "ai_context": false, "provider": nil, "remote": nil, "auto_merge": map[string]any{"enabled": false}},
 		{"id": "sw", "path": e.other, "kind": "docs", "ai_context": false, "provider": "gh", "remote": map[string]any{"path": "o/r", "id": 3},
-			"auto_merge": map[string]any{"enabled": false}, "pr": false, "review_claude": false, "review_codex": true},
+			"auto_merge": map[string]any{"enabled": false}, "pr": false, "review_claude": false, "review_codex": true, "auto_revise": true},
 	}
 	e.rb.mu.Unlock()
 	code, b := e.sock(t, "GET", "/api/v1/projects/registry", "")
@@ -56,11 +57,12 @@ func TestProjectsReadCarriesSwitches(t *testing.T) {
 		t.Fatalf("%v %s", err, b)
 	}
 	want := map[string]map[string]bool{
-		"reg": {"pr": true, "review_openai": true, "review_claude": true, "review_codex": true}, // a row without them: all on
-		"sw":  {"pr": false, "review_openai": true, "review_claude": false, "review_codex": true},
+		// a row without them: the four old switches are on, auto_revise (docs/66) is OFF
+		"reg": {"pr": true, "review_openai": true, "review_claude": true, "review_codex": true, "auto_revise": false},
+		"sw":  {"pr": false, "review_openai": true, "review_claude": false, "review_codex": true, "auto_revise": true},
 	}
 	for _, p := range out.Projects {
-		if len(p.Switches) != 4 {
+		if len(p.Switches) != 5 {
 			t.Fatalf("%s: switches %v", p.ID, p.Switches)
 		}
 		for k, v := range want[p.ID] {
@@ -73,7 +75,7 @@ func TestProjectsReadCarriesSwitches(t *testing.T) {
 
 func TestDisableSwitchForwardsOneCallAndRecords(t *testing.T) {
 	e := newProjEnv(t)
-	for _, f := range []string{"pr", "review_openai", "review_claude", "review_codex"} {
+	for _, f := range []string{"pr", "review_openai", "review_claude", "review_codex", "auto_revise"} {
 		code, b := e.disable(t, jsonBody(map[string]any{"id": "reg", "flag": f}))
 		if code != 200 {
 			t.Fatalf("%s: %d %s", f, code, b)
@@ -87,7 +89,7 @@ func TestDisableSwitchForwardsOneCallAndRecords(t *testing.T) {
 		}
 	}
 	calls := e.rb.callsOf("disable_flag")
-	if len(calls) != 4 {
+	if len(calls) != 5 {
 		t.Fatalf("%d disable_flag calls", len(calls))
 	}
 	if string(calls[0].Args) != `{"flag":"pr","id":"reg"}` {
@@ -114,7 +116,7 @@ func TestDisableSwitchForwardsOneCallAndRecords(t *testing.T) {
 			got = append(got, ev.Payload)
 		}
 	}
-	if len(got) != 5 {
+	if len(got) != 6 {
 		t.Fatalf("%d project_change events", len(got))
 	}
 	for i, pl := range got {
@@ -128,7 +130,8 @@ func TestDisableSwitchForwardsOneCallAndRecords(t *testing.T) {
 			t.Fatalf("event %d: %v", i, pl)
 		}
 	}
-	if got[0]["flag"] != "pr" || got[0]["ok"] != true || got[4]["ok"] != false || got[4]["code"] != "project_unknown" || got[4]["subject"] != "nope" {
+	if got[0]["flag"] != "pr" || got[0]["ok"] != true || got[4]["flag"] != "auto_revise" || got[4]["ok"] != true ||
+		got[5]["ok"] != false || got[5]["code"] != "project_unknown" || got[5]["subject"] != "nope" {
 		t.Fatalf("%v", got)
 	}
 	raw, _ := os.ReadFile(lp)
@@ -280,5 +283,45 @@ func TestPolicyViewCarriesReviewers(t *testing.T) {
 	code, b := e.do(t, "GET", "/api/v1/policy", "")
 	if code != 200 || !strings.Contains(string(b), `"ai_review_reviewers":["openai","codex"]`) {
 		t.Fatalf("%d %s", code, b)
+	}
+}
+
+// docs/66: the signing screen says what auto_revise does (it spends agent time and
+// the subscription limit), not the Draft PR sentence of the other switches.
+func TestAutoRevisePreviewHasItsOwnSentences(t *testing.T) {
+	prev := func(flag string, v bool) string {
+		return strings.Join(switchPreview(registryChange{Action: "set_flag", Subject: "p1", Fields: map[string]any{"flag": flag, "value": v}}), "\n")
+	}
+	on, off := prev("auto_revise", true), prev("auto_revise", false)
+	if !strings.Contains(on, "'실패 자동 수정' "+switchOnMark) || !strings.Contains(on, "작업당 2번까지") || !strings.Contains(on, "구독 한도") ||
+		strings.Contains(on, "초안 PR") || strings.Contains(on, switchOffMark) {
+		t.Fatalf("on: %s", on)
+	}
+	if !strings.Contains(off, "'실패 자동 수정' "+switchOffMark) || !strings.Contains(off, "자동으로 다시 제출하지 않습니다") || strings.Contains(off, switchOnMark) {
+		t.Fatalf("off: %s", off)
+	}
+	// the other switches keep their sentences
+	if p := prev("pr", true); !strings.Contains(p, "초안 PR이나 리뷰 의견") || !strings.Contains(p, "'PR 만들기' "+switchOnMark) {
+		t.Fatalf("pr on: %s", p)
+	}
+	if p := prev("review_codex", false); !strings.Contains(p, "이 기능이 동작하지 않습니다") {
+		t.Fatalf("review off: %s", p)
+	}
+}
+
+func TestAutoReviseSwitchDefaultsOff(t *testing.T) {
+	tr, fa := true, false
+	if broker.SwitchExplicitOn(nil) || broker.SwitchExplicitOn(&fa) || !broker.SwitchExplicitOn(&tr) {
+		t.Fatal("SwitchExplicitOn: only an explicit true is on")
+	}
+	if !broker.SwitchOn(nil) {
+		t.Fatal("the other switches still read an absent field as on")
+	}
+	v := switchesOf(broker.Project{})
+	if v.AutoRevise || !v.PR || !v.ReviewOpenAI || !v.ReviewClaude || !v.ReviewCodex {
+		t.Fatalf("a bare row: %+v", v)
+	}
+	if !switchesOf(broker.Project{AutoRevise: &tr}).AutoRevise {
+		t.Fatal("an explicit true must read as on")
 	}
 }

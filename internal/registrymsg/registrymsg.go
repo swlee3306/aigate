@@ -79,17 +79,20 @@ const (
 	FlagReviewOpenAI = "review_openai"
 	FlagReviewClaude = "review_claude"
 	FlagReviewCodex  = "review_codex"
+	// FlagAutoRevise (docs/66) is the project's automatic retry of a failed
+	// task. Unlike the others, an absent field means OFF.
+	FlagAutoRevise = "auto_revise"
 )
 
-// SwitchFlags are the project switches (P-D1), in display order. The browser
+// SwitchFlags are the project switches (P-D1, docs/66), in display order. The browser
 // carries a copy (TestConstantsAgreeWithWeb).
-var SwitchFlags = []string{FlagPR, FlagReviewOpenAI, FlagReviewClaude, FlagReviewCodex}
+var SwitchFlags = []string{FlagPR, FlagReviewOpenAI, FlagReviewClaude, FlagReviewCodex, FlagAutoRevise}
 
 // SetFlagNames are the only flag names a set_flag change may carry: ai_context
-// and the four switches. The signed shape (flag, value) is unchanged.
-var SetFlagNames = []string{FlagAIContext, FlagPR, FlagReviewOpenAI, FlagReviewClaude, FlagReviewCodex}
+// and the five switches. The signed shape (flag, value) is unchanged.
+var SetFlagNames = []string{FlagAIContext, FlagPR, FlagReviewOpenAI, FlagReviewClaude, FlagReviewCodex, FlagAutoRevise}
 
-// ValidSwitchFlag reports whether s is one of the four project switches.
+// ValidSwitchFlag reports whether s is one of the five project switches.
 func ValidSwitchFlag(s string) bool {
 	for _, f := range SwitchFlags {
 		if s == f {

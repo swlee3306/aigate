@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-// docs/42 P-D2: set_flag carries ai_context or one of the four project
+// docs/42 P-D2, docs/66: set_flag carries ai_context or one of the five project
 // switches; every other flag name is refused. The signed shape and the
 // canonical bytes of the existing changes do not move.
 func TestSetFlagAcceptsOnlyKnownNames(t *testing.T) {
-	for _, f := range []string{"ai_context", "pr", "review_openai", "review_claude", "review_codex"} {
+	for _, f := range []string{"ai_context", "pr", "review_openai", "review_claude", "review_codex", "auto_revise"} {
 		for _, v := range []bool{true, false} {
 			c, err := CanonicalChange(ActionSetFlag, "my-proj", map[string]any{"flag": f, "value": v})
 			if err != nil {
@@ -26,7 +26,7 @@ func TestSetFlagAcceptsOnlyKnownNames(t *testing.T) {
 			t.Errorf("flag %q accepted", f)
 		}
 	}
-	if len(SetFlagNames) != 5 || len(SwitchFlags) != 4 {
+	if len(SetFlagNames) != 6 || len(SwitchFlags) != 5 {
 		t.Fatalf("lists moved: %v %v", SetFlagNames, SwitchFlags)
 	}
 	for _, f := range SwitchFlags {

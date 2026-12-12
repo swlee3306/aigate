@@ -34,11 +34,11 @@ const v4Rich = `{"version":4,"providers":[` +
 // v5Of is a v4 file as v5 must write it: only the version token differs.
 func v5Of(v4 string) string { return strings.Replace(v4, `"version":4`, `"version":5`, 1) }
 
-// curOf is a v4, v5, v6 or v7 file (without web_url values) as the current broker
-// (v8) writes it: only the version token differs (docs/42, docs/52, docs/59).
+// curOf is a v4, v5, v6, v7 or v8 file (without web_url values) as the current broker
+// (v9) writes it: only the version token differs (docs/42, docs/52, docs/59, docs/66).
 func curOf(s string) string {
-	for _, v := range []string{`"version":4`, `"version":5`, `"version":6`, `"version":7`} {
-		s = strings.Replace(s, v, `"version":8`, 1)
+	for _, v := range []string{`"version":4`, `"version":5`, `"version":6`, `"version":7`, `"version":8`} {
+		s = strings.Replace(s, v, `"version":9`, 1)
 	}
 	return s
 }
@@ -69,7 +69,7 @@ func TestRegistryV4MigratesToV5Atomically(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := st.Snapshot()
-			if got.Version != 8 || jsonOf(t, got.Projects) != jsonOf(t, v4.Projects) || jsonOf(t, got.Orphans) != jsonOf(t, v4.Orphans) {
+			if got.Version != 9 || jsonOf(t, got.Projects) != jsonOf(t, v4.Projects) || jsonOf(t, got.Orphans) != jsonOf(t, v4.Orphans) {
 				t.Fatalf("rows changed:\n%s\n%s", jsonOf(t, got.Projects), jsonOf(t, v4.Projects))
 			}
 			for _, pr := range got.Projects {
@@ -114,7 +114,7 @@ func TestRegistryV4MigratesToV5Atomically(t *testing.T) {
 					t.Fatalf("%s: temp files left: %v", stage, left)
 				}
 			}
-			if st := mustOpen(t, dir, LegacySource{}); st.Snapshot().Version != 8 || string(readFile(t, p)) != curOf(v4Rich) {
+			if st := mustOpen(t, dir, LegacySource{}); st.Snapshot().Version != 9 || string(readFile(t, p)) != curOf(v4Rich) {
 				t.Fatalf("%s: retry did not migrate", stage)
 			}
 			if got, _ := os.ReadFile(p + ".v4.bak"); string(got) != v4Rich {
@@ -126,7 +126,7 @@ func TestRegistryV4MigratesToV5Atomically(t *testing.T) {
 		for name, c := range map[string]struct{ sample, bak string }{"v1": {v1Sample, ".v1.bak"}, "v2": {v2Sample, ".v2.bak"}, "v3": {v3Want, ".v3.bak"}} {
 			dir := stateDirFor(t)
 			p := writeRegFile(t, dir, c.sample, 0o600)
-			if st := mustOpen(t, dir, LegacySource{}); st.Snapshot().Version != 8 {
+			if st := mustOpen(t, dir, LegacySource{}); st.Snapshot().Version != 9 {
 				t.Fatalf("%s: version %d", name, st.Snapshot().Version)
 			}
 			if got, err := os.ReadFile(p + c.bak); err != nil || string(got) != c.sample {
@@ -249,10 +249,10 @@ func TestV4ToV5WritesBackupOnceNeverOverwritten(t *testing.T) {
 // back needs registry.json.v4.bak. This pins the constants and replays a copy
 // of the W3g strict loader (the v4 shape: remote is {path,id}).
 func TestOldBrokerRefusesV5(t *testing.T) {
-	if registryVersion != 8 || registryVersionV5 != 5 || registryVersionV4 != 4 || registryVersionV3 != 3 || registryVersionV2 != 2 || registryVersionV1 != 1 {
+	if registryVersion != 9 || registryVersionV5 != 5 || registryVersionV4 != 4 || registryVersionV3 != 3 || registryVersionV2 != 2 || registryVersionV1 != 1 {
 		t.Fatalf("version constants moved: current=%d v4=%d v3=%d v2=%d v1=%d", registryVersion, registryVersionV4, registryVersionV3, registryVersionV2, registryVersionV1)
 	}
-	if emptyRegistry().Version != 8 {
+	if emptyRegistry().Version != 9 {
 		t.Fatal("fresh registry is not v6")
 	}
 	type w3gRemote struct {
@@ -309,7 +309,7 @@ func TestOldBrokerRefusesV5(t *testing.T) {
 	}
 	var f map[string]any
 	json.Unmarshal(data, &f)
-	if f["version"] != float64(8) {
+	if f["version"] != float64(9) {
 		t.Fatalf("file version %v", f["version"])
 	}
 	f["version"] = 4
@@ -360,7 +360,7 @@ func TestRegistryV5Rules(t *testing.T) {
 		"hash number":             file(row(`"gl"`, `{"path":"team/a","id":5,"key_sha256":5}`)),
 		"hash on the row":         strings.Replace(file(row(`"gl"`, `{"path":"team/a","id":5}`)), `"origin":"linked"`, `"origin":"linked","key_sha256":"`+h+`"`, 1),
 		"remote unknown key":      file(row(`"gl"`, `{"path":"team/a","id":5,"key":"x"}`)),
-		"version 9":               strings.Replace(file(row(`"gl"`, `null`)), `"version":5`, `"version":9`, 1),
+		"version 10":              strings.Replace(file(row(`"gl"`, `null`)), `"version":5`, `"version":10`, 1),
 		"switch in a v5 file":     strings.Replace(file(row(`"gl"`, `null`)), `"origin":"linked"`, `"origin":"linked","pr":false`, 1),
 		"version as string":       strings.Replace(file(row(`"gl"`, `null`)), `"version":5`, `"version":"5"`, 1),
 		"origin missing (v5 too)": strings.Replace(file(row(`"gl"`, `null`)), `,"origin":"linked"`, ``, 1),
