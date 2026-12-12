@@ -547,3 +547,44 @@ test('TestUrgentRefPicksTheSoonestWellNamedToken', () => {
     assert.equal(urgentRef([]), null);
   });
 });
+
+// ---- docs/65: the 자동 수정이 멈춘 작업 card ----------------------------------------------------------
+
+test('TestHomeAutoStopCard', () => {
+  const base = { approvals: ok([]), tokens: ok({ tokens: [] }), registry: ok({ projects: [], orphans: [] }) };
+  const withStop = (id, state, code, at) => ({ ...task(id, state, at), auto_stop: code });
+  const tasks = ok([
+    withStop(7, 'failed', 'attempts_exhausted', '2026-11-09T10:00:00Z'),
+    withStop(9, 'failed', 'rate_limited', '2026-11-09T12:00:00Z'),
+    withStop(8, 'failed', '<script>alert(1)</script>', '2026-11-09T13:00:00Z'), // unknown code: ignored
+    withStop(6, 'done', 'attempts_exhausted'), // not failed: ignored
+    task(5, 'failed'), // no auto_stop
+  ]);
+  const r = H.todoCards({ ...base, tasks }, new Map());
+  const c = r.cards.find((x) => x.key === 'autostop');
+  assert.ok(c, 'the card is there');
+  assert.equal(c.count, 2);
+  assert.equal(c.text, '자동 수정이 멈춘 작업 2건');
+  assert.equal(c.href, '#/tasks/9', 'the most recently updated one');
+  assert.equal(c.go, '작업 #9 보기');
+  assert.deepEqual(c.more, { href: '#/tasks', go: '작업 목록 보기' });
+  assert.ok(!JSON.stringify(c).includes('script'), 'no server text on the card');
+  // one task: no second link; none: no card
+  const one = H.todoCards({ ...base, tasks: ok([withStop(3, 'failed', 'invalid')]) }, new Map()).cards.find((x) => x.key === 'autostop');
+  assert.equal(one.count, 1);
+  assert.equal(one.more, null);
+  assert.equal(H.todoCards({ ...base, tasks: ok([task(1, 'failed')]) }, new Map()).cards.some((x) => x.key === 'autostop'), false);
+  // order: right after 승인 대기, before 복구
+  const all = H.todoCards({ ...base, approvals: ok([{ id: 1 }]), tasks }, new Map([['9', true]])).cards.map((x) => x.key);
+  assert.deepEqual(all.slice(0, 3), ['approvals', 'autostop', 'repair']);
+});
+
+test('TestHomeAutoStopCodesAreTheServers', () => {
+  // the codes the web accepts are exactly the ones steps.autoStopCodes can write
+  const go = readFileSync(new URL('../../steps/auto_revise.go', import.meta.url), 'utf8');
+  for (const code of H.AUTO_STOP_CODES) {
+    const lit = { attempts_exhausted: 'AutoExhausted', rerun_used: 'AutoRerunUsed', rate_limited: 'AutoRate', queue_full: 'ReviseQueueFull', invalid: 'ReviseInvalid', failed: 'CommandFailed' }[code];
+    assert.ok(lit && go.includes(lit + ': true'), code + ' is an accepted stop code on the server');
+  }
+  assert.equal(H.AUTO_STOP_CODES.length, 6);
+});

@@ -54,6 +54,7 @@ import (
 	"aigate/internal/orch/policy"
 	"aigate/internal/orch/refine"
 	"aigate/internal/orch/reposync"
+	"aigate/internal/orch/steps"
 	"aigate/internal/orch/store"
 )
 
@@ -102,6 +103,9 @@ type TaskView struct {
 	Error      string    `json:"error,omitempty"`
 	HeadSHA    string    `json:"head_sha,omitempty"`
 	Verdict    string    `json:"verdict,omitempty"`
+	// AutoStop (docs/65): why the automatic retry of this FAILED task stopped (a fixed
+	// code, only in the list and only within steps.AutoStopWindow); absent otherwise.
+	AutoStop string `json:"auto_stop,omitempty"`
 	// Retryable: `orch retry` is allowed now (failed on infrastructure, within the retry limit).
 	Retryable bool `json:"retryable,omitempty"`
 	// Cancellable: `orch cancel` is allowed now. Computed from machine.Allowed,
@@ -753,8 +757,13 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]TaskView, 0, len(ts))
+	now := time.Now()
 	for _, t := range ts {
-		out = append(out, viewOf(t))
+		v := viewOf(t)
+		if t.State == store.StateFailed {
+			v.AutoStop = steps.AutoStopCode(h.reportDir, t.ID, now)
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, 200, out)
 }

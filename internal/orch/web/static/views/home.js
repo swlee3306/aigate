@@ -1,7 +1,7 @@
 // views/home.js: the home (docs/58 phase 2), #/home; the old #/overview and the empty address lead here.
 //
 // From the top: the page title, 시작하기 (a four-line checklist: 토큰 등록, 제공자 등록, 프로젝트 추가,
-// 첫 작업 제출), 해야 할 일 (cards: 승인 대기, 복구할 수 있는 실패, 토큰 만료 임박·만료, 중단된 생성·연결,
+// 첫 작업 제출), 해야 할 일 (cards: 승인 대기, 자동 수정이 멈춘 작업, 복구할 수 있는 실패, 토큰 만료 임박·만료, 중단된 생성·연결,
 // 진행 중인 작업), then the overview as before (renderOverview: the 작업 N건 중 … sentence, the pipeline with
 // its average times and the 상태별 건수 card).
 //
@@ -38,6 +38,15 @@ export const HOME_SOURCES = [
   ['providers', '/api/v1/providers'],
   ['registry', '/api/v1/projects/registry'],
 ];
+
+// auto_stop (docs/65): the fixed codes the task list may carry on a FAILED task whose automatic retry stopped
+// (the server shows it for 7 days). Anything else is ignored, and no text from the server is drawn.
+export const AUTO_STOP_CODES = ['attempts_exhausted', 'rerun_used', 'rate_limited', 'queue_full', 'invalid', 'failed'];
+
+// autoStopRows: the failed tasks with a known auto_stop code.
+export function autoStopRows(tasks) {
+  return (Array.isArray(tasks) ? tasks : []).filter((t) => isObj(t) && t.state === 'failed' && AUTO_STOP_CODES.includes(t.auto_stop));
+}
 
 // task states counted as 진행 중 (waiting for a person, passed-and-done or ended states are not)
 export const RUNNING_STATES = ['queued', 'preparing', 'agent_running', 'collecting', 'verifying', 'publishing'];
@@ -240,8 +249,15 @@ export function todoCards(src, repairs) {
     if (newest !== null) add('running', n, '진행 중인 작업 ' + n + '건', '처리 중이거나 차례를 기다리는 작업입니다', '#/tasks/' + newest, '작업 #' + newest + ' 보기', n > 1 ? { href: '#/tasks', go: '진행 중인 작업 ' + n + '건 모두 보기' } : null);
     else add('running', n, '진행 중인 작업 ' + n + '건', '처리 중이거나 차례를 기다리는 작업입니다', '#/tasks', '작업 보기');
   }
+  // 자동 수정이 멈춘 작업: failed tasks the list marks with a known auto_stop code (no reason text is drawn)
+  if (tasks !== null) {
+    const stopped = autoStopRows(tasks);
+    const n = stopped.length;
+    const newest = newestId(stopped);
+    if (newest !== null) add('autostop', n, '자동 수정이 멈춘 작업 ' + n + '건', '자동 수정이 한도에 닿았거나 새 작업을 만들지 못해 사람이 봐야 하는 실패입니다', '#/tasks/' + newest, '작업 #' + newest + ' 보기', n > 1 ? { href: '#/tasks', go: '작업 목록 보기' } : null);
+  }
   // the cards keep a fixed order whatever answered first
-  const order = ['approvals', 'repair', 'expiry', 'orphans', 'running'];
+  const order = ['approvals', 'autostop', 'repair', 'expiry', 'orphans', 'running'];
   cards.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   return { cards, failed, pending };
 }

@@ -52,6 +52,11 @@ const (
 	// AutoPromptMax is the API's MaxPromptBytes (api's auto_prompt_test.go keeps them equal).
 	AutoPromptMax = 64 << 10
 
+	// autoStopSuffix is the failed task's "auto revise stopped" record and
+	// AutoStopWindow how long the console shows it (docs/65, the home card).
+	autoStopSuffix = ".autostop.json"
+	AutoStopWindow = 7 * 24 * time.Hour
+
 	// AutoAccepted is the ledger code of a created task; the others say why not.
 	AutoAccepted  = "accepted"
 	AutoExhausted = "attempts_exhausted"
@@ -286,6 +291,9 @@ func (p *Provider) autoDone(parent int64, attempt int, code string, newTask int6
 	if newTask > 0 {
 		payload["new_task"] = int(newTask)
 	}
+	if code != AutoAccepted {
+		p.writeAutoStop(parent, code)
+	}
 	home, err := gate.Home(p.cfg.GateHome)
 	if err == nil {
 		err = ledger.Append(policy.OrchLedgerPath(home), "auto_revise", policy.OrchRepo, payload, time.Now().UTC())
@@ -403,4 +411,55 @@ func cleanLine(s string, max int) string {
 		out = string(rs[:max])
 	}
 	return out
+}
+
+// autoStop is <ReportDir>/<task>.autostop.json: why no new task was made for a
+// failed task. A fixed code and a time, nothing else.
+type autoStop struct {
+	Code string `json:"code"`
+	At   string `json:"at"`
+}
+
+// autoStopCodes are the codes a stop record may carry (the console draws a fixed
+// sentence for each; anything else is ignored).
+var autoStopCodes = map[string]bool{
+	AutoExhausted: true, AutoRerunUsed: true, AutoRate: true,
+	ReviseQueueFull: true, ReviseInvalid: true, CommandFailed: true,
+}
+
+// AutoStopPath is where task id's stop record lives in reportDir.
+func AutoStopPath(reportDir string, id int64) string {
+	return filepath.Join(reportDir, taskID(store.Task{ID: id})+autoStopSuffix)
+}
+
+// writeAutoStop records the stop (best effort: a failed write is one log line).
+func (p *Provider) writeAutoStop(id int64, code string) {
+	if !autoStopCodes[code] {
+		return
+	}
+	body, err := json.Marshal(autoStop{Code: code, At: p.now().UTC().Format(time.RFC3339Nano)})
+	if err == nil {
+		err = p.writeNew(AutoStopPath(p.cfg.ReportDir, id), body)
+	}
+	if err != nil {
+		log.Printf("orchd: auto revise task %d: stop not recorded", id)
+	}
+}
+
+// AutoStopCode is the stop code of task id when its record is valid and not older
+// than AutoStopWindow at now; "" otherwise (no record, unreadable, unknown code,
+// bad or future-dated time). The task API shows it for failed tasks only.
+func AutoStopCode(reportDir string, id int64, now time.Time) string {
+	if reportDir == "" {
+		return ""
+	}
+	var st autoStop
+	if found, err := loadStrict(AutoStopPath(reportDir, id), &st); err != nil || !found || !autoStopCodes[st.Code] {
+		return ""
+	}
+	at, err := time.Parse(time.RFC3339Nano, st.At)
+	if err != nil || at.After(now.Add(time.Minute)) || now.Sub(at) > AutoStopWindow {
+		return ""
+	}
+	return st.Code
 }

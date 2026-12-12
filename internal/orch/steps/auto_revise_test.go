@@ -346,3 +346,61 @@ func TestBuildAutoRevisePromptBounds(t *testing.T) {
 		t.Fatal("a root request that fills the limit leaves no room: that is an error")
 	}
 }
+
+// ---------- the stop record (home card, docs/65) ----------
+
+func TestAutoReviseStopRecordOnTheLastTaskOfAChain(t *testing.T) {
+	e := newEnv(t, failGate(rules.CategoryBehavior, behaviorViol()))
+	sub := &fakeSubmitter{st: e.st}
+	e.p.SetSubmitter(sub.submit, sub.cancel)
+	e.drain()
+	ts := e.allTasks()
+	if len(ts) != 3 {
+		t.Fatalf("tasks %d", len(ts))
+	}
+	dir := e.p.cfg.ReportDir
+	if AutoStopCode(dir, ts[0].ID, time.Now()) != "" || AutoStopCode(dir, ts[1].ID, time.Now()) != "" {
+		t.Fatal("a task that got its child has no stop record")
+	}
+	if got := AutoStopCode(dir, ts[2].ID, time.Now()); got != AutoExhausted {
+		t.Fatalf("last task: %q", got)
+	}
+	b, err := os.ReadFile(AutoStopPath(dir, ts[2].ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if json.Unmarshal(b, &m) != nil || len(m) != 2 || m["code"] != AutoExhausted || m["at"] == nil {
+		t.Fatalf("a stop record holds a code and a time only: %s", b)
+	}
+	if bytes.Contains(b, []byte(autoMark)) {
+		t.Fatal("failure data in the stop record")
+	}
+}
+
+func TestAutoStopCodeShapeAndWindow(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	write := func(id int64, body string) {
+		if err := os.WriteFile(AutoStopPath(dir, id), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339Nano) }
+	write(1, `{"code":"attempts_exhausted","at":"`+at(-time.Hour)+`"}`)
+	write(2, `{"code":"attempts_exhausted","at":"`+at(-AutoStopWindow-time.Minute)+`"}`) // too old
+	write(3, `{"code":"<script>","at":"`+at(-time.Hour)+`"}`)                            // unknown code
+	write(4, `{"code":"rate_limited","at":"`+at(48*time.Hour)+`"}`)                      // from the future
+	write(5, `{"code":"rate_limited","at":"yesterday"}`)
+	write(6, `not json`)
+	write(7, `{"code":"rate_limited","at":"`+at(-time.Hour)+`","extra":1}`) // unknown field
+	want := map[int64]string{1: AutoExhausted, 2: "", 3: "", 4: "", 5: "", 6: "", 7: ""}
+	for id, w := range want {
+		if got := AutoStopCode(dir, id, now); got != w {
+			t.Fatalf("task %d: %q, want %q", id, got, w)
+		}
+	}
+	if AutoStopCode(dir, 99, now) != "" || AutoStopCode("", 1, now) != "" {
+		t.Fatal("no file / no directory: nothing")
+	}
+}
