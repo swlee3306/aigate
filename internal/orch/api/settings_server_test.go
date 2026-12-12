@@ -123,7 +123,7 @@ func TestSettingsServerShapeAndValues(t *testing.T) {
 		t.Fatalf("%d %s", code, b)
 	}
 	t.Logf("settings/server response: %s", b)
-	want := `{"policy":{"features":[{"id":"push_branch","enabled":true},{"id":"draft_pr","enabled":true},{"id":"ai_review","enabled":true},{"id":"pr_commands","enabled":true},{"id":"pr_revise","enabled":false},{"id":"base_repair","enabled":false}],` +
+	want := `{"policy":{"features":[{"id":"push_branch","enabled":true},{"id":"draft_pr","enabled":true},{"id":"ai_review","enabled":true},{"id":"pr_commands","enabled":true},{"id":"pr_revise","enabled":false},{"id":"base_repair","enabled":false},{"id":"auto_revise","enabled":false}],` +
 		`"ai_reviewers":["codex","openai"],"limits":{"agent_timeout_seconds":600,"max_concurrent":1,"max_commits":50,"max_fetch_bytes":20971520},"default_level":"L0",` +
 		`"classes":[{"name":"docs","level":"L2"},{"name":"toy","level":"L1"}],"classes_skipped":3,"repo_roots":2,"hash12":"` + p.Hash()[:12] + `"},` +
 		`"commands":{"review_authors":3,"revise_authors":2,"member_review_min":30,"member_revise_min":0,"list_per_hour":20},"web_urls":{"pins":1},` +
@@ -155,7 +155,7 @@ func TestSettingsServerShapeAndValues(t *testing.T) {
 
 func TestSettingsServerSixFeaturesAlways(t *testing.T) {
 	_, sock := startSettingsBroker(t, goodBrokerReply)
-	// no policy file: still six features, all off, empty hash
+	// no policy file: still seven features, all off, empty hash
 	e := settingsEnv(t, policy.Policy{}, sock)
 	_, b := getSettings(t, e)
 	var v SettingsServerView
@@ -169,7 +169,7 @@ func TestSettingsServerSixFeaturesAlways(t *testing.T) {
 			t.Fatalf("%s enabled without a policy", f.ID)
 		}
 	}
-	if !reflect.DeepEqual(ids, []string{"push_branch", "draft_pr", "ai_review", "pr_commands", "pr_revise", "base_repair"}) {
+	if !reflect.DeepEqual(ids, []string{"push_branch", "draft_pr", "ai_review", "pr_commands", "pr_revise", "base_repair", "auto_revise"}) {
 		t.Fatalf("%v", ids)
 	}
 	if v.Policy.Hash12 != "" || v.Policy.Classes == nil || v.Policy.AIReviewers == nil {
@@ -178,7 +178,7 @@ func TestSettingsServerSixFeaturesAlways(t *testing.T) {
 	if !strings.Contains(string(b), `"classes":[]`) {
 		t.Fatalf("classes must be [] not null: %s", b)
 	}
-	// every real policy kind but "notify" is one of the six
+	// every real policy kind but "notify" is one of the seven
 	for _, k := range policy.KnownKinds {
 		found := false
 		for _, id := range settingsFeatureIDs {
@@ -267,7 +267,7 @@ func TestSettingsServerBrokerUnavailableKeepsRest(t *testing.T) {
 		if !strings.Contains(string(b), `"commands":null`) || !strings.Contains(string(b), `"web_urls":null`) || !strings.Contains(string(b), `"broker":""`) {
 			t.Fatalf("%s: nulls/empty must be explicit: %s", name, b)
 		}
-		if v.Policy.Hash12 != p.Hash()[:12] || len(v.Policy.Features) != 6 || v.Build.Orchd != "2a98350fe9c6" || v.Build.Gate != gate.ToolVersion {
+		if v.Policy.Hash12 != p.Hash()[:12] || len(v.Policy.Features) != 7 || v.Build.Orchd != "2a98350fe9c6" || v.Build.Gate != gate.ToolVersion {
 			t.Fatalf("%s: rest of the answer damaged: %s", name, b)
 		}
 	}

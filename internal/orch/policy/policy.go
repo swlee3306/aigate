@@ -63,7 +63,9 @@ func ParseLevel(s string) (Level, error) {
 // it is off unless listed and needs pr_commands and draft_pr too.
 // base_repair (docs/47) lets a person start a signed repair task for a red
 // base; it is off unless listed.
-var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review", "pr_commands", "pr_revise", "base_repair"}
+// auto_revise (docs/65) lets orchd retry a task that failed the gate with
+// behavior_failure as a new task from the original base; it is off unless listed.
+var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review", "pr_commands", "pr_revise", "base_repair", "auto_revise"}
 
 // KnownReviewers are the names ai_review_reviewers may list (docs/39).
 var KnownReviewers = []string{"openai", "claude", "codex"}

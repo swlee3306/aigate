@@ -23,6 +23,7 @@ const FEATURES = [
   ['pr_commands', '병합 요청 댓글 명령 /orch review'],
   ['pr_revise', '/orch revise 수정 작업'],
   ['base_repair', '깨진 기준 복구'],
+  ['auto_revise', '실패 자동 수정'],
 ];
 const FEATURE_NAME = new Map(FEATURES);
 const REVIEWER_NAME = { openai: 'OpenAI', claude: 'Claude', codex: 'Codex' };

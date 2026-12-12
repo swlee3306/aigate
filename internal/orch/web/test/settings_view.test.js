@@ -19,6 +19,7 @@ const GOLDEN = {
     features: [
       { id: 'push_branch', enabled: true }, { id: 'draft_pr', enabled: true }, { id: 'ai_review', enabled: true },
       { id: 'pr_commands', enabled: true }, { id: 'pr_revise', enabled: false }, { id: 'base_repair', enabled: true },
+      { id: 'auto_revise', enabled: false },
     ],
     ai_reviewers: ['openai', 'claude', 'codex'],
     limits: { agent_timeout_seconds: 600, max_concurrent: 1, max_commits: 50, max_fetch_bytes: 20971520 },
@@ -63,10 +64,11 @@ test('TestSettingsViewRendersFourCards', async () => {
   assert.match(t, /rev-abc123/, 'the existing server page stays');
   for (const id of ['features', 'commands', 'web-urls', 'build']) assert.ok(card(root, id), id);
   // 1: features with badges
-  const names = { push_branch: '브랜치 올리기', draft_pr: 'Draft 병합 요청 만들기', ai_review: 'AI 리뷰', pr_commands: '/orch review', pr_revise: '/orch revise 수정 작업', base_repair: '깨진 기준 복구' };
+  const names = { push_branch: '브랜치 올리기', draft_pr: 'Draft 병합 요청 만들기', ai_review: 'AI 리뷰', pr_commands: '/orch review', pr_revise: '/orch revise 수정 작업', base_repair: '깨진 기준 복구', auto_revise: '실패 자동 수정' };
   for (const [id, name] of Object.entries(names)) assert.match(text(feature(root, id)), new RegExp(name.replace(/[/]/g, '\\/')), id);
   for (const id of ['push_branch', 'draft_pr', 'ai_review', 'pr_commands', 'base_repair']) assert.match(text(feature(root, id)), /켜짐$/, id);
   assert.match(text(feature(root, 'pr_revise')), /꺼짐$/);
+  assert.match(text(feature(root, 'auto_revise')), /꺼짐$/);
   const f = text(card(root, 'features'));
   assert.match(f, /OpenAI, Claude, Codex/);
   assert.match(f, /최대 10분/);
@@ -117,7 +119,7 @@ test('TestSettingsViewBadgesOnAndOff', async () => {
   const on = findAll(ctx.root, (e) => e.getAttribute('data-state') === 'on');
   const off = findAll(ctx.root, (e) => e.getAttribute('data-state') === 'off');
   assert.equal(on.length, 1);
-  assert.equal(off.length, 5);
+  assert.equal(off.length, 6);
   assert.match(text(feature(ctx.root, 'ai_review')), /AI 리뷰 켜짐/);
   ctx.leave();
 });

@@ -60,6 +60,13 @@ const (
 	// lets a person start a signed repair task for a red base. Off unless
 	// the allowlist names it.
 	KindBaseRepair = "base_repair"
+	// KindAutoRevise (docs/65) is not executed by the Publisher either: it
+	// lets orchd make a new task from the original base after a task failed
+	// the gate with behavior_failure (at most twice per root task), and one
+	// plain rerun after verification_incomplete. Off unless the allowlist
+	// names it. (The name must not contain a hard-floor word: a merge kind
+	// could never be allowlisted.)
+	KindAutoRevise = "auto_revise"
 )
 
 // ErrNeedsApproval is matched (errors.Is) by every *NeedsApprovalError.

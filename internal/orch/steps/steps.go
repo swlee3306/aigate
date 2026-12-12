@@ -510,6 +510,9 @@ func (p *Provider) verify(ctx context.Context, t store.Task) (machine.Outcome, e
 		out, _ = failed(fmt.Sprintf("%s: %s", r.Category, ruleList(r)))
 	case rules.CategoryBehavior, rules.CategoryIncomplete:
 		out, _ = failed(fmt.Sprintf("%s: %s", r.Category, ruleList(r)))
+		// docs/65: a new task from the original base, when the policy allows it.
+		// Never an error and never a change to the failed outcome above.
+		p.maybeAutoRevise(ctx, t, r)
 	default:
 		return machine.Outcome{}, fmt.Errorf("gate returned unknown category %q", r.Category)
 	}

@@ -27,7 +27,7 @@ import (
 var (
 	// settingsFeatureIDs are the allowlist kinds shown, in this order. "notify"
 	// is a known policy kind but is not a console-visible feature.
-	settingsFeatureIDs = []string{"push_branch", "draft_pr", "ai_review", "pr_commands", "pr_revise", "base_repair"}
+	settingsFeatureIDs = []string{"push_branch", "draft_pr", "ai_review", "pr_commands", "pr_revise", "base_repair", "auto_revise"}
 	// settingsClassRe and settingsLevelRe are what a class name and a level
 	// must match to be shown; anything else is skipped and counted.
 	settingsClassRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
