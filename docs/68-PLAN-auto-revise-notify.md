@@ -57,3 +57,10 @@ Mac mini: launchd(3분마다) poller.py  --(OpenClaw)-->  Discord DM
 - launchd 환경(PATH, 로그인 세션)에서 `ssh`·`openclaw`가 동작하는지는 6단계에서 처음 본다(절대 경로를 쓰므로 대비함).
 - 알림은 최대 3분 늦다.
 - Mac mini가 꺼져 있으면 알림이 없다. 켜지면 밀린 이벤트를 한꺼번에 처리하는데 시간당 6통 상한으로 묶인다.
+
+## 반영 기록 (2026-12-12 17:30 KST, 단계 1~3)
+- **키:** Mac mini `~/.ssh/orch_notify_ed25519`(0600, 비밀번호 없음) 생성. orch-vm 호스트 키 지문(`SHA256:LPQKhS5C…`)을 서버 쪽 `ssh-keygen -lf` 값과 Mac mini가 받은 값이 **일치함을 대조한 뒤** `known_hosts`에 등록.
+- **orch-vm:** `/root/backup-orch-notify/authorized_keys.before` 백업, `/usr/local/lib/aigate/orch-notify-feed`(root 0755) 설치, `ubuntu`의 `authorized_keys`에 `restrict,command="sudo -n -u orch …"` 한 줄 추가(2줄이 됨).
+- **확인:** 새 키로 접속하면 피드 3줄(149·150·151)만 나옴. 임의 명령(`id`)을 붙여도 `uid=` 결과 없음(강제 명령). 포워딩은 열리지 않음(9999 포트 수신 0, 남은 프로세스 0; 시험 연결이 끊기지 않고 멈춰 있어서 직접 종료함). 피드 안에 요청문·경로 없음.
+- **Mac mini:** `~/.openclaw/orch-notify/poller.py` 설치. `--dry-run` 첫 실행: 3건을 "본 것"으로만 기록, 보낸 것 없음(상태 파일 저장 안 함).
+- **아직 안 함:** 실제 DM 시험(단계 5), launchd 등록(단계 6), plist·README. 롤백은 위 "롤백" 절.
