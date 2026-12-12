@@ -64,3 +64,8 @@ Mac mini: launchd(3분마다) poller.py  --(OpenClaw)-->  Discord DM
 - **확인:** 새 키로 접속하면 피드 3줄(149·150·151)만 나옴. 임의 명령(`id`)을 붙여도 `uid=` 결과 없음(강제 명령). 포워딩은 열리지 않음(9999 포트 수신 0, 남은 프로세스 0; 시험 연결이 끊기지 않고 멈춰 있어서 직접 종료함). 피드 안에 요청문·경로 없음.
 - **Mac mini:** `~/.openclaw/orch-notify/poller.py` 설치. `--dry-run` 첫 실행: 3건을 "본 것"으로만 기록, 보낸 것 없음(상태 파일 저장 안 함).
 - **아직 안 함:** 실제 DM 시험(단계 5), launchd 등록(단계 6), plist·README. 롤백은 위 "롤백" 절.
+
+### 단계 4~6 기록 (2026-12-12 17:40 KST)
+- 4: 고정 시험 DM `[orch] 알림 시험입니다` 한 통 → 사용자가 Discord에서 **도착 확인**.
+- 6: launchd `com.homeops.orch-notify`(3분 간격) 등록. 첫 실행 17:42 "recorded 3 events, sent nothing", `state.json` 0600, 종료코드 0.
+- **미확인:** 실제 이벤트로 DM이 온 적 없음(자연스러운 `auto_revise` 이벤트를 기다림), 3분 뒤 반복 실행과 Mac mini 재부팅 후 자동 시작.
