@@ -139,3 +139,13 @@ sudo systemctl start orch-broker; sudo systemctl start orchd
 | 4 orchd | 허락 후 제가 | 재시작 동안 작업 접수 불가 | 5장 A |
 | 5 확인 | 사용자 | 없음(아무것도 안 켜짐) | - |
 | 6 시험 | **별도 허락**, 켜기는 사용자 서명 | 에이전트 시간·구독 한도 | 스위치 끄기(즉시) |
+
+## 8. 실행 기록 (2026-12-12 16:25~16:28 KST, 단계 1~5 완료, **단계 6은 하지 않음**)
+- **사전 확인:** 서버 orchd는 `80dd703`(`main` 그대로, 수정 없음), 서버 broker는 `65dbc2f`(11-20)이고 그 이후 `main`에 브로커 쪽 변경이 **없음**을 확인했다(`git diff 65dbc2f main -- internal/broker …` 비어 있음). 즉 이번 반영의 차이는 `impl/auto-revise-b1`의 변경뿐이다. 진행 중 작업 0, 서비스 둘 다 active, `.v8.bak` 없음.
+- **단계 2(빌드):** `20d3347`(수정 없음)에서 linux/amd64. sha256: orch-broker `c29d1e73…`, orchd `a7cbb198…`, orch `ba341413…`, aigate `6ba7213a…`. 서버로 전송한 뒤 로컬과 일치.
+- **단계 1(백업):** `/root/backup-autorevise`(root 0700)에 옛 바이너리 4개, `var-lib-orch-broker`, `etc-orch-broker`, `policy.yml`, 유닛 두 개, `SHA256SUMS`.
+- **단계 3(broker):** 정지 → 설치 → 샌드박스 `-check` 통과(등록부는 아직 v8, `.v8.bak` 없음 확인) → 시작. 등록부 **`"version":9`**(0600, 폴더 0700), **`registry.json.v8.bak`(0600)의 sha256이 단계 1의 사본과 같음**, `auto_revise` 키 0개. broker 소켓 `projects` 읽기: 프로젝트 3개(`toy`, `sample-app`, `film-cam`)와 제공자 2개가 그대로.
+- **단계 4(orchd):** 진행 중 작업 0 재확인 → 정지 → 바이너리 세 개 설치 → 시작. `approvals: mode signed (3 signers)`, 허용 목록 `ai_review, base_repair, draft_pr, pr_commands, pr_revise, push_branch`(**`auto_revise` 없음**), 정책 해시 `d4fa97cce82b`(반영 전과 같음), DB schema_version 10, 작업 148개(마지막 번호 148) 그대로. 서버 sha256이 빌드와 일치.
+- **단계 5(확인, orchd 소켓 읽기 API):** 세 프로젝트 모두 `switches`가 `pr/review_openai/review_claude/review_codex = true`, **`auto_revise = false`**. 설정 보기 기능 7개 중 `auto_revise` `false`. 빌드 식별 orchd·broker 모두 `20d33479c30c`. 작업 148개 중 `auto_stop`이 있는 것 0개. 웹 정적 파일(`projects.js`, `home.js`)에 새 코드가 서비스됨, HTTP 200.
+- **확인하지 못한 것:** 로그인한 브라우저에서의 실제 화면(프로젝트 상세의 "실패 자동 수정" 줄과 "정책에서 허용되지 않음" 표시), 패스키 서명으로 켜기, 자동 수정의 실제 동작은 **사용자 확인과 단계 6이 필요하다.**
+- 서버의 임시 폴더 `/tmp/ar`는 지웠다. 롤백 바이너리와 등록부 백업은 `/root/backup-autorevise`에 있다(안정화되면 사용자가 정리).
