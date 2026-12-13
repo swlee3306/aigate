@@ -25,9 +25,18 @@ class FeedTest(unittest.TestCase):
     def test_shape_and_repo(self):
         self.write([self.ev(149, attempt=1, new_task=150, detail="LEAK /secret/path")])
         out = feed.collect(self.led, self.db)
-        self.assertEqual(out, [{"ts": "2026-12-12T07:51:05Z", "task": 149, "code": "accepted", "repo": "film-cam", "attempt": 1, "new_task": 150}])
+        self.assertEqual(out, [{"ts": "2026-12-12T07:51:05Z", "type": "auto_revise", "task": 149, "code": "accepted", "repo": "film-cam", "attempt": 1, "new_task": 150}])
         self.assertNotIn("LEAK", json.dumps(out))
         self.assertNotIn("SECRET", json.dumps(out))
+
+    def test_auto_merge_events_carry_only_the_fixed_fields(self):
+        self.write([{"ts": "2026-12-13T01:02:03Z", "type": "auto_merge", "payload": {"task": 149, "code": "merged", "detail": "LEAK /secret"}},
+                    {"ts": "2026-12-13T01:03:03Z", "type": "auto_merge", "payload": {"task": 149, "code": "review_warn"}}])
+        out = feed.collect(self.led, self.db)
+        self.assertEqual(out, [
+            {"ts": "2026-12-13T01:02:03Z", "type": "auto_merge", "task": 149, "code": "merged", "repo": "film-cam"},
+            {"ts": "2026-12-13T01:03:03Z", "type": "auto_merge", "task": 149, "code": "review_warn", "repo": "film-cam"}])
+        self.assertNotIn("LEAK", json.dumps(out))
 
     def test_bad_repo_name_is_question_mark(self):
         self.write([self.ev(7), self.ev(999)])

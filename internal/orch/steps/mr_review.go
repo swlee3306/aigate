@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -92,6 +93,15 @@ func (p *Provider) startReview(ctx context.Context, t store.Task, iid int64) {
 // runReviews starts one goroutine per reviewer (request 0: the automatic
 // review; else the review a command asked for, docs/45).
 func (p *Provider) runReviews(wctx context.Context, t store.Task, iid int64, reviewers []string, request int64) {
+	// docs/69: the automatic review (request 0) also gathers what each reviewer
+	// ended with, and when all are done asks auto merge to decide. Only when the
+	// feature is wired in; otherwise nothing changes.
+	collect := request == 0 && p.cfg.AutoMergeOn != nil
+	var (
+		resMu   sync.Mutex
+		results []reviewResult
+		batch   sync.WaitGroup
+	)
 	for _, rv := range reviewers {
 		limit := p.reviewTimeout
 		if limit <= 0 {
@@ -104,6 +114,9 @@ func (p *Provider) runReviews(wctx context.Context, t store.Task, iid int64, rev
 			}
 		}
 		p.reviews.Add(1)
+		if collect {
+			batch.Add(1)
+		}
 		go func(rv string, limit time.Duration) {
 			defer p.reviews.Done()
 			code := mrCodeInternal
@@ -113,6 +126,16 @@ func (p *Provider) runReviews(wctx context.Context, t store.Task, iid int64, rev
 				}
 				log.Printf("orchd: ai review %s task %d reviewer %s", code, t.ID, rv)
 				p.recordReview(wctx, t.ID, rv, code)
+				if collect {
+					r := reviewResult{Reviewer: rv, Code: code}
+					if w, ok := p.cfg.Review.(ReviewWarner); ok && code == reviewPosted {
+						r.Warns, r.Known = w.ReviewWarns(t.ID, rv)
+					}
+					resMu.Lock()
+					results = append(results, r)
+					resMu.Unlock()
+					batch.Done()
+				}
 			}()
 			cctx, cancel := context.WithTimeout(wctx, limit)
 			defer cancel()
@@ -128,6 +151,19 @@ func (p *Provider) runReviews(wctx context.Context, t store.Task, iid int64, rev
 				code = mrCodeTimeout
 			}
 		}(rv, limit)
+	}
+	if collect && len(reviewers) > 0 {
+		n := len(reviewers)
+		p.reviews.Add(1)
+		go func() {
+			defer p.reviews.Done()
+			batch.Wait()
+			defer func() { _ = recover() }() // never takes orchd down; maybeAutoMerge records its own outcome
+			resMu.Lock()
+			rs := append([]reviewResult(nil), results...)
+			resMu.Unlock()
+			p.maybeAutoMerge(wctx, t, iid, rs, n)
+		}()
 	}
 }
 
@@ -147,6 +183,18 @@ func (p *Provider) recordReview(ctx context.Context, id int64, reviewer, code st
 	if err != nil {
 		log.Printf("orchd: ledger: ai review of task %d not recorded", id)
 	}
+}
+
+// reviewBase is the commit the review diff starts from: the base of the task's
+// report, else the task's own; "" when neither is a commit id.
+func (b *BrokerMR) reviewBase(t store.Task) string {
+	if r, ok := b.readTaskReport(t); ok && factSHARE.MatchString(r.Base) {
+		return r.Base
+	}
+	if factSHARE.MatchString(t.Base) {
+		return t.Base
+	}
+	return ""
 }
 
 // ReviewMR collects the diff of the task (base..head, from the task's report
@@ -175,12 +223,7 @@ func (b *BrokerMR) reviewMR(ctx context.Context, t store.Task, iid int64, review
 	if reviewer != reviewerOpenAI && b.cliReviewSwitchedOff(ctx, t.Repo, reviewer) { // docs/42: skip the agent VM run
 		return mrCodeSwitchedOff
 	}
-	base := ""
-	if r, ok := b.readTaskReport(t); ok && factSHARE.MatchString(r.Base) {
-		base = r.Base
-	} else if factSHARE.MatchString(t.Base) {
-		base = t.Base
-	}
+	base := b.reviewBase(t)
 	if base == "" {
 		return "no_diff"
 	}

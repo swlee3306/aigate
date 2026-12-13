@@ -76,3 +76,18 @@
 
 ## Self-Review
 스펙 4.1~4.5·§9: 흐름(Task 5), 조건 1~7(Task 3·4·5: 1=스위치, 2=판정, 3=승인 이력, 4=warns, 5=규모, 6=라이브 확인, 7=상한), `merge_pr`와 허용 목록(Task 3), 스위치(Task 1·2), 일반 PR(Task 4), 알림(Task 6), 반영 순서 0~4는 서버 작업이라 이 계획 밖(구현 후 별도 허락). 타입: `reviewResult`, `ReviewMRCounter`, `MergePR` 서명은 Task 3·4·5에서 일치.
+
+## 구현 기록과 계획 대비 달라진 점 (2026-12-13)
+
+구현은 `impl/auto-merge-b3` 브랜치에서 했다. 코드 변경은 모두 시험으로 고정했고(아래 "검증") 서버에는 아무것도 올리지 않았다. 계획과 다르게 한 것은 다음과 같고, 모두 더 보수적이거나 범위가 더 좁은 쪽이다.
+
+- **스위치 이름.** `merge_on_pass`(기존 자리표시 `auto_merge`와 충돌 회피; 위 정정 메모). 일일 상한은 `auto_merge_global.max_per_day`(기본 5).
+- **`mr_state=merged`는 만들지 않았다.** 작업 상태 값은 DB·콘솔·명령 폴링이 모두 알고 있어서 새 값은 스키마와 화면까지 건드리고 서버 반영 위험을 키운다. 병합 결과는 원장 `auto_merge`와 DM, GitHub에서 본다(운영 문서 31장에 적었다). 필요하면 별도 작업으로 한다.
+- **`ReviewMRCounter`/`ReviewMRCount`는 만들지 않았다.** 리뷰 개수 확인은 "시작한 리뷰어 수 n과 결과 수가 같고 모두 `posted`"로 한다(`runReviews`가 모은 결과). §9의 "게시한 리뷰어의 warn 합계 0"보다 엄격하게, **하나라도 게시하지 못하면 병합하지 않는다**.
+- **`warns` 세는 법.** broker가 실제로 게시한 코멘트 본문에서 `- 주의 ` 줄 수를 센다(필터로 떨어진 지적은 세지 않는다). orchd는 `review_mr`/`post_review` 응답의 `warns`를 받아 작업·리뷰어별로 한 번만 꺼내 쓴다(명령 리뷰 `request>0`은 저장하지 않음). 옛 broker는 `warns`를 주지 않으므로 `Known=false`로 병합하지 않는다.
+- **결과 불명 처리.** 요청을 다 쓴 뒤 응답이 안 오면 broker는 PR을 한 번 읽어 `merged` 또는 `unknown`으로 답하고, orchd 쪽 호출도 응답이 유실되면 `unknown`으로 기록한다. 어느 쪽도 재시도하지 않는다.
+- **알림.** 피드가 이벤트에 `type`을 붙인다(`auto_revise`/`auto_merge`). `poller.py`는 `type`이 없는 옛 피드 출력도 `auto_revise`로 받고, 기존 `seen` 키 형식을 유지한다(상태 파일 호환).
+
+## 검증 (코드 쪽)
+
+`go build ./... && go vet ./...` 통과. `go test -race ./internal/broker/...`(약 230초), `./internal/orch/...`, `./internal/registrymsg/...`, `./cmd/...`, 웹 `node --test`, `python3 -I -m unittest`(infra/orch-notify 18건) 결과는 마지막 커밋 메시지와 이 문서 아래 "최종 실행"에 적는다. 변이 시험 두 건(warn 조건 완화, 승인 이력 조건 무력화)은 시험이 실패로 잡는 것을 확인하고 원복했다.

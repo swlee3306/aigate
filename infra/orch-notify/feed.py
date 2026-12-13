@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""orch-notify-feed: read-only feed of auto_revise events (docs/68 N-D1).
+"""orch-notify-feed: read-only feed of auto_revise and auto_merge events (docs/68 N-D1, docs/69).
 
 Runs on orch-vm as user orch via a forced SSH command. Prints at most the last
-50 auto_revise ledger events, one JSON object per line, with only: ts, task,
+50 such ledger events, one JSON object per line, with only: ts, type, task,
 code, attempt, new_task, repo (last folder name). Never prints prompts, failure
 details or paths. Missing/unreadable ledger -> empty output, exit 0.
 """
@@ -14,6 +14,7 @@ import sys
 LEDGER = "/home/orch/orchd/gate-home/.aigate/ledger/orchd.jsonl"
 DB = "/home/orch/orchd/state/orchd.db"
 MAX_EVENTS = 50
+TYPES = ("auto_revise", "auto_merge")
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 
 
@@ -44,13 +45,13 @@ def collect(ledger_path, db_path):
         return []
     events = []
     for line in lines:
-        if '"auto_revise"' not in line:
+        if not any('"%s"' % t in line for t in TYPES):
             continue
         try:
             d = json.loads(line)
         except Exception:
             continue
-        if not isinstance(d, dict) or d.get("type") != "auto_revise":
+        if not isinstance(d, dict) or d.get("type") not in TYPES:
             continue
         p = d.get("payload")
         if not isinstance(p, dict):
@@ -61,7 +62,7 @@ def collect(ledger_path, db_path):
         ts = d.get("ts")
         if not isinstance(ts, str) or not re.match(r"^[0-9T:.+\-Z]{10,40}$", ts):
             continue
-        ev = {"ts": ts, "task": task, "code": code, "repo": repo_name(db_path, task)}
+        ev = {"ts": ts, "type": d["type"], "task": task, "code": code, "repo": repo_name(db_path, task)}
         for k in ("attempt", "new_task"):
             if _int(p.get(k)) is not None:
                 ev[k] = p[k]

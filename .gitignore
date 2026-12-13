@@ -4,3 +4,5 @@ bin/
 *.test
 e2e/.cache/
 /orch
+__pycache__/
+*.pyc

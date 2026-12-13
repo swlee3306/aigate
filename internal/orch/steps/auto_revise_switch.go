@@ -29,7 +29,18 @@ func NewAutoReviseSwitch(c projectsReader, ttl time.Duration) func(context.Conte
 	return newAutoReviseSwitch(c, ttl, time.Now)
 }
 
+// NewAutoMergeSwitch is the same reader for a project's merge_on_pass switch
+// (docs/69), with the same fail-closed rules. It is only a pre-filter: the broker
+// reads its own registry again right before a merge.
+func NewAutoMergeSwitch(c projectsReader, ttl time.Duration) func(context.Context, string) bool {
+	return newFlagSwitch(c, ttl, time.Now, func(p broker.Project) *bool { return p.MergeOnPass })
+}
+
 func newAutoReviseSwitch(c projectsReader, ttl time.Duration, now func() time.Time) func(context.Context, string) bool {
+	return newFlagSwitch(c, ttl, now, func(p broker.Project) *bool { return p.AutoRevise })
+}
+
+func newFlagSwitch(c projectsReader, ttl time.Duration, now func() time.Time, flag func(broker.Project) *bool) func(context.Context, string) bool {
 	var (
 		mu    sync.Mutex
 		on    map[string]bool // path -> on (false when any linked row of that path says off)
@@ -55,7 +66,7 @@ func newAutoReviseSwitch(c projectsReader, ttl time.Duration, now func() time.Ti
 			if p.Provider == nil || p.Remote == nil {
 				continue // a legacy row: not provider-linked, never on
 			}
-			want := broker.SwitchExplicitOn(p.AutoRevise)
+			want := broker.SwitchExplicitOn(flag(p))
 			if prev, seen := m[p.Path]; seen {
 				want = prev && want // two linked rows for one path: on only if both are on
 			}

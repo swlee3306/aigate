@@ -32,6 +32,26 @@ class PollerTest(unittest.TestCase):
         s = Sender(); poller.process([ev(151, "attempts_exhausted")], {"seen": [], "sent": []}, s, 1, NOLOG)
         self.assertEqual(s.texts, ["[orch] film-cam 작업 #151: 자동 수정이 한도(2번)에 닿아 멈췄습니다. 콘솔에서 확인해 주세요."])
 
+    def test_auto_merge_sentences(self):
+        def m(code, task=149, **kw):
+            return {"ts": "2026-12-13T01:02:03Z", "type": "auto_merge", "task": task, "code": code, "repo": "film-cam", **kw}
+        s = Sender(); st = {"seen": [], "sent": []}
+        poller.process([m("merged"), m("review_warn", 150)], st, s, 1, NOLOG)
+        self.assertEqual(s.texts, [
+            "[orch] film-cam 작업 #149이 자동 병합되었습니다.",
+            "[orch] film-cam 작업 #150: 자동 병합을 하지 않았습니다(사유 코드 review_warn). 직접 확인해 주세요."])
+
+    def test_auto_merge_unknown_code_or_type_dropped_and_keys_differ(self):
+        base = {"ts": "2026-12-13T01:02:03Z", "task": 149, "repo": "film-cam"}
+        self.assertIsNone(poller.render({**base, "type": "auto_merge", "code": "accepted"}))      # a revise code, not a merge code
+        self.assertIsNone(poller.render({**base, "type": "auto_merge", "code": "x; rm -rf /"}))
+        self.assertIsNone(poller.render({**base, "type": "other", "code": "merged"}))
+        self.assertIsNone(poller.render({**base, "type": "auto_revise", "code": "merged"}))       # a merge code, not a revise code
+        self.assertNotEqual(poller.event_key({**base, "type": "auto_merge", "code": "failed"}),
+                            poller.event_key({**base, "type": "auto_revise", "code": "failed"}))
+        # an event of the first feed version (no type) is still a revise event with the old key
+        self.assertEqual(poller.event_key({**base, "code": "accepted"}), "2026-12-13T01:02:03Z|149|accepted")
+
     def test_failed_send_retried_next_run(self):
         bad = Sender(ok=False); st = {"seen": [], "sent": []}
         st = poller.process([ev(149)], st, bad, 1000, NOLOG)

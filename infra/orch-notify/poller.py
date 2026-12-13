@@ -27,6 +27,16 @@ TEMPLATES = {
     "invalid": "[orch] {repo} 작업 #{task}: 요청문이 너무 커서 자동 수정을 만들지 못했습니다.",
     "failed": "[orch] {repo} 작업 #{task}: 자동 수정을 만들지 못했습니다(내부 오류). 콘솔에서 확인해 주세요.",
 }
+# docs/69: the automatic merge. "merged" is the good news; every other code is one
+# fixed sentence naming the code (only these codes are ever rendered).
+MERGE_OK = "[orch] {repo} 작업 #{task}이 자동 병합되었습니다."
+MERGE_NOT = "[orch] {repo} 작업 #{task}: 자동 병합을 하지 않았습니다(사유 코드 {code}). 직접 확인해 주세요."
+MERGE_CODES = frozenset([
+    "not_ok", "approval_history", "review_incomplete", "review_warn", "too_large", "size_unknown",
+    "check_failed", "unsupported", "internal_error", "switch_off", "cap_reached", "not_open", "draft",
+    "sha_mismatch", "not_mergeable", "forbidden", "api_error", "unknown", "bad_request", "registry_unavailable",
+    "broker_unavailable",
+])
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 _TS_RE = re.compile(r"^[0-9T:.+\-Z]{10,40}$")
 
@@ -36,7 +46,10 @@ def _int(v):
 
 
 def event_key(ev):
-    return "%s|%s|%s" % (ev["ts"], ev["task"], ev["code"])
+    t = ev.get("type", "auto_revise")
+    if t == "auto_revise":  # the key of the first version: state files stay valid
+        return "%s|%s|%s" % (ev["ts"], ev["task"], ev["code"])
+    return "%s|%s|%s|%s" % (t, ev["ts"], ev["task"], ev["code"])
 
 
 def render(ev):
@@ -44,7 +57,13 @@ def render(ev):
     if not isinstance(ev, dict):
         return None
     code = ev.get("code")
-    tpl = TEMPLATES.get(code) if isinstance(code, str) else None
+    kind = ev.get("type", "auto_revise")
+    if kind == "auto_merge":
+        tpl = MERGE_OK if code == "merged" else MERGE_NOT if code in MERGE_CODES else None
+    elif kind == "auto_revise":
+        tpl = TEMPLATES.get(code) if isinstance(code, str) else None
+    else:
+        tpl = None
     if tpl is None:
         return None
     ts, repo = ev.get("ts"), ev.get("repo")
@@ -55,7 +74,7 @@ def render(ev):
         return None
     if code == "accepted" and (new_task is None or attempt is None or attempt > 9):
         return None
-    return tpl.format(repo=repo, task=task, new_task=new_task, attempt=attempt)
+    return tpl.format(repo=repo, task=task, new_task=new_task, attempt=attempt, code=code)
 
 
 def parse_feed(text):
@@ -121,7 +140,7 @@ def process(events, state, send, now, log):
             overflow += 1
             seen.append(k)
     if overflow and now - summary_at >= 3600:
-        if send("[orch] 자동 수정 알림 %d건이 더 있습니다. 콘솔을 확인해 주세요." % overflow):
+        if send("[orch] 자동 수정·병합 알림 %d건이 더 있습니다. 콘솔을 확인해 주세요." % overflow):
             summary_at = now
     return {"seen": seen[-MAX_SEEN:], "sent": sent, "summary_at": summary_at, "last_ok": now}
 

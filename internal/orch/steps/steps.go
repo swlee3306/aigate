@@ -169,6 +169,9 @@ type Config struct {
 	// its auto_revise switch on (NewAutoReviseSwitch in production). Nil: the
 	// automatic retry never runs (the policy's allowlist alone is not enough).
 	AutoReviseOn func(ctx context.Context, repo string) bool
+	// AutoMergeOn (docs/69), when set, says whether the project of a repo has its
+	// merge_on_pass switch on (NewAutoMergeSwitch in production). Nil: never merge.
+	AutoMergeOn func(ctx context.Context, repo string) bool
 	// AgentStage is docs/63's dependency staging: StageOff ("" too, the default) prepares exactly as before and
 	// never calls the agent wrapper's staging commands; StageAuto installs the project's npm dependencies into
 	// the agent's workspace before the agent runs, best effort (see stage.go). Auto needs an Agent that
