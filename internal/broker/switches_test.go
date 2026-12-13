@@ -86,7 +86,7 @@ func TestRegistryV5MigratesToV6Atomically(t *testing.T) {
 	if got, _ := os.ReadFile(p3 + ".v5.bak"); string(got) != v5 {
 		t.Fatal("backup not written before the rewrite")
 	}
-	if st := mustOpen(t, dir3, LegacySource{}); st.Snapshot().Version != 9 || string(readFile(t, p3)) != curOf(v5) {
+	if st := mustOpen(t, dir3, LegacySource{}); st.Snapshot().Version != 10 || string(readFile(t, p3)) != curOf(v5) {
 		t.Fatal("retry did not migrate")
 	}
 }
@@ -96,10 +96,10 @@ func TestRegistryV5MigratesToV6Atomically(t *testing.T) {
 // switches, version 5) or registry.json.v5.bak. A v6 file with no switch and
 // the version edited back to 5 is a valid v5 file (that is the edit).
 func TestOldBrokerRefusesV6(t *testing.T) {
-	if registryVersion != 9 || registryVersionV6 != 6 || registryVersionV5 != 5 {
+	if registryVersion != 10 || registryVersionV6 != 6 || registryVersionV5 != 5 {
 		t.Fatalf("version constants moved: %d %d %d", registryVersion, registryVersionV6, registryVersionV5)
 	}
-	if emptyRegistry().Version != 9 {
+	if emptyRegistry().Version != 10 {
 		t.Fatal("fresh registry is not v8")
 	}
 	oldAccepts := func(b []byte) bool {
@@ -125,7 +125,7 @@ func TestOldBrokerRefusesV6(t *testing.T) {
 		t.Fatal(err)
 	}
 	// (docs/52: the live file is v8; with no group record it is the v6 file with another version)
-	forced := strings.Replace(string(readFile(t, path)), `"version":9`, `"version":5`, 1)
+	forced := strings.Replace(string(readFile(t, path)), `"version":10`, `"version":5`, 1)
 	if !strings.Contains(forced, `"pr":false`) || oldAccepts([]byte(forced)) {
 		t.Fatalf("a v6 switch would pass the W3h strict decoder: %s", forced)
 	}
@@ -174,7 +174,7 @@ func TestRegistryV6SwitchRules(t *testing.T) {
 		"pr twice":           file(row(`,"pr":true,"pr":false`)),
 		"unknown switch":     file(row(`,"review_gemini":false`)),
 		"auto merge on":      strings.Replace(file(row(``)), `"auto_merge":{"enabled":false}`, `"auto_merge":{"enabled":true}`, 1),
-		"version 10":         strings.Replace(file(row(``)), `"version":6`, `"version":10`, 1),
+		"version 11":         strings.Replace(file(row(``)), `"version":6`, `"version":11`, 1),
 		"switch on the root": strings.Replace(file(row(``)), `"version":6,`, `"version":6,"pr":false,`, 1),
 	}
 	for name, content := range bad {

@@ -102,7 +102,7 @@ func TestBudgetCorruptFileFailsClosed(t *testing.T) {
 	for name, content := range map[string]string{
 		"garbage":     "not json",
 		"truncated":   `{"version":1,"entries":[{"id":"a","at":"2026-11-`,
-		"bad version": `{"version":9,"entries":[]}`,
+		"bad version": `{"version":10,"entries":[]}`,
 		"negative":    `{"version":1,"entries":[{"id":"a","at":"2026-11-09T11:00:00Z","micro_usd":-5}]}`,
 		"unknown key": `{"version":1,"entries":[],"extra":1}`,
 		"bad time":    `{"version":1,"entries":[{"id":"a","at":"yesterday","micro_usd":5}]}`,

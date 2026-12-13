@@ -26,7 +26,7 @@ func TestSetFlagAcceptsOnlyKnownNames(t *testing.T) {
 			t.Errorf("flag %q accepted", f)
 		}
 	}
-	if len(SetFlagNames) != 6 || len(SwitchFlags) != 5 {
+	if len(SetFlagNames) != 7 || len(SwitchFlags) != 6 {
 		t.Fatalf("lists moved: %v %v", SetFlagNames, SwitchFlags)
 	}
 	for _, f := range SwitchFlags {

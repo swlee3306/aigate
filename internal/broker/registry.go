@@ -61,12 +61,14 @@ const (
 	RegistryFileName     = "registry.json"
 	UsedRequestsFileName = "used-requests.json"
 
-	// registryVersion is what this code writes. registryVersionV8, V7, V6, V5, V4,
+	// registryVersion is what this code writes. registryVersionV9, V8, V7, V6, V5, V4,
 	// V3, V2 and V1 are the older versions it still reads (and migrates).
-	// TestOldBrokerRefusesV9, TestOldBrokerRefusesV8, TestOldBrokerRefusesV7, TestOldBrokerRefusesV6, TestOldBrokerRefusesV5,
+	// TestOldBrokerRefusesV10, TestOldBrokerRefusesV9, TestOldBrokerRefusesV8, TestOldBrokerRefusesV7, TestOldBrokerRefusesV6, TestOldBrokerRefusesV5,
 	// TestOldBrokerRefusesV4, TestOldBrokerRefusesV3 and
 	// TestOldBrokerVersionRefusesV2 pin them.
-	registryVersion = 9
+	registryVersion = 10
+	// registryVersionV9 is the docs/66 file shape: projects have no merge_on_pass.
+	registryVersionV9 = 9
 	// registryVersionV8 is the docs/59 file shape: projects have no auto_revise.
 	registryVersionV8 = 8
 	// registryVersionV7 is the docs/52 file shape: providers have no web_url.
@@ -288,6 +290,12 @@ type Project struct {
 	// reads it (no broker operation depends on it); set_flag (signed) writes
 	// true or false, disable_flag writes false.
 	AutoRevise *bool `json:"auto_revise,omitempty"`
+	// MergeOnPass (version 10, docs/69-70): the automatic merge of a PR that
+	// passed the gate and the AI review. Absent (nil) means OFF. The merge_pr
+	// operation reads it; set_flag (signed) writes true or false, disable_flag
+	// writes false. (The older AutoMerge struct above is a placeholder that
+	// validation keeps off; it is not used.)
+	MergeOnPass *bool `json:"merge_on_pass,omitempty"`
 }
 
 // projectV8 is the exact version 6-8 project shape: Project without
@@ -306,6 +314,39 @@ type projectV8 struct {
 	ReviewOpenAI    *bool       `json:"review_openai,omitempty"`
 	ReviewClaude    *bool       `json:"review_claude,omitempty"`
 	ReviewCodex     *bool       `json:"review_codex,omitempty"`
+}
+
+// projectV9 is the exact version 9 project shape: Project without
+// merge_on_pass (so that key in a version 9 file is an unknown key).
+type projectV9 struct {
+	ID              string      `json:"id"`
+	Path            string      `json:"path"`
+	Kind            string      `json:"kind"`
+	AIContext       bool        `json:"ai_context"`
+	Provider        *string     `json:"provider"`
+	Remote          *RemoteLink `json:"remote"`
+	AutoMerge       AutoMerge   `json:"auto_merge"`
+	Origin          string      `json:"origin"`
+	RemoteDeletedAt *string     `json:"remote_deleted_at,omitempty"`
+	PR              *bool       `json:"pr,omitempty"`
+	ReviewOpenAI    *bool       `json:"review_openai,omitempty"`
+	ReviewClaude    *bool       `json:"review_claude,omitempty"`
+	ReviewCodex     *bool       `json:"review_codex,omitempty"`
+	AutoRevise      *bool       `json:"auto_revise,omitempty"`
+}
+
+// projectsOfV9 converts version 9 rows to the current shape (merge_on_pass absent = off).
+func projectsOfV9(old []projectV9) []Project {
+	if old == nil {
+		return nil
+	}
+	out := make([]Project, 0, len(old))
+	for _, p := range old {
+		out = append(out, Project{ID: p.ID, Path: p.Path, Kind: p.Kind, AIContext: p.AIContext, Provider: p.Provider,
+			Remote: p.Remote, AutoMerge: p.AutoMerge, Origin: p.Origin, RemoteDeletedAt: p.RemoteDeletedAt,
+			PR: p.PR, ReviewOpenAI: p.ReviewOpenAI, ReviewClaude: p.ReviewClaude, ReviewCodex: p.ReviewCodex, AutoRevise: p.AutoRevise})
+	}
+	return out
 }
 
 // projectsOfV8 converts version 6-8 rows to the current shape (auto_revise absent = off).
@@ -670,7 +711,7 @@ func cloneRegistry(r Registry) Registry {
 			v := *p.RemoteDeletedAt
 			p.RemoteDeletedAt = &v
 		}
-		for _, sw := range []**bool{&p.PR, &p.ReviewOpenAI, &p.ReviewClaude, &p.ReviewCodex, &p.AutoRevise} {
+		for _, sw := range []**bool{&p.PR, &p.ReviewOpenAI, &p.ReviewClaude, &p.ReviewCodex, &p.AutoRevise, &p.MergeOnPass} {
 			if *sw != nil {
 				v := **sw
 				*sw = &v
@@ -714,6 +755,17 @@ func (g *remoteLinkV4) toRemote() *RemoteLink {
 		r.ID = &id
 	}
 	return r
+}
+
+// registryV9 is the exact version 9 file shape (docs/66): the current shape
+// without the projects' merge_on_pass.
+type registryV9 struct {
+	Version         int            `json:"version"`
+	Providers       []Provider     `json:"providers"`
+	Projects        []projectV9    `json:"projects"`
+	AutoMergeGlobal AutoMergeGlob  `json:"auto_merge_global"`
+	Orphans         []Orphan       `json:"orphans"`
+	Groups          []CreatedGroup `json:"groups,omitempty"`
 }
 
 // registryV8 is the exact version 8 file shape (docs/59): the current shape
@@ -863,7 +915,7 @@ func topLevelVersion(data []byte) string {
 // is never replaced, fsynced (file and directory). An existing backup is not an
 // error.
 func writeBackupOnce(path string, data []byte, version string) error {
-	if version != "1" && version != "2" && version != "3" && version != "4" && version != "5" && version != "6" && version != "7" && version != "8" {
+	if version != "1" && version != "2" && version != "3" && version != "4" && version != "5" && version != "6" && version != "7" && version != "8" && version != "9" {
 		return errors.New("unexpected version")
 	}
 	bak := path + ".v" + version + ".bak"
@@ -981,6 +1033,24 @@ func parseRegistry(data []byte) (r Registry, migrated bool, err error) {
 			r.Orphans = []Orphan{}
 		}
 	case "9":
+		var v9 registryV9
+		if !strict(&v9) || v9.Version != registryVersionV9 || !switchKeysStrict(head["projects"]) || !groupsStrict(head["groups"]) ||
+			!webURLKeysStrict(head["providers"]) {
+			return Registry{}, false, ErrRegistryBroken
+		}
+		r = Registry{Version: registryVersion, Providers: v9.Providers, Projects: projectsOfV9(v9.Projects), AutoMergeGlobal: v9.AutoMergeGlobal,
+			Orphans: v9.Orphans, Groups: v9.Groups}
+		migrated = true
+		if r.Providers == nil {
+			r.Providers = []Provider{}
+		}
+		if r.Projects == nil {
+			r.Projects = []Project{}
+		}
+		if r.Orphans == nil {
+			r.Orphans = []Orphan{}
+		}
+	case "10":
 		if !strict(&r) || r.Version != registryVersion || !switchKeysStrict(head["projects"]) || !groupsStrict(head["groups"]) ||
 			!webURLKeysStrict(head["providers"]) {
 			return Registry{}, false, ErrRegistryBroken

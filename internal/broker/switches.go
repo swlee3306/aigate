@@ -36,6 +36,8 @@ func switchField(p *Project, flag string) **bool {
 		return &p.ReviewCodex
 	case registrymsg.FlagAutoRevise:
 		return &p.AutoRevise
+	case registrymsg.FlagMergeOnPass:
+		return &p.MergeOnPass
 	}
 	return nil
 }

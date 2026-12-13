@@ -82,6 +82,8 @@ type Project struct {
 	// AutoRevise (registry v9, docs/66): the automatic retry of a failed task.
 	// nil (absent, or an older broker) is OFF: the opposite of the switches above.
 	AutoRevise *bool `json:"auto_revise"`
+	// MergeOnPass (registry v10, docs/69): the automatic merge. nil is OFF.
+	MergeOnPass *bool `json:"merge_on_pass"`
 }
 
 // SwitchOn reads a switch of a project row: absent (nil) is on.

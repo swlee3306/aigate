@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -35,7 +36,7 @@ func TestRegistryV8MigratesToV9Atomically(t *testing.T) {
 		t.Fatal("a migrated row must not get an auto_revise key (absent = off)")
 	}
 	snap := st.Snapshot()
-	if snap.Version != 9 {
+	if snap.Version != 10 {
 		t.Fatalf("version %d", snap.Version)
 	}
 	for _, pr := range snap.Projects {
@@ -98,9 +99,9 @@ func autoReviseFile(version, extra string) string {
 }
 
 func TestRegistryAutoReviseKeyRules(t *testing.T) {
-	// v9: absent, true and false are valid and read as written
+	// v10 (current) and v9: absent, true and false are valid and read as written
 	for extra, want := range map[string]string{``: "absent", `,"auto_revise":true`: "true", `,"auto_revise":false`: "false"} {
-		r, migrated, err := parseRegistry([]byte(autoReviseFile("9", extra)))
+		r, migrated, err := parseRegistry([]byte(autoReviseFile("10", extra)))
 		if err != nil || migrated || len(r.Projects) != 1 {
 			t.Fatalf("%q: %v migrated=%v", extra, err, migrated)
 		}
@@ -112,7 +113,14 @@ func TestRegistryAutoReviseKeyRules(t *testing.T) {
 			t.Fatalf("%q read as %s, want %s", extra, got, want)
 		}
 	}
-	// v9: anything but a plain boolean under the exact lower-case name is a broken file
+	// v9 files keep the key and migrate to v10
+	for extra, want := range map[string]string{`,"auto_revise":true`: "true", `,"auto_revise":false`: "false"} {
+		r, migrated, err := parseRegistry([]byte(autoReviseFile("9", extra)))
+		if err != nil || !migrated || r.Version != 10 || r.Projects[0].AutoRevise == nil || fmt.Sprint(*r.Projects[0].AutoRevise) != want {
+			t.Fatalf("v9 %q: %v migrated=%v", extra, err, migrated)
+		}
+	}
+	// v10: anything but a plain boolean under the exact lower-case name is a broken file
 	for name, extra := range map[string]string{
 		"null":      `,"auto_revise":null`,
 		"string":    `,"auto_revise":"yes"`,
@@ -121,22 +129,22 @@ func TestRegistryAutoReviseKeyRules(t *testing.T) {
 		"mixed":     `,"Auto_Revise":true`,
 		"duplicate": `,"auto_revise":true,"auto_revise":false`,
 	} {
-		if _, _, err := parseRegistry([]byte(autoReviseFile("9", extra))); !errors.Is(err, ErrRegistryBroken) {
+		if _, _, err := parseRegistry([]byte(autoReviseFile("10", extra))); !errors.Is(err, ErrRegistryBroken) {
 			t.Fatalf("%s: err %v, want broken", name, err)
 		}
 	}
 	// versions 6, 7 and 8 do not know the key: it is an unknown key there
 	for _, v := range []string{"6", "7", "8"} {
-		if r, migrated, err := parseRegistry([]byte(autoReviseFile(v, ``))); err != nil || !migrated || r.Version != 9 {
+		if r, migrated, err := parseRegistry([]byte(autoReviseFile(v, ``))); err != nil || !migrated || r.Version != 10 {
 			t.Fatalf("v%s without the key: %v migrated=%v", v, err, migrated)
 		}
 		if _, _, err := parseRegistry([]byte(autoReviseFile(v, `,"auto_revise":true`))); !errors.Is(err, ErrRegistryBroken) {
 			t.Fatalf("v%s file with auto_revise: err %v, want broken", v, err)
 		}
 	}
-	// a version 10 file is refused (an older/newer shape is never guessed)
-	if _, _, err := parseRegistry([]byte(autoReviseFile("10", ``))); !errors.Is(err, ErrRegistryBroken) {
-		t.Fatalf("v10: %v", err)
+	// a version 11 file is refused (an older/newer shape is never guessed)
+	if _, _, err := parseRegistry([]byte(autoReviseFile("11", ``))); !errors.Is(err, ErrRegistryBroken) {
+		t.Fatalf("v11: %v", err)
 	}
 }
 

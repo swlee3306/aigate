@@ -82,15 +82,19 @@ const (
 	// FlagAutoRevise (docs/66) is the project's automatic retry of a failed
 	// task. Unlike the others, an absent field means OFF.
 	FlagAutoRevise = "auto_revise"
+
+	// FlagMergeOnPass (docs/69-70) is the project's automatic merge of a PR
+	// that passed the gate and the AI review. An absent field means OFF.
+	FlagMergeOnPass = "merge_on_pass"
 )
 
 // SwitchFlags are the project switches (P-D1, docs/66), in display order. The browser
 // carries a copy (TestConstantsAgreeWithWeb).
-var SwitchFlags = []string{FlagPR, FlagReviewOpenAI, FlagReviewClaude, FlagReviewCodex, FlagAutoRevise}
+var SwitchFlags = []string{FlagPR, FlagReviewOpenAI, FlagReviewClaude, FlagReviewCodex, FlagAutoRevise, FlagMergeOnPass}
 
 // SetFlagNames are the only flag names a set_flag change may carry: ai_context
 // and the five switches. The signed shape (flag, value) is unchanged.
-var SetFlagNames = []string{FlagAIContext, FlagPR, FlagReviewOpenAI, FlagReviewClaude, FlagReviewCodex, FlagAutoRevise}
+var SetFlagNames = []string{FlagAIContext, FlagPR, FlagReviewOpenAI, FlagReviewClaude, FlagReviewCodex, FlagAutoRevise, FlagMergeOnPass}
 
 // ValidSwitchFlag reports whether s is one of the five project switches.
 func ValidSwitchFlag(s string) bool {
