@@ -164,6 +164,8 @@ var fixedMessages = map[string]string{
 var defaultOpTimeouts = map[string]time.Duration{
 	"refine":    60 * time.Second,
 	"create_mr": 20 * time.Second,
+	// docs/69: live repo and PR reads, one merge and one read to settle it.
+	"merge_pr": 40 * time.Second,
 	// docs/38: live PR read, comment list, the model (60 s) and one POST.
 	"review_mr": 85 * time.Second,
 	// docs/39: post_review has no model call: live repo and PR reads, the
@@ -249,7 +251,9 @@ var defaultOpTimeouts = map[string]time.Duration{
 type State struct {
 	Refine   *HourlyLimiter
 	CreateMR *HourlyLimiter
-	Budget   *Budget
+	// MergePR counts merge_pr attempts per project per rolling day (docs/69).
+	MergePR *mergeCounter
+	Budget  *Budget
 	// ReviewMR caps review_mr's model calls (docs/38, default 20 per hour).
 	ReviewMR *HourlyLimiter
 	// Diagnose caps diagnose_base's model calls (docs/43, default 10 per hour).
@@ -398,6 +402,7 @@ func New(cfg Config, o Options) (*Server, error) {
 		State: State{
 			Refine:   NewHourlyLimiter(cfg.Limits.RefinePerHour, o.Clock),
 			CreateMR: NewHourlyLimiter(cfg.Limits.CreateMRPerHour, o.Clock),
+			MergePR:  newMergeCounter(o.Clock),
 			Budget:   bud,
 			ReviewMR: NewHourlyLimiter(cfg.Limits.ReviewMRPerHour, o.Clock),
 			Diagnose: NewHourlyLimiter(cfg.Limits.DiagnosePerHour, o.Clock),
@@ -436,6 +441,7 @@ func New(cfg Config, o Options) (*Server, error) {
 		"tokens":      s.tokensHandler,
 		"refine":      s.refineHandler,
 		"create_mr":   s.createMRHandler,
+		"merge_pr":    s.mergePRHandler,
 		"review_mr":   s.reviewMRHandler,
 		"post_review": s.postReviewHandler,
 		// docs/43: the base failure diagnosis (posts nothing).

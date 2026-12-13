@@ -266,7 +266,7 @@ func TestReviewMRPostsExactCommentGitHub(t *testing.T) {
 	if oe != nil {
 		t.Fatalf("review_mr: %s", oe.Code)
 	}
-	if len(out) != 1 || out["posted"] != true {
+	if len(out) != 2 || out["posted"] != true || out["warns"] != float64(1) {
 		t.Fatalf("response %v", out)
 	}
 	if len(e.sGH.posted) != 1 || e.sGH.posted[0] != revWantBody(2, "") {

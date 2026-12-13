@@ -414,7 +414,7 @@ func TestEveryGitHubRequestIsAllowlisted(t *testing.T) {
 	probe := newFakeGH(t)
 	pa := ghFor(t, probe, ghTokens(t), nil)
 	for _, c := range []struct{ m, p string }{
-		{"PATCH", "/repos/alice/demo"}, {"PUT", "/repos/alice/demo/pulls/1/merge"},
+		{"PATCH", "/repos/alice/demo"}, {"PUT", "/repos/alice/demo/pulls/1/merge/x"}, {"PUT", "/repos/alice/demo/pulls/1"},
 		{"POST", "/repos/alice/demo/merges"}, {"GET", "/user/keys"}, {"POST", "/user/keys"}, {"GET", "/repos/alice/demo/collaborators"},
 		{"PUT", "/repos/alice/demo/collaborators/bob"}, {"POST", "/repos/alice/demo/forks"}, {"POST", "/authorizations"}, {"GET", "/repos/alice/demo/branches/main/protection/enforce_admins"},
 	} {

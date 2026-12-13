@@ -28,7 +28,8 @@ func (e *revEnv) wantPost(args map[string]any, code string) {
 	}
 	if code == "" {
 		b, _ := json.Marshal(res)
-		if string(b) != `{"posted":true}` {
+		// docs/69: the answer also carries how many "주의" remarks the comment holds
+		if string(b) != `{"posted":true,"warns":1}` && string(b) != `{"posted":true,"warns":0}` {
 			e.t.Fatalf("response %s", b)
 		}
 		return

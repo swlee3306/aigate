@@ -141,6 +141,20 @@ var githubMRRows = []allowEntry{
 	gal("POST", `repos/`+ghOwner+`/`+ghRepo+`/pulls`),
 }
 
+// githubMergeRows are the docs/69 rows (merge_pr), kept apart like the others;
+// githubAllowed consults them too. TestGitHubPRAllowlistExactAndNoMerge pins the
+// exact set: this is the ONLY place a merge shape can pass.
+//
+//	GET /repos/{owner}/{repo}/pulls/{n}         read one pull request (reconcile after an unclear merge)
+//	PUT /repos/{owner}/{repo}/pulls/{n}/merge   body sha (pinned head), merge_method merge
+//
+// No query is allowed on either row; /reviews, /update-branch, /comments and
+// every other shape under /pulls/{n} still have no row.
+var githubMergeRows = []allowEntry{
+	gal("GET", `repos/`+ghOwner+`/`+ghRepo+`/pulls/`+reID),
+	gal("PUT", `repos/`+ghOwner+`/`+ghRepo+`/pulls/`+reID+`/merge`),
+}
+
 // ghPullsQueryOK checks the VALUES of the pull request list query: exactly one
 // head, base and state; head is the repository owner of the path, a colon and
 // an orch branch (no other owner, so no fork); base is a plain branch name;
@@ -192,6 +206,7 @@ func githubAllowed(method, path string, q url.Values) bool {
 	}
 	rows := append(append([]allowEntry(nil), githubAllowlist...), githubDeleteRows...)
 	rows = append(rows, githubRepoListRows...)
+	rows = append(rows, githubMergeRows...)
 	for _, e := range append(rows, githubMRRows...) {
 		if e.method != method || !e.path.MatchString(path) {
 			continue
@@ -906,4 +921,72 @@ func (a *GitHubAPI) CreateDraftMR(ctx context.Context, repo RepoInfo, in MRCreat
 		return MR{}, ghBadResponse()
 	}
 	return a.prResult(p, repo.Path)
+}
+
+// CreateOpenPR creates a REGULAR (not draft) pull request, for a project that has
+// merge_on_pass on (docs/69). Same checks and answer as CreateDraftMR; the
+// request is refused here when it is a draft, so the two cannot be mixed up.
+func (a *GitHubAPI) CreateOpenPR(ctx context.Context, repo RepoInfo, in MRCreate) (MR, error) {
+	owner, name, ok := splitGH(repo.Path)
+	if !ok || in.Draft || !mrBranchRE.MatchString(in.SourceBranch) || !validBaseBranch(in.TargetBranch) || in.Title == "" {
+		return MR{}, ErrBadInput
+	}
+	body := map[string]any{"title": in.Title, "head": in.SourceBranch, "base": in.TargetBranch, "body": in.Description, "draft": false}
+	raw, err := a.do(ctx, http.MethodPost, "/repos/"+owner+"/"+name+"/pulls", nil, postJSON(body), http.StatusCreated)
+	if err != nil {
+		if ErrCode(err) == CodeGitHubRefused && ErrStatus(err) == http.StatusUnprocessableEntity {
+			return MR{}, errConflict
+		}
+		return MR{}, err
+	}
+	var p ghPRJSON
+	if !decodeFields(raw, &p) || !p.matches(repo.Path, in.SourceBranch, in.TargetBranch) || p.Draft == nil || *p.Draft {
+		return MR{}, ghBadResponse()
+	}
+	return a.prResult(p, repo.Path)
+}
+
+// MergePR merges pull request n of repo with the merge method "merge", pinned to
+// sha (GitHub answers 409 when the head is another commit). Only an answer with
+// merged:true is a merge. Every refusal keeps its status in the CodeError
+// (409 sha changed, 405 not mergeable, 403 forbidden); an unclear failure
+// (network, 5xx) is returned as is and the caller must not retry.
+func (a *GitHubAPI) MergePR(ctx context.Context, repo RepoInfo, n int64, sha string) error {
+	owner, name, ok := splitGH(repo.Path)
+	if !ok || n < 1 || !mrHeadRE.MatchString(sha) {
+		return ErrBadInput
+	}
+	body := map[string]any{"sha": sha, "merge_method": "merge"}
+	raw, err := a.do(ctx, http.MethodPut, "/repos/"+owner+"/"+name+"/pulls/"+strconv.FormatInt(n, 10)+"/merge", nil, postJSON(body), http.StatusOK)
+	if err != nil {
+		return err
+	}
+	var res struct {
+		Merged *bool `json:"merged"`
+	}
+	if !decodeFields(raw, &res) || res.Merged == nil || !*res.Merged {
+		return ghBadResponse()
+	}
+	return nil
+}
+
+// PRMerged reads pull request n of repo (this repository, not a fork) and
+// reports whether it is merged. It reads only: used to settle an unclear merge.
+func (a *GitHubAPI) PRMerged(ctx context.Context, repo RepoInfo, n int64) (bool, error) {
+	owner, name, ok := splitGH(repo.Path)
+	if !ok || n < 1 {
+		return false, ErrBadInput
+	}
+	raw, err := a.do(ctx, http.MethodGet, "/repos/"+owner+"/"+name+"/pulls/"+strconv.FormatInt(n, 10), nil, nil, http.StatusOK)
+	if err != nil {
+		return false, err
+	}
+	var res struct {
+		Number *int64 `json:"number"`
+		Merged *bool  `json:"merged"`
+	}
+	if !decodeFields(raw, &res) || res.Number == nil || *res.Number != n || res.Merged == nil {
+		return false, ghBadResponse()
+	}
+	return *res.Merged, nil
 }

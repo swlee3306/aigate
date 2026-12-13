@@ -212,6 +212,7 @@ func TestW3d1FullScenarioStaysInsideTheAllowlist(t *testing.T) {
 	}
 	// no row of either table can send an update, merge, close or delete of a
 	// merge/pull request
+	// githubMergeRows (docs/69) is pinned by TestGitHubMergeRowsExact
 	for _, rows := range [][]allowEntry{githubAllowlist, githubDeleteRows, githubMRRows, allowlist, gitlabDeleteRows, gitlabMRRows} {
 		for _, e := range rows {
 			p := e.path.String()

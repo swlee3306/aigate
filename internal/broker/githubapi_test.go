@@ -366,7 +366,9 @@ func TestGitHubDoRefusesOffList(t *testing.T) {
 		{"POST", "/repos/alice/demo/branches/main/protection", ""},
 		{"PUT", "/repos/alice/demo/keys", ""},
 		{"POST", "/repos/alice/demo/merges", ""},
-		{"PUT", "/repos/alice/demo/pulls/1/merge", ""},
+		{"PUT", "/repos/alice/demo/pulls/1/merge", "x=1"}, // docs/69: the merge row takes no query
+		{"PUT", "/repos/alice/demo/pulls/1/merge/x", ""},
+		{"POST", "/repos/alice/demo/pulls/1/merge", ""},
 		// W3d-1: POST /pulls (no query) is an allowlisted row now (githubMRRows);
 		// with a query it is still refused
 		{"POST", "/repos/alice/demo/pulls", "state=open"},

@@ -620,6 +620,29 @@ func (s *Store) Events(ctx context.Context, taskID int64) ([]Event, error) {
 	return out, rows.Err()
 }
 
+// ApprovalEverRequested reports whether any of the tasks ever went to
+// needs_approval (docs/69: a change that needed a human decision once is never
+// merged automatically, whatever came after). ids is at most a few entries (one
+// auto-revise chain); an empty list is false.
+func (s *Store) ApprovalEverRequested(ctx context.Context, ids []int64) (bool, error) {
+	if len(ids) == 0 {
+		return false, nil
+	}
+	if len(ids) > 16 {
+		return false, errors.New("store: too many tasks")
+	}
+	q := `SELECT COUNT(*) FROM task_events WHERE to_state = ? AND task_id IN (?` + strings.Repeat(",?", len(ids)-1) + `)`
+	args := []any{string(StateNeedsApproval)}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	var n int
+	if err := s.db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // NextRunnable picks the oldest runnable task nobody holds and claims it
 // atomically, so concurrent workers never get the same task. The claim is
 // released by any transition, or by ReleaseClaims after a crash.

@@ -206,11 +206,36 @@ func (b *BrokerMR) reviewMR(ctx context.Context, t store.Task, iid int64, review
 	if request > 0 {
 		args["request"] = request // docs/45
 	}
-	return b.callPosted(ctx, "review_mr", args)
+	return b.callPosted(ctx, "review_mr", args, t.ID, reviewer, request)
 }
 
-// callPosted calls op and expects exactly {"posted":true}.
-func (b *BrokerMR) callPosted(ctx context.Context, op string, args map[string]any) string {
+// ReviewWarns takes (once) the number of "주의" remarks of the automatic review
+// reviewer posted for task (docs/69). known is false when there is none: the
+// review did not post, or an older broker did not say.
+func (b *BrokerMR) ReviewWarns(taskID int64, reviewer string) (warns int, known bool) {
+	v, ok := b.warns.LoadAndDelete(warnKey(taskID, reviewer))
+	if !ok {
+		return 0, false
+	}
+	n, ok := v.(int)
+	return n, ok
+}
+
+func warnKey(taskID int64, reviewer string) string {
+	return strconv.FormatInt(taskID, 10) + "/" + reviewer
+}
+
+// ReviewWarner is a reviewer that also reports the warn remarks of the review it
+// posted (BrokerMR is one). Auto merge needs it: a reviewer without it never
+// lets a pull request merge.
+type ReviewWarner interface {
+	ReviewWarns(taskID int64, reviewer string) (warns int, known bool)
+}
+
+// callPosted calls op and expects {"posted":true} and, from a broker of docs/69,
+// "warns" (a count). For an automatic review (request 0) the count is kept for
+// ReviewWarns.
+func (b *BrokerMR) callPosted(ctx context.Context, op string, args map[string]any, taskID int64, reviewer string, request int64) string {
 	raw2, oerr := b.Client.Do(ctx, op, args)
 	if oerr != nil {
 		if oerr.TimedOut {
@@ -220,11 +245,15 @@ func (b *BrokerMR) callPosted(ctx context.Context, op string, args map[string]an
 	}
 	var r struct {
 		Posted *bool `json:"posted"`
+		Warns  *int  `json:"warns"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw2))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&r); err != nil || r.Posted == nil || !*r.Posted {
 		return mrCodeUpstream
+	}
+	if request == 0 && r.Warns != nil && *r.Warns >= 0 && *r.Warns <= 1000 {
+		b.warns.Store(warnKey(taskID, reviewer), *r.Warns)
 	}
 	return reviewPosted
 }

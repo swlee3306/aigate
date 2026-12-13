@@ -48,6 +48,10 @@ type mrArgs struct {
 	// Facts (optional, docs/37 K-D2) is validated separately by decodeFacts:
 	// a bad value drops the facts, never the request.
 	Facts json.RawMessage `json:"facts"`
+	// auto (docs/69) is set by the broker, never read from the request: the
+	// project has merge_on_pass on and a GitHub provider, so the pull request is
+	// created as a regular (not draft) one and its text says so.
+	auto bool
 }
 
 var mrArgKeys = []string{"repo", "branch", "task", "title_hint", "summary", "actor", "verdict", "head", "facts"}
@@ -134,6 +138,22 @@ func buildMRTitle(task int64) string {
 	return "Draft: orch task " + strconv.FormatInt(task, 10)
 }
 
+// buildMRTitleFor is buildMRTitle, or the title without "Draft: " for a regular
+// pull request (docs/69).
+func buildMRTitleFor(task int64, auto bool) string {
+	if auto {
+		return "orch task " + strconv.FormatInt(task, 10)
+	}
+	return buildMRTitle(task)
+}
+
+func draftWord(auto bool) string {
+	if auto {
+		return ""
+	}
+	return "Draft "
+}
+
 // buildMRDescription is the fixed Korean body (docs/37 K-D3). The task number
 // is written as "작업 N번", not "#N": a "#N" would link (and notify) issue N of
 // the target repository. facts may be nil (absent or dropped).
@@ -143,7 +163,7 @@ func buildMRDescription(a mrArgs, verdict string, facts *mrFacts, kind string) s
 		verdict = "통과(ok)"
 	}
 	var b strings.Builder
-	b.WriteString("orch가 작업 " + strconv.FormatInt(a.Task, 10) + "번에 대해 만든 Draft " + noun + "입니다.\n\n")
+	b.WriteString("orch가 작업 " + strconv.FormatInt(a.Task, 10) + "번에 대해 만든 " + draftWord(a.auto) + noun + "입니다.\n\n")
 	b.WriteString("- 브랜치: `" + a.Branch + "`\n")
 	b.WriteString("- 커밋: `" + a.Head + "`\n")
 	b.WriteString("- 게이트 판정: " + verdict + "\n")
@@ -153,6 +173,10 @@ func buildMRDescription(a mrArgs, verdict string, facts *mrFacts, kind string) s
 	b.WriteString("\n확인할 점\n")
 	if facts != nil && facts.Approved {
 		b.WriteString("- 시험과 설정 파일이 약해지지 않았는지 변경 내용에서 확인하세요.\n")
+	}
+	if a.auto {
+		b.WriteString("- 이 프로젝트는 '자동 병합'이 켜져 있습니다. 게이트와 AI 리뷰를 모두 통과하고 변경이 작으면 orch가 이 " + noun + "을 병합합니다. 병합을 원하지 않으면 지금 닫으세요.\n")
+		return b.String()
 	}
 	b.WriteString("- 병합은 사람이 합니다. orch는 이 " + noun + "을 병합하지 않습니다.\n")
 	return b.String()
@@ -223,11 +247,14 @@ func (s *Server) createMRHandler(ctx context.Context, raw json.RawMessage) (any,
 		return fail("upstream_error")
 	}
 	if viaProvider {
+		// docs/69: a GitHub project with merge_on_pass explicitly on gets a regular
+		// pull request (a draft cannot be merged); every other row stays a draft.
+		a.auto = linked.MergeOnPass != nil && *linked.MergeOnPass && s.providerKindOfRow(linked) == "github"
 		return s.createProviderMR(ctx, linked, MRCreate{
 			SourceBranch: a.Branch,
-			Title:        buildMRTitle(a.Task),
+			Title:        buildMRTitleFor(a.Task, a.auto),
 			Description:  buildMRDescription(a, verdict, facts, s.providerKindOfRow(linked)),
-			Draft:        true,
+			Draft:        !a.auto,
 		})
 	}
 	gl := s.GitLab
@@ -352,7 +379,17 @@ func (s *Server) createProviderMR(ctx context.Context, row Project, in MRCreate)
 	if found {
 		return mrResult(mr, false), nil
 	}
-	mr, err = rp.CreateDraftMR(ctx, repo, in)
+	if !in.Draft {
+		// docs/69: only the GitHub client creates a regular pull request, and only
+		// for a project with merge_on_pass on (the handler set Draft false)
+		gh, isGH := rp.(*GitHubAPI)
+		if !isGH || row.MergeOnPass == nil || !*row.MergeOnPass {
+			return fail("upstream_error")
+		}
+		mr, err = gh.CreateOpenPR(ctx, repo, in)
+	} else {
+		mr, err = rp.CreateDraftMR(ctx, repo, in)
+	}
 	if errors.Is(err, errConflict) {
 		// Someone created it in between: return that one.
 		mr, found, err = rp.FindOpenMR(ctx, repo, in.SourceBranch, in.TargetBranch)

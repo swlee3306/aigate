@@ -150,7 +150,7 @@ func (b *BrokerMR) cliReview(ctx context.Context, t store.Task, iid int64, revie
 	if request > 0 {
 		args["request"] = request // docs/45
 	}
-	return b.callPosted(ctx, "post_review", args)
+	return b.callPosted(ctx, "post_review", args, t.ID, reviewer, request)
 }
 
 // cliOpinion is the only shape that leaves orchd (re-marshaled: nothing but

@@ -356,3 +356,46 @@ func TestBrokerReviewRefusesWithoutCalling(t *testing.T) {
 		}
 	}
 }
+
+// docs/69: the warn count a docs/69 broker adds to its answer is kept once per
+// automatic review; an older broker (no count), a bad count and a command review
+// (request > 0) leave nothing, so auto merge treats them as unknown.
+func TestBrokerReviewKeepsTheWarnCountOnce(t *testing.T) {
+	g, _, _ := fakeGit(t, `printf 'diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -1 +1 @@\n-a\n+b\n'`)
+	for _, tc := range []struct {
+		name      string
+		reply     string
+		request   int64
+		wantWarns int
+		wantKnown bool
+	}{
+		{"zero", `{"ok":true,"result":{"posted":true,"warns":0}}`, 0, 0, true},
+		{"two", `{"ok":true,"result":{"posted":true,"warns":2}}`, 0, 2, true},
+		{"old broker", reviewOK, 0, 0, false},
+		{"negative", `{"ok":true,"result":{"posted":true,"warns":-1}}`, 0, 0, false},
+		{"huge", `{"ok":true,"result":{"posted":true,"warns":99999}}`, 0, 0, false},
+		{"command review", `{"ok":true,"result":{"posted":true,"warns":0}}`, 77, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sock, _ := reviewBroker(t, tc.reply)
+			c := &BrokerMR{Client: &broker.Client{Socket: sock}, ReportDir: t.TempDir(), Git: g}
+			tk := store.Task{ID: 8, Repo: t.TempDir(), Base: strings.Repeat("b", 40), HeadSHA: fakeHead}
+			var code string
+			if tc.request > 0 {
+				code = c.ReviewMRRequest(context.Background(), tk, 3, "openai", tc.request)
+			} else {
+				code = c.ReviewMR(context.Background(), tk, 3, "openai")
+			}
+			if code != "posted" {
+				t.Fatalf("code %s", code)
+			}
+			w, known := c.ReviewWarns(8, "openai")
+			if w != tc.wantWarns || known != tc.wantKnown {
+				t.Fatalf("warns %d known %v, want %d %v", w, known, tc.wantWarns, tc.wantKnown)
+			}
+			if _, again := c.ReviewWarns(8, "openai"); again {
+				t.Fatal("the count must be taken once")
+			}
+		})
+	}
+}

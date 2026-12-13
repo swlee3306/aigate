@@ -650,7 +650,21 @@ func (s *Server) postReview(ctx context.Context, t reviewTarget, op ReviewOpinio
 	if err := t.rp.PostComment(ctx, t.repo, t.iid, body); err != nil {
 		return providerMRFail(err)
 	}
-	return map[string]any{"posted": true}, nil
+	return map[string]any{"posted": true, "warns": postedWarns(body)}, nil
+}
+
+// postedWarns counts the "주의" (severity warn) remarks of the comment that was
+// posted: the lines buildReviewComment writes as "- 주의 `path`: ...". docs/69:
+// auto merge needs 0 of them across every reviewer. Counted on the posted text,
+// so a remark that was dropped before posting does not count.
+func postedWarns(body string) int {
+	n := 0
+	for _, l := range strings.Split(body, "\n") {
+		if strings.HasPrefix(l, "- 주의 `") {
+			n++
+		}
+	}
+	return n
 }
 
 // Reviewers (docs/39 V-D1). openai is review_mr's own model call; claude and

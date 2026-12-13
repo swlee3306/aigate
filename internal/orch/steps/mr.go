@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -334,6 +335,10 @@ type BrokerMR struct {
 	// *vm.AgentVM in production). Nil: those reviewers end as
 	// reviewer_unavailable.
 	Agent CLIReviewer
+
+	// warns holds the "주의" count of each automatic review that was posted,
+	// keyed "<task>/<reviewer>", until ReviewWarns takes it (docs/69).
+	warns sync.Map
 
 	factsTimeout   time.Duration // 0 = factsGitTimeout (tests shorten it)
 	cliCallTimeout time.Duration // 0 = cliReviewCallTimeout (tests shorten it)

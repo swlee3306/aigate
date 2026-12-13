@@ -554,8 +554,12 @@ func TestGitHubPRAllowlistExactAndNoMerge(t *testing.T) {
 	a := ghFor(t, probe, ghTokens(t), nil)
 	for _, c := range []struct{ m, p, q string }{
 		{"PATCH", "/repos/alice/webapp/pulls/1", ""}, {"PUT", "/repos/alice/webapp/pulls/1", ""},
-		{"DELETE", "/repos/alice/webapp/pulls/1", ""}, {"PUT", "/repos/alice/webapp/pulls/1/merge", ""},
-		{"POST", "/repos/alice/webapp/pulls/1/merge", ""}, {"GET", "/repos/alice/webapp/pulls/1", ""},
+		{"DELETE", "/repos/alice/webapp/pulls/1", ""},
+		// docs/69: PUT .../pulls/{n}/merge and GET .../pulls/{n} are the two merge rows
+		// (TestGitHubMergeRowsExact); every other shape and any query stays refused
+		{"POST", "/repos/alice/webapp/pulls/1/merge", ""}, {"PUT", "/repos/alice/webapp/pulls/1/merge", "x=1"},
+		{"PUT", "/repos/alice/webapp/pulls/x/merge", ""}, {"PUT", "/repos/alice/webapp/pulls/1/merge/", ""},
+		{"GET", "/repos/alice/webapp/pulls/1", "x=1"}, {"DELETE", "/repos/alice/webapp/pulls/1/merge", ""},
 		{"POST", "/repos/alice/webapp/pulls/1/reviews", ""}, {"PUT", "/repos/alice/webapp/pulls/1/update-branch", ""},
 		{"POST", "/repos/alice/webapp/merges", ""}, {"PATCH", "/repos/alice/webapp/pulls", ""},
 		{"POST", "/repos/alice/webapp/pulls", "state=open"},
@@ -582,6 +586,25 @@ func TestGitHubPRAllowlistExactAndNoMerge(t *testing.T) {
 	}
 	if probe.hits() != 0 {
 		t.Fatalf("probe reached the network: %v", probe.recorded())
+	}
+}
+
+// docs/69: the merge rows are exactly these two, and no other table carries a
+// merge shape.
+func TestGitHubMergeRowsExact(t *testing.T) {
+	want := []string{
+		"GET ^/repos/" + ghOwner + "/" + ghRepo + "/pulls/" + reID + "$ q=",
+		"PUT ^/repos/" + ghOwner + "/" + ghRepo + "/pulls/" + reID + "/merge$ q=",
+	}
+	if got := rowStrings(githubMergeRows); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("GitHub merge rows\n%v\nwant\n%v", got, want)
+	}
+	for _, rows := range [][]allowEntry{githubAllowlist, githubDeleteRows, githubMRRows, githubReviewRows, githubRepoListRows} {
+		for _, e := range rows {
+			if strings.Contains(e.path.String(), "merge") && e.method != "GET" {
+				t.Fatalf("a merge shape outside githubMergeRows: %s %s", e.method, e.path)
+			}
+		}
 	}
 }
 
