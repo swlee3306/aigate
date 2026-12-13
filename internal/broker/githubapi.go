@@ -970,6 +970,32 @@ func (a *GitHubAPI) MergePR(ctx context.Context, repo RepoInfo, n int64, sha str
 	return nil
 }
 
+// PRSize reads pull request n and returns what GitHub counts as its whole change
+// against the base: changed files and added plus deleted lines. docs/69: the
+// broker checks this itself, so a pull request that carries more than the
+// reviewed diff (stacked on another branch) is not merged.
+func (a *GitHubAPI) PRSize(ctx context.Context, repo RepoInfo, n int64) (files, lines int64, err error) {
+	owner, name, ok := splitGH(repo.Path)
+	if !ok || n < 1 {
+		return 0, 0, ErrBadInput
+	}
+	raw, err := a.do(ctx, http.MethodGet, "/repos/"+owner+"/"+name+"/pulls/"+strconv.FormatInt(n, 10), nil, nil, http.StatusOK)
+	if err != nil {
+		return 0, 0, err
+	}
+	var res struct {
+		Number       *int64 `json:"number"`
+		ChangedFiles *int64 `json:"changed_files"`
+		Additions    *int64 `json:"additions"`
+		Deletions    *int64 `json:"deletions"`
+	}
+	if !decodeFields(raw, &res) || res.Number == nil || *res.Number != n || res.ChangedFiles == nil || res.Additions == nil || res.Deletions == nil ||
+		*res.ChangedFiles < 0 || *res.Additions < 0 || *res.Deletions < 0 {
+		return 0, 0, ghBadResponse()
+	}
+	return *res.ChangedFiles, *res.Additions + *res.Deletions, nil
+}
+
 // PRMerged reads pull request n of repo (this repository, not a fork) and
 // reports whether it is merged. It reads only: used to settle an unclear merge.
 func (a *GitHubAPI) PRMerged(ctx context.Context, repo RepoInfo, n int64) (bool, error) {

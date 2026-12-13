@@ -141,6 +141,9 @@ type reviewTarget struct {
 	diff      string // docs/40: the diff the reviewer saw (evidence check)
 	reviewer  string // docs/39: openai, claude or codex
 	request   int64  // docs/45: the command's comment id (0: automatic review)
+	// regularOK (docs/69): the project has merge_on_pass on, so its pull request is
+	// a regular one and is reviewed like a draft.
+	regularOK bool
 }
 
 func (s *Server) reviewMRHandler(ctx context.Context, raw json.RawMessage) (any, *OpError) {
@@ -269,7 +272,8 @@ func (s *Server) reviewTargetFor(ctx context.Context, row Project, a reviewArgs,
 	}
 	return reviewTarget{rp: rv, repo: repo, branch: "orch/" + strconv.FormatInt(a.Task, 10), base: info.DefaultBranch,
 		task: a.Task, iid: a.IID, head: a.Head, files: files, sent: len(a.Files), truncated: a.Truncated, omitted: a.OmittedFiles,
-		diff: a.Diff, reviewer: reviewerOpenAI, request: a.Request}, nil
+		diff: a.Diff, reviewer: reviewerOpenAI, request: a.Request,
+		regularOK: prov.Kind == "github" && row.MergeOnPass != nil && *row.MergeOnPass}, nil
 }
 
 // check reads the open PR of orch/<task> live (number, head sha, draft) and
@@ -280,7 +284,7 @@ func (t reviewTarget) check(ctx context.Context) *OpError {
 		_, oe := providerMRFail(err)
 		return oe
 	}
-	if !found || st.IID != t.iid || st.Head != t.head || !st.Draft {
+	if !found || st.IID != t.iid || st.Head != t.head || (!st.Draft && !t.regularOK) {
 		return &OpError{Code: "pr_mismatch"}
 	}
 	bodies, err := t.rp.CommentBodies(ctx, t.repo, t.iid)
@@ -650,17 +654,17 @@ func (s *Server) postReview(ctx context.Context, t reviewTarget, op ReviewOpinio
 	if err := t.rp.PostComment(ctx, t.repo, t.iid, body); err != nil {
 		return providerMRFail(err)
 	}
-	return map[string]any{"posted": true, "warns": postedWarns(body)}, nil
+	return map[string]any{"posted": true, "warns": warnFindings(op)}, nil
 }
 
-// postedWarns counts the "주의" (severity warn) remarks of the comment that was
-// posted: the lines buildReviewComment writes as "- 주의 `path`: ...". docs/69:
-// auto merge needs 0 of them across every reviewer. Counted on the posted text,
-// so a remark that was dropped before posting does not count.
-func postedWarns(body string) int {
+// warnFindings counts the findings the reviewer marked "warn" in the opinion,
+// BEFORE the posting filters (evidence not in the diff, path not sent, empty
+// note) drop any of them: a warn that never reached the comment still counts, so
+// auto merge (docs/69) never passes on a filtered-out warning.
+func warnFindings(op ReviewOpinion) int {
 	n := 0
-	for _, l := range strings.Split(body, "\n") {
-		if strings.HasPrefix(l, "- 주의 `") {
+	for _, f := range op.Findings {
+		if f.Severity == "warn" {
 			n++
 		}
 	}

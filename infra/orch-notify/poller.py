@@ -33,7 +33,7 @@ MERGE_OK = "[orch] {repo} 작업 #{task}이 자동 병합되었습니다."
 MERGE_NOT = "[orch] {repo} 작업 #{task}: 자동 병합을 하지 않았습니다(사유 코드 {code}). 직접 확인해 주세요."
 MERGE_CODES = frozenset([
     "not_ok", "approval_history", "review_incomplete", "review_warn", "too_large", "size_unknown",
-    "check_failed", "unsupported", "internal_error", "switch_off", "cap_reached", "not_open", "draft",
+    "check_failed", "unsupported", "linked_task", "internal_error", "switch_off", "cap_reached", "not_open", "draft",
     "sha_mismatch", "not_mergeable", "forbidden", "api_error", "unknown", "bad_request", "registry_unavailable",
     "broker_unavailable",
 ])

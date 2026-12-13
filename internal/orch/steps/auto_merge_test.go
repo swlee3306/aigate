@@ -309,3 +309,88 @@ func TestAutoMergeThroughTheReviewHook(t *testing.T) {
 		})
 	}
 }
+
+// ChangeSize says "unknown" whenever the reviewers could not have seen the whole
+// change: a deleted file, a binary file, an unusual path. A plain small change is
+// counted.
+func TestChangeSizeIsKnownOnlyWhenTheReviewersSawEverything(t *testing.T) {
+	mk := func(edit func(repo string)) (*BrokerMR, store.Task) {
+		repo := t.TempDir()
+		git(t, repo, "init", "-q")
+		writeFile(t, repo, "keep.txt", "one\ntwo\nthree\n")
+		writeFile(t, repo, "gone.txt", "bye\n")
+		git(t, repo, "add", "-A")
+		git(t, repo, "commit", "-q", "-m", "base")
+		base := git(t, repo, "rev-parse", "HEAD")
+		edit(repo)
+		git(t, repo, "add", "-A")
+		git(t, repo, "commit", "-q", "-m", "head")
+		head := git(t, repo, "rev-parse", "HEAD")
+		return &BrokerMR{ReportDir: t.TempDir(), Git: realGit(t)}, store.Task{ID: 5, Repo: repo, Base: base, HeadSHA: head}
+	}
+	for _, tc := range []struct {
+		name  string
+		edit  func(repo string)
+		ok    bool
+		files int
+		lines int64
+	}{
+		{"plain small change", func(r string) {
+			writeFile(t, r, "keep.txt", "one\ntwo\nthree\nfour\n")
+			writeFile(t, r, "a.go", "package a\n")
+		}, true, 2, 2},
+		{"a deleted file", func(r string) { _ = os.Remove(r + "/gone.txt") }, false, 1, 1},
+		{"a binary file", func(r string) { writeFile(t, r, "img.bin", "\x00\x01\x02bin\x00") }, false, 1, 0},
+		{"an unusual path", func(r string) { writeFile(t, r, "dir with space/b.txt", "b\n") }, false, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, tk := mk(tc.edit)
+			files, lines, ok := b.ChangeSize(context.Background(), tk)
+			if ok != tc.ok || (tc.ok && (files != tc.files || lines != tc.lines)) {
+				t.Fatalf("files %d lines %d ok %v, want ok %v (%d, %d)", files, lines, ok, tc.ok, tc.files, tc.lines)
+			}
+		})
+	}
+}
+
+// A task built on another task (revise, repair) never merges by itself, and a
+// root whose middle link is gone still has its approval history counted.
+func TestAutoMergeRefusesLinkedTasksAndKeepsTheRootHistory(t *testing.T) {
+	put := func(e *env, path string) {
+		if err := os.MkdirAll(e.p.cfg.ReportDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, mark := range map[string]func(e *env) string{
+		"revise": func(e *env) string { return RevisePath(e.p.cfg.ReportDir, e.id) },
+		"repair": func(e *env) string { return RepairPath(e.p.cfg.ReportDir, e.id) },
+	} {
+		e, m := mergeEnv(t, always)
+		put(e, mark(e))
+		e.p.maybeAutoMerge(context.Background(), okTask(e), 7, []reviewResult{posted(0)}, 1)
+		evs := e.autoMergeEvents(t)
+		if m.count() != 0 || len(evs) != 1 || evs[0].Payload["code"] != "linked_task" {
+			t.Fatalf("%s: merges %v ledger %+v", name, m.merges, evs)
+		}
+	}
+	e, m := mergeEnv(t, always)
+	root, err := e.p.st.CreateTask(context.Background(), store.Task{Repo: e.repo, Base: e.base, Prompt: "p", Class: "docs", Agent: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid := root + 100 // a parent whose own link file is missing
+	e.approve(t, root)
+	b, _ := json.Marshal(autoLink{Root: root, Parent: mid, Attempt: 1})
+	put(e, AutoPath(e.p.cfg.ReportDir, e.id))
+	if err := os.WriteFile(AutoPath(e.p.cfg.ReportDir, e.id), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.p.maybeAutoMerge(context.Background(), okTask(e), 7, []reviewResult{posted(0)}, 1)
+	evs := e.autoMergeEvents(t)
+	if m.count() != 0 || len(evs) != 1 || evs[0].Payload["code"] != "approval_history" {
+		t.Fatalf("merges %v ledger %+v", m.merges, evs)
+	}
+}

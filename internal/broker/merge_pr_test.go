@@ -26,6 +26,9 @@ type mergeFake struct {
 	drop        bool // close the connection on the merge PUT
 	merged      bool // what GET /pulls/{n} reports
 	puts        []string
+	changed     int64 // GitHub's changed_files / additions / deletions of the pull request
+	adds, dels  int64
+	onList      func() // runs while the pull request list is answered
 }
 
 func (f *mergeFake) putCount() int {
@@ -54,13 +57,16 @@ func newMergeEnv(t *testing.T, on *bool) *mergeEnv {
 			t.Fatal(err)
 		}
 	}
-	f := &mergeFake{number: 41, head: mergeSHA, state: "open", mergeStatus: 200}
+	f := &mergeFake{number: 41, head: mergeSHA, state: "open", mergeStatus: 200, changed: 2, adds: 30, dels: 10}
 	m.gh.override = func(w http.ResponseWriter, r *http.Request) bool {
 		p := r.URL.Path
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		switch {
 		case r.Method == "GET" && strings.HasSuffix(p, "/webapp/pulls"):
+			if f.onList != nil {
+				defer f.onList()
+			}
 			w.Header().Set("Content-Type", "application/json")
 			if f.state != "open" {
 				fmt.Fprint(w, "[]")
@@ -70,7 +76,7 @@ func newMergeEnv(t *testing.T, on *bool) *mergeEnv {
 				f.number, r.Host, f.number, f.draft, f.head)
 			return true
 		case r.Method == "GET" && strings.Contains(p, "/webapp/pulls/"):
-			fmt.Fprintf(w, `{"number":%d,"merged":%v}`, f.number, f.merged)
+			fmt.Fprintf(w, `{"number":%d,"merged":%v,"changed_files":%d,"additions":%d,"deletions":%d}`, f.number, f.merged, f.changed, f.adds, f.dels)
 			return true
 		case r.Method == "PUT" && strings.HasSuffix(p, "/merge"):
 			// serve() has read the body already and recorded it
@@ -148,6 +154,18 @@ func TestMergePRNeverSendsAMergeWhenAConditionFails(t *testing.T) {
 		{"draft", boolp(true), func(e *mergeEnv) { e.f.draft = true }, nil, "draft"},
 		{"closed or merged: not listed", boolp(true), func(e *mergeEnv) { e.f.state = "closed" }, nil, "not_open"},
 		{"another pull request number", boolp(true), nil, func(a map[string]any) { a["pr"] = 99 }, "not_open"},
+		{"six files in the whole pull request", boolp(true), func(e *mergeEnv) { e.f.changed = 6 }, nil, "too_large"},
+		{"151 changed lines in the whole pull request", boolp(true), func(e *mergeEnv) { e.f.adds, e.f.dels = 100, 51 }, nil, "too_large"},
+		{"switch turned off while the call was running", boolp(true), func(e *mergeEnv) {
+			e.f.onList = func() {
+				_ = e.s.Registry.Update(func(r *Registry) error {
+					for i := range r.Projects {
+						r.Projects[i].MergeOnPass = boolp(false)
+					}
+					return nil
+				})
+			}
+		}, nil, "switch_off"},
 		{"head moved after the gate", boolp(true), func(e *mergeEnv) { e.f.head = strings.Repeat("b", 40) }, nil, "sha_mismatch"},
 	}
 	for _, c := range cases {
@@ -301,6 +319,30 @@ func TestCreateMRIsRegularOnlyWhenMergeOnPassIsOn(t *testing.T) {
 				strings.Contains(body, "자동 병합") == tc.wantDraft || strings.Contains(body, "병합은 사람이 합니다") != tc.wantDraft {
 				t.Fatalf("draft=%v title=%q body=%q", sent["draft"], title, body)
 			}
+		})
+	}
+}
+
+// docs/69: a regular (not draft) pull request is reviewed only for a project with
+// merge_on_pass on; every other project still refuses a non-draft one.
+func TestReviewAcceptsARegularPRonlyWhenMergeOnPassIsOn(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		on   *bool
+		code string
+	}{{"absent", nil, "pr_mismatch"}, {"false", boolp(false), "pr_mismatch"}, {"true", boolp(true), ""}} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newRev(t, nil)
+			e.sGH.draft = false
+			if tc.on != nil {
+				_ = e.s.Registry.Update(func(r *Registry) error {
+					for i := range r.Projects {
+						r.Projects[i].MergeOnPass = tc.on
+					}
+					return nil
+				})
+			}
+			e.wantPost(e.postArgs("webapp-local", 41, "claude", revOpinion), tc.code)
 		})
 	}
 }

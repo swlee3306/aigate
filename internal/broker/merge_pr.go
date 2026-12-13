@@ -33,12 +33,18 @@ const (
 	mergeCodeSwitchOff    = "switch_off"
 	mergeCodeCapReached   = "cap_reached"
 	mergeCodeNotOpen      = "not_open"
+	mergeCodeTooLarge     = "too_large"
 	mergeCodeDraft        = "draft"
 	mergeCodeShaMismatch  = "sha_mismatch"
 	mergeCodeNotMergeable = "not_mergeable"
 	mergeCodeForbidden    = "forbidden"
 	mergeCodeAPIError     = "api_error"
 	mergeCodeUnknown      = "unknown"
+)
+
+const (
+	maxMergeFiles = 5 // docs/69: the same caps orchd applies to the reviewed diff
+	maxMergeLines = 150
 )
 
 var mergePRKeys = []string{"repo", "pr", "sha", "task"}
@@ -137,6 +143,18 @@ func (s *Server) mergePRHandler(ctx context.Context, raw json.RawMessage) (any, 
 		return mergeResult(mergeCodeDraft)
 	case st.Head != a.SHA:
 		return mergeResult(mergeCodeShaMismatch)
+	}
+	// The size is GitHub's own count of the whole pull request against the base
+	// (not the diff orchd reviewed): more than the reviewed change means no merge.
+	if files, lines, serr := api.PRSize(ctx, repo, a.PR); serr != nil {
+		return mergeResult(mergeCodeAPIError)
+	} else if files > maxMergeFiles || lines > maxMergeLines {
+		return mergeResult(mergeCodeTooLarge)
+	}
+	// The switch may have been turned off while this call waited for the lock and
+	// for GitHub: read the row again right before the merge.
+	if again, ok := s.providerLinkedRow(a.Repo); !ok || again.MergeOnPass == nil || !*again.MergeOnPass {
+		return mergeResult(mergeCodeSwitchOff)
 	}
 	limit := s.Registry.Snapshot().AutoMergeGlobal.MaxPerDay
 	if limit < 1 || !s.State.MergePR.Allow(row.ID, limit) {

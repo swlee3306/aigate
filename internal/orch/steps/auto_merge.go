@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
+	"os"
 	"strconv"
 	"time"
 
@@ -38,6 +40,7 @@ const (
 	amSizeUnknown    = "size_unknown"      // the change size could not be read (binary file included)
 	amCheckFailed    = "check_failed"      // a local check could not be done
 	amUnsupported    = "unsupported"       // no merger wired in
+	amLinked         = "linked_task"       // a revise or repair task: built on another task\'s change
 	amInternal       = "internal_error"
 	autoMergeLedger  = "auto_merge"
 	autoMergeMerged  = "merged"
@@ -82,11 +85,22 @@ func (b *BrokerMR) ChangeSize(ctx context.Context, t store.Task) (int, int64, bo
 		}
 		lines += e.Added + e.Deleted
 	}
+	// The reviewers must have seen EVERY changed file: a deleted file, a binary
+	// patch, an odd path or one over the size budget is left out of what they read
+	// (selectReviewDiff), and then "no warn" says nothing about it.
+	raw, code := b.unifiedDiff(ctx, t.Repo, base, t.HeadSHA)
+	if code != "" {
+		return len(list), lines, false
+	}
+	sel := selectReviewDiff(raw)
+	if sel.code != "" || sel.omitted != 0 || len(sel.files) != len(list) {
+		return len(list), lines, false
+	}
 	return len(list), lines, true
 }
 
 var mergeCodes = map[string]bool{
-	"merged": true, "switch_off": true, "cap_reached": true, "not_open": true, "draft": true,
+	"merged": true, "too_large": true, "switch_off": true, "cap_reached": true, "not_open": true, "draft": true,
 	"sha_mismatch": true, "not_mergeable": true, "forbidden": true, "api_error": true, "unknown": true,
 }
 
@@ -124,7 +138,16 @@ func (b *BrokerMR) MergePR(ctx context.Context, t store.Task, iid int64) string 
 // autoChain is the task and every ancestor of its auto-revise chain (the failed
 // tasks it was made from). ok is false when a link is unreadable or loops.
 func (p *Provider) autoChain(id int64) ([]int64, bool) {
-	ids := []int64{id}
+	walked := []int64{id} // the parent links followed (a repeat is a loop)
+	ids := []int64{id}    // everything whose approval history counts (parents and roots)
+	has := func(list []int64, v int64) bool {
+		for _, x := range list {
+			if x == v {
+				return true
+			}
+		}
+		return false
+	}
 	cur := id
 	for i := 0; i < autoChainMax; i++ {
 		l, found, err := p.loadAuto(cur)
@@ -134,12 +157,15 @@ func (p *Provider) autoChain(id int64) ([]int64, bool) {
 		if !found {
 			return ids, true
 		}
-		for _, seen := range ids {
-			if seen == l.Parent {
-				return nil, false
+		if has(walked, l.Parent) {
+			return nil, false
+		}
+		walked = append(walked, l.Parent)
+		for _, v := range []int64{l.Parent, l.Root} { // a missing middle link must not hide the root's history
+			if !has(ids, v) {
+				ids = append(ids, v)
 			}
 		}
-		ids = append(ids, l.Parent)
 		cur = l.Parent
 	}
 	return nil, false
@@ -199,6 +225,18 @@ func (p *Provider) autoMergeDecide(ctx context.Context, t store.Task, iid int64,
 	chain, ok := p.autoChain(t.ID)
 	if !ok {
 		return amCheckFailed
+	}
+	// A revise or repair task is built on another task's head or branch: its
+	// review and size cover only its own step, while its pull request carries the
+	// parent's whole change. Those go to a person.
+	for _, id := range chain {
+		for _, path := range []string{RevisePath(p.cfg.ReportDir, id), RepairPath(p.cfg.ReportDir, id)} {
+			if _, err := os.Stat(path); err == nil {
+				return amLinked
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return amCheckFailed
+			}
+		}
 	}
 	asked, err := p.st.ApprovalEverRequested(ctx, chain)
 	if err != nil {

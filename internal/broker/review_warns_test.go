@@ -2,16 +2,18 @@ package broker
 
 import "testing"
 
-func TestPostedWarnsCountsOnlyWarnRemarkLines(t *testing.T) {
-	body := "<!-- m -->\n제목\n설명\n\n요약\n\n" +
-		"- 참고 `a.go`: 내용\n  - 근거: `x`\n" +
-		"- 주의 `b.go`: 내용\n  - 근거: `y`\n" +
-		"- 주의 `c.go`: 내용\n  - 근거: `- 주의 `z`\n" +
-		"  - 주의 `d.go`: 들여쓴 줄은 세지 않는다\n"
-	if got := postedWarns(body); got != 2 {
+// A warn the posting filters drop still counts (docs/69): auto merge must not
+// pass on a warning that never reached the comment.
+func TestWarnFindingsCountsEveryWarnBeforeFiltering(t *testing.T) {
+	op := ReviewOpinion{Findings: []ReviewFinding{
+		{Severity: "info", Path: "a.go", Note: "n", Evidence: "e"},
+		{Severity: "warn", Path: "not-sent.go", Note: "n", Evidence: "not in the diff"},
+		{Severity: "warn", Path: "b.go", Note: "n", Evidence: "e"},
+	}}
+	if got := warnFindings(op); got != 2 {
 		t.Fatalf("warns %d, want 2", got)
 	}
-	if postedWarns("- 특별히 지적할 점을 찾지 못했습니다.\n") != 0 || postedWarns("") != 0 {
-		t.Fatal("a clean comment has 0 warns")
+	if warnFindings(ReviewOpinion{}) != 0 {
+		t.Fatal("no findings: 0")
 	}
 }

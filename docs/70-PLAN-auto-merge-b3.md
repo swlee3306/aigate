@@ -84,10 +84,22 @@
 - **스위치 이름.** `merge_on_pass`(기존 자리표시 `auto_merge`와 충돌 회피; 위 정정 메모). 일일 상한은 `auto_merge_global.max_per_day`(기본 5).
 - **`mr_state=merged`는 만들지 않았다.** 작업 상태 값은 DB·콘솔·명령 폴링이 모두 알고 있어서 새 값은 스키마와 화면까지 건드리고 서버 반영 위험을 키운다. 병합 결과는 원장 `auto_merge`와 DM, GitHub에서 본다(운영 문서 31장에 적었다). 필요하면 별도 작업으로 한다.
 - **`ReviewMRCounter`/`ReviewMRCount`는 만들지 않았다.** 리뷰 개수 확인은 "시작한 리뷰어 수 n과 결과 수가 같고 모두 `posted`"로 한다(`runReviews`가 모은 결과). §9의 "게시한 리뷰어의 warn 합계 0"보다 엄격하게, **하나라도 게시하지 못하면 병합하지 않는다**.
-- **`warns` 세는 법.** broker가 실제로 게시한 코멘트 본문에서 `- 주의 ` 줄 수를 센다(필터로 떨어진 지적은 세지 않는다). orchd는 `review_mr`/`post_review` 응답의 `warns`를 받아 작업·리뷰어별로 한 번만 꺼내 쓴다(명령 리뷰 `request>0`은 저장하지 않음). 옛 broker는 `warns`를 주지 않으므로 `Known=false`로 병합하지 않는다.
+- **`warns` 세는 법.** broker가 게시 필터를 거치기 **전** 의견에서 `warn` 지적 수를 센다(근거가 diff에 없거나 경로가 보낸 파일에 없어 게시에서 떨어진 경고도 센다: 독립 리뷰에서 처음 구현이 이를 놓친 것이 확인되어 고쳤다). orchd는 `review_mr`/`post_review` 응답의 `warns`를 받아 작업·리뷰어별로 한 번만 꺼내 쓴다(명령 리뷰 `request>0`은 저장하지 않음). 옛 broker는 `warns`를 주지 않으므로 `Known=false`로 병합하지 않는다.
 - **결과 불명 처리.** 요청을 다 쓴 뒤 응답이 안 오면 broker는 PR을 한 번 읽어 `merged` 또는 `unknown`으로 답하고, orchd 쪽 호출도 응답이 유실되면 `unknown`으로 기록한다. 어느 쪽도 재시도하지 않는다.
 - **알림.** 피드가 이벤트에 `type`을 붙인다(`auto_revise`/`auto_merge`). `poller.py`는 `type`이 없는 옛 피드 출력도 `auto_revise`로 받고, 기존 `seen` 키 형식을 유지한다(상태 파일 호환).
 
 ## 검증 (코드 쪽)
 
 `go build ./... && go vet ./...` 통과. `go test -race ./internal/broker/...`(약 230초), `./internal/orch/...`, `./internal/registrymsg/...`, `./cmd/...`, 웹 `node --test`, `python3 -I -m unittest`(infra/orch-notify 18건) 결과는 마지막 커밋 메시지와 이 문서 아래 "최종 실행"에 적는다. 변이 시험 두 건(warn 조건 완화, 승인 이력 조건 무력화)은 시험이 실패로 잡는 것을 확인하고 원복했다.
+
+## 독립 리뷰 결과와 조치 (2026-12-13)
+
+새 눈의 리뷰어가 브랜치를 읽고 7건을 보고했다. 1~4·6·7은 코드로 고치고 시험을 더했다. 5는 알려진 한계로 남긴다.
+
+1. **일반 PR이 리뷰에서 `pr_mismatch`로 거부됨**(스위치를 켜면 기능이 아예 안 돎, fail-closed였음): 리뷰 대상 확인이 `merge_on_pass` 켜진 GitHub 프로젝트의 non-draft PR도 받도록 했다(`reviewTarget.regularOK`). 꺼진 프로젝트는 그대로 Draft만 받는다.
+2. **revise 자식 PR이 부모의 큰 변경을 함께 병합할 수 있음**(리뷰·규모가 자식의 한 단계만 봄): (a) broker가 병합 직전 GitHub가 세는 **PR 전체** 변경(`changed_files`, `additions+deletions`)을 직접 읽어 5파일·150줄을 넘으면 `too_large`; (b) orchd가 revise·repair 링크가 있는 작업(체인 조상 포함)은 `linked_task`로 병합하지 않는다. 남는 것: 작업 제출 때 base를 main에 아직 없는 커밋으로 준 경우는 (a)의 크기 상한만 막는다(경고·승인 이력은 그 브랜치 몫까지는 보지 못한다). 이런 base는 드문 수동 지정이어서 한계로 적는다.
+3. **리뷰어가 못 본 파일(삭제·이진·이상한 경로·예산 초과)이 있어도 통과**: `ChangeSize`가 리뷰와 같은 선택(`selectReviewDiff`)이 모든 변경 파일을 포함했을 때만 규모를 확정한다(아니면 `size_unknown`).
+4. **게시 필터로 떨어진 경고가 0으로 셈**: 위 "warns 세는 법".
+5. **하루 상한이 메모리**(broker 재시작하면 0으로 초기화, 서울 0시가 아니라 최근 24시간): **고치지 않고 한계로 둔다.** 설계의 "상태 파일, 서울 0시"와 다르다. 재시작은 드물고 상한이 5건이라 최악의 경우도 하루 10건 안팎이며, 켜는 쪽(사용자)이 프로젝트 단위로 끄거나 `max_per_day`를 낮출 수 있다. 필요하면 상태 파일로 옮기는 것은 별도 작업이다.
+6. **끄는 요청이 이미 진행 중인 병합을 못 막음**: 락 안에서 PUT 직전에 행을 다시 읽어 스위치를 다시 확인한다(시험 추가).
+7. **체인 중간 링크가 없으면 그 위 조상의 승인 이력이 빠짐**: 링크의 `root`도 체인에 넣는다(시험 추가).
