@@ -1,0 +1,75 @@
+# B3 조건부 자동 병합 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 조건을 모두 만족한 orch PR을 브로커가 GitHub에서 병합한다(프로젝트 스위치 `auto_merge`, 기본 꺼짐).
+
+**Architecture:** 등록부 v9→v10에 `auto_merge` 스위치를 더하고(B1b와 같은 방식), 브로커에 새 연산 `merge_pr`(스위치·상한·PR 라이브 확인·sha 고정 병합)를 넣고, orchd는 같은 작업의 리뷰가 모두 끝난 직후 조건을 평가해 호출한다. 평가는 메모리 안에서만(끊기면 병합 안 함).
+
+**Tech Stack:** Go (`internal/broker`, `internal/orch/...`, `internal/registrymsg`), 웹 JS(`internal/orch/web/static`), 시험 `go test -race`, `node --test`.
+
+**Spec:** `docs/69-DESIGN-auto-merge-b3.md` (결정 M-D·§4·§9). 템플릿: B1b 구현 커밋 `c2ce468`(등록부 v9, 스위치)와 `docs/66-PLAN-auto-revise-b1b.md`를 **그대로 따른다**.
+
+## Global Constraints
+- 스위치 기본 **꺼짐**(`*bool`, 없음=꺼짐, `SwitchExplicitOn`), 켜기 = 서명 `set_flag`, 끄기 = `disable_flag`(서명 없음). 읽기 실패 = 꺼짐(fail-closed).
+- 병합 방식 `merge`, 하루 상한 기본 **10**(브로커 root 소유 설정 `auto_merge_max_per_day`, 기준 Asia/Seoul 0시, **PUT을 보낸 시도마다** 증가), 병합 sha = 게이트 통과 `tasks.head_sha`, 헤드 브랜치는 정확히 `orch/<task>`.
+- 변경 규모 상한 **5파일 / 150줄**(리뷰와 같은 diff base..head의 numstat, 삭제·이름 변경·락 파일 포함).
+- 리뷰 조건: 최소 1명 게시 + 게시한 모든 리뷰어의 `warn` 합계 0. 실패·시간 초과·미게시 = 불통과.
+- 승인 이력 조건: 수정 체인(조상 포함) 어느 작업도 `task_events.to_state='needs_approval'`가 없음.
+- 결과 코드 고정 집합: `merged`, `switch_off`, `cap_reached`, `not_open`, `draft`, `sha_mismatch`, `bad_branch`, `bad_base`, `not_mergeable`, `forbidden`, `api_error`, `unknown`. 원장 `auto_merge`(task, code)에 번호와 코드만. 요청문·경로·diff·실패 정보는 원장·로그·메시지 어디에도 없음.
+- 불확실한 병합 응답은 **재시도 금지**, PR 상태 한 번 조회.
+- 허용 목록 시험(`...NoMerge`)은 병합 행 **하나만**(`PUT /repos/{o}/{r}/pulls/{n}/merge`) 통과하도록 의도적으로 갱신. 정책(orchd)에는 `merge` 이름의 종류를 만들지 않는다(하드 바닥).
+- 서버·시험 저장소·`film-cam` 스위치는 이 계획에서 건드리지 않는다(코드와 단위 시험까지).
+
+## Review Focus
+1. 평가 도중 PR head가 바뀜(force-push) → 병합 안 함(`sha_mismatch`, GitHub 409도 같은 결과). Task 3·5에 시험.
+2. 리뷰 응답에 `warns` 필드가 없는 옛 브로커/응답 → warn 불명 = 불통과. Task 4·5.
+3. 병합 PUT 응답 유실 → 재시도 없이 PR 조회, `merged`면 `mr_state=merged`. Task 3·5.
+4. 승인 이력: 체인의 조상(부모) 작업에서 승인이 있었던 경우. Task 4·5.
+5. 스위치 읽기 실패/행 없음/레거시(제공자 없음) → 병합 안 함. Task 5.
+
+---
+
+### Task 1: 등록부 v10 + `auto_merge` 스위치 (broker, registrymsg, orch client)
+**Files:** Modify `internal/registrymsg/registrymsg.go`, `internal/broker/registry.go`, `internal/broker/switches.go`, `internal/orch/broker/registry.go`; Create `internal/broker/registry_v10_test.go`; Modify 버전 숫자를 단정하는 기존 시험(`registry_v*_test.go`의 `curOf`, adversarial_*, limits, switches_rollback 등 — B1b 때 바꾼 것과 같은 목록).
+**Interfaces:** Produces: `registrymsg.FlagAutoMerge = "auto_merge"`(`SwitchFlags`, `SetFlagNames`에 추가), `Project.AutoMerge *bool` (`json:"auto_merge,omitempty"`), 클라이언트 `orch/broker.Project.AutoMerge *bool`, `registryVersion = 10`, `projectV9`/`registryV9`(v9 파일은 `auto_merge` 키 거부, 백업 `registry.json.v9.bak` 한 번만, `writeBackupOnce`에 `"9"` 허용), `switchField`에 `case registrymsg.FlagAutoMerge: return &p.AutoMerge`.
+- [ ] Step 1: `registry_v10_test.go`를 `registry_v9_test.go`를 본떠 작성: v9→v10 마이그레이션(행 불변, `version`만 10, 백업 한 번), v9 파일의 `auto_merge` 키 거부, v10에서 bool만 통과(null·대소문자·중복 키 거부), `set_flag`로 켜기(서명), `disable_flag`로 끄기, 없음=꺼짐. Expected: FAIL.
+- [ ] Step 2: 구현(위 Interfaces). 기존 시험의 버전 숫자 갱신(9→10, "version 10 broken"→11).
+- [ ] Step 3: `go test -race ./internal/registrymsg/... ./internal/broker/... ./internal/orch/broker/...` 통과.
+- [ ] Step 4: Commit `broker: auto_merge switch, registry v10`.
+
+### Task 2: orchd 스위치 표시·API·웹 (서명 문구 포함)
+**Files:** Modify `internal/orch/api/switches.go`(`SwitchesView.AutoMerge`, 라벨 "자동 병합", flag별 서명 미리보기 문구 "게이트·리뷰를 통과한 PR이 사람 검토 없이 main에 병합됩니다(하루 상한까지). 되돌릴 수 없습니다."), `internal/orch/api/settings_server.go`(기능 항목 추가), 웹 `projects.js`, `settings-view.js`(상수 3곳: SWITCH_FLAGS, SET_FLAG_NAMES, 라벨; 웹의 `switchesOf`는 `auto_merge`도 `=== true`, 요약 줄에서 리뷰어 수에서 제외), 관련 시험(`switches_test.go`, `web_constants_switches_test.go`, `settings_view.test.js`, `switches.test.js`, `ia_project.test.js`, `rowmenu.test.js`, `dev_test.go`).
+**Interfaces:** Consumes: Task 1의 `AutoMerge`, `FlagAutoMerge`.
+- [ ] Step 1: B1b(`c2ce468`)에서 `auto_revise`가 닿은 모든 지점을 `auto_merge`로 복제하는 시험을 먼저 수정/추가(기본 꺼짐 표시, 켜기 서명 문구, 끄기 즉시, 기능 개수 7→8). Expected: FAIL.
+- [ ] Step 2: 구현. Step 3: `go test -race ./internal/orch/api/... ./internal/orch/web/...` + `node --test test/*.test.js`(한 번에 하나만 실행) 통과.
+- [ ] Step 4: Commit `orch: auto_merge switch in console`.
+
+### Task 3: 브로커 `merge_pr` 연산 (GitHub)
+**Files:** Modify `internal/broker/githubapi.go`(허용 목록 `gal`에 `PUT …/pulls/{n}/merge` 한 행, `GetPR`, `MergePR`), `internal/broker/server.go`(op 표에 `"merge_pr"`, 타임아웃 `20s`), `internal/broker/config.go`(`auto_merge_max_per_day` 기본 10), Create `internal/broker/merge_pr.go`, `internal/broker/merge_pr_test.go`; Modify `...NoMerge` 시험.
+**Interfaces:** Produces: op `merge_pr` 입력 `{repo string, pr int64, sha string, task int64}`(`decode` 엄격: 모르는 키 거부), 출력 `{"code": "<고정 코드>"}`; `(a *GitHubAPI) GetPR(ctx, repo RepoInfo, n int64) (ghPR, error)`(state, draft, head sha, head ref, base ref), `(a *GitHubAPI) MergePR(ctx, repo RepoInfo, n int64, sha string) (code string)`; 일 카운터 `State.AutoMerge`(기존 `CreateMR` 한도 상태와 같은 방식으로 영속, 날짜 키 Asia/Seoul).
+- [ ] Step 1: 가짜 GitHub 서버로 시험 작성: (a) 스위치 꺼짐/없음 → `switch_off`, GitHub에 **PUT 없음**; (b) 상한 도달 → `cap_reached`; (c) PR이 닫힘/Draft/헤드 브랜치 `orch/<task>` 아님/base가 기본 브랜치 아님/head sha 불일치 → 각각 `not_open`/`draft`/`bad_branch`/`bad_base`/`sha_mismatch`, PUT 없음; (d) 모두 통과 → PUT이 `{"sha":…,"merge_method":"merge"}` 정확히, `merged`, 카운터 +1; (e) GitHub 409 → `sha_mismatch`, 405 → `not_mergeable`, 403 → `forbidden`; (f) PUT 응답 유실(연결 끊김) → 재시도 없이 GET 한 번, `merged`이면 `merged`, 아니면 `unknown`; (g) 허용 목록: 병합 행 외 모양(`/reviews`, `/update-branch`, 다른 메서드)은 거부. Expected: FAIL.
+- [ ] Step 2: 구현. 제공자 연결(GitHub) 행이 아니거나 `AutoMerge`가 명시적 켜짐이 아니면 `switch_off`. Draft/PR 조회와 병합은 같은 `mrLock`(직렬화)로 감싼다.
+- [ ] Step 3: `go test -race ./internal/broker/...` 통과. Step 4: Commit `broker: merge_pr for GitHub`.
+
+### Task 4: 브로커 응답 `warns`, 일반 PR 생성, orchd 클라이언트, 승인 이력 조회
+**Files:** Modify `internal/broker/review.go`(`return map[string]any{"posted": true}` → `{"posted": true, "warns": <findings 중 severity=="warn" 개수>}`), `internal/broker/post_review.go`(같은 응답), `internal/broker/mr.go`(`createProviderMR` 호출의 `Draft: true`를 **프로젝트 `AutoMerge` 명시적 켜짐이면 false**로), `internal/orch/broker/client.go`(`MergePR(ctx, repo string, pr int64, sha string, task int64) (code string)`, op 타임아웃 `"merge_pr": 25*time.Second`, 리뷰 호출이 `warns`를 파싱하는 `ReviewMRCount`), `internal/orch/store/` (`func (s *Store) ApprovalEverRequested(ctx, ids []int64) (bool, error)`: `task_events`에서 `to_state='needs_approval'` 존재), `internal/orch/steps/` 인터페이스 `ReviewMRCounter interface{ ReviewMRCount(ctx, t store.Task, iid int64, reviewer string) (code string, warns int, known bool) }`.
+**Interfaces:** Produces: 위 세 시그니처. `known=false` = 응답에 `warns`가 없음(옛 응답).
+- [ ] Step 1: 시험 — 브로커: `review_mr`/`post_review` 응답에 `warns`가 findings의 warn 개수와 같음(0과 2), 경로·본문 없음; Draft: 스위치 켜짐이면 GitHub로 가는 생성 요청의 `draft`가 false, 꺼짐(없음)이면 true; orchd 클라이언트: `warns` 없는 응답 → `known=false`; store: 승인 이력 있음/없음/ids 여러 개. Expected: FAIL.
+- [ ] Step 2: 구현. Step 3: `go test -race ./internal/broker/... ./internal/orch/store/... ./internal/orch/broker/...` 통과. Step 4: Commit `orch: review warns, regular PR for auto merge, approval history`.
+
+### Task 5: orchd 평가와 병합 호출
+**Files:** Create `internal/orch/steps/auto_merge.go`, `internal/orch/steps/auto_merge_test.go`; Modify `internal/orch/steps/mr_review.go`(`runReviews`: `request == 0`일 때 리뷰 고루틴 결과를 모아, 모두 끝나면 `p.maybeAutoMerge(wctx, t, iid, results)` 호출 — 결과 수집은 채널/뮤텍스, 기존 `reviews.Wait()` 동작 유지), `internal/orch/steps/steps.go`(`Config.AutoMergeOn func(ctx, repo string) bool` — B1b `NewAutoReviseSwitch`를 일반화하거나 같은 모양의 `NewAutoMergeSwitch`, 30초 TTL, fail-closed), `internal/orch/store/mr.go`(`MRStateMerged = "merged"`), `cmd/orchd/vm.go`(배선), 원장 `auto_merge`.
+**Interfaces:** Consumes: Task 3·4의 `MergePR`, `ApprovalEverRequested`, `ReviewMRCounter`. Produces: `(p *Provider) maybeAutoMerge(ctx context.Context, t store.Task, iid int64, rs []reviewResult)` (`type reviewResult struct{ Reviewer, Code string; Warns int; Known bool }`).
+- [ ] Step 1: 시험 — 조건을 하나씩 빼면 `MergePR`가 **호출되지 않음**: 스위치 꺼짐/읽기 실패, 판정≠ok, 승인 이력 1건(체인의 조상 작업 포함), 리뷰어 0개/게시 0개, warn 1개, 리뷰 코드가 `posted`가 아님, `Known=false`, 변경 규모 6파일 또는 151줄, 리뷰 head ≠ `tasks.head_sha`. 모두 충족 → `MergePR`가 정확히 한 번, 인자 `(repo, iid, head_sha, task)`; 결과 `merged` → `mr_state=merged`와 원장 `auto_merge`(`task`,`code`만); `unknown` → 재시도 없음. 원장·로그에 요청문·경로 없음. Expected: FAIL.
+- [ ] Step 2: 구현. 체인 id는 `<id>.autorevise.json`의 `parent`를 따라 올라가며 모은다(`autoLink` 재사용, 순환 방지 상한 10).
+- [ ] Step 3: `go test -race ./internal/orch/...` 통과. Step 4: Commit `orch: evaluate and request auto merge`.
+
+### Task 6: 알림 피드와 런북, 전체 검증
+**Files:** Modify `infra/orch-notify/feed.py`·`poller.py`·시험(`auto_merge` 이벤트: 코드 `merged`는 "[orch] {repo} 작업 #{task}이 자동 병합되었습니다.", 그 외 코드는 "자동 병합을 하지 않았습니다(사유 코드 {code})." 고정 문장, 허용 코드 집합 검사), `docs/10-OPERATIONS-orchestrator.md`(새 장: v9→v10 반영 순서, 롤백(`auto_merge` 키 삭제 + version 10→9 또는 `.v9.bak`), 스위치 켜기·끄기), `docs/70` 결과 절.
+- [ ] Step 1: 알림 시험 추가 후 구현(feed는 원장 이벤트 타입을 `auto_revise`와 `auto_merge`로 확장; 출력 필드는 기존과 같음). `python3 -I -m unittest`(infra/orch-notify) 통과.
+- [ ] Step 2: 전체 `go build ./... && go vet ./... && go test -race ./internal/orch/... ./internal/broker/... ./internal/registrymsg/... ./cmd/...` 및 `node --test test/*.test.js`. 모두 통과해야 한다.
+- [ ] Step 3: Commit `docs, notify: auto merge runbook and feed`.
+
+## Self-Review
+스펙 4.1~4.5·§9: 흐름(Task 5), 조건 1~7(Task 3·4·5: 1=스위치, 2=판정, 3=승인 이력, 4=warns, 5=규모, 6=라이브 확인, 7=상한), `merge_pr`와 허용 목록(Task 3), 스위치(Task 1·2), 일반 PR(Task 4), 알림(Task 6), 반영 순서 0~4는 서버 작업이라 이 계획 밖(구현 후 별도 허락). 타입: `reviewResult`, `ReviewMRCounter`, `MergePR` 서명은 Task 3·4·5에서 일치.
