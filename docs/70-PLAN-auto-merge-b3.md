@@ -10,6 +10,9 @@
 
 **Spec:** `docs/69-DESIGN-auto-merge-b3.md` (결정 M-D·§4·§9). 템플릿: B1b 구현 커밋 `c2ce468`(등록부 v9, 스위치)와 `docs/66-PLAN-auto-revise-b1b.md`를 **그대로 따른다**.
 
+
+> **정정 (2026-12-13, 구현 시작 때 코드로 확인):** 등록부에는 이미 프로젝트별 `auto_merge`(구조체 `{"enabled":false}`, 검증이 항상 꺼짐을 강제)와 전역 `auto_merge_global{enabled,max_per_day}`가 **자리표시자**로 있다. 같은 JSON 키에 불리언을 둘 수 없으므로 이 계획의 **스위치 이름은 `merge_on_pass`**다: 아래에서 `auto_merge` 스위치/`AutoMerge *bool`/`FlagAutoMerge`/`registry.json.v9.bak`는 각각 `merge_on_pass` / `MergeOnPass *bool` / `FlagMergeOnPass`(그대로 `.v9.bak`)로 읽는다. 옛 자리표시자 `AutoMerge{Enabled}`·`AutoMergeGlobal.Enabled`는 계속 꺼짐 강제이며 **쓰지 않는다**. **하루 상한은 새 설정 키 대신 기존 `auto_merge_global.max_per_day`(기본 5, 검증 1~1000)**를 쓴다(설계서 §8의 "10"은 5로 정정). 사용자에게 보이는 이름은 "자동 병합"이다.
+
 ## Global Constraints
 - 스위치 기본 **꺼짐**(`*bool`, 없음=꺼짐, `SwitchExplicitOn`), 켜기 = 서명 `set_flag`, 끄기 = `disable_flag`(서명 없음). 읽기 실패 = 꺼짐(fail-closed).
 - 병합 방식 `merge`, 하루 상한 기본 **10**(브로커 root 소유 설정 `auto_merge_max_per_day`, 기준 Asia/Seoul 0시, **PUT을 보낸 시도마다** 증가), 병합 sha = 게이트 통과 `tasks.head_sha`, 헤드 브랜치는 정확히 `orch/<task>`.
