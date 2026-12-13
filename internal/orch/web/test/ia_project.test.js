@@ -183,7 +183,7 @@ test('TestProjectScreenSwitchesUseTheExistingFlows', async () => {
   const ctx = await mountDetail(ctxOf({ 'POST /api/v1/projects/propose': () => { throw apiError(503, 'broker_unavailable'); } }), 'webapp');
   const li = (f) => findAll(ctx.root, (e) => e.tagName === 'LI' && e.getAttribute('data-switch') === f)[0];
   assert.deepEqual(findAll(ctx.root, (e) => e.tagName === 'LI' && e.getAttribute('data-switch') !== null).map((e) => e.getAttribute('data-switch')),
-    ['pr', 'review_openai', 'review_claude', 'review_codex', 'auto_revise', 'ai_context']);
+    ['pr', 'review_openai', 'review_claude', 'review_codex', 'auto_revise', 'merge_on_pass', 'ai_context']);
   // 병합 요청 만들기 on this screen; the signed confirmation keeps the server's name (SWITCH_LABELS)
   assert.ok(text(li('pr')).includes('병합 요청 만들기') && li('pr').getAttribute('data-state') === 'on');
   assert.equal(PRJ.SWITCH_LABELS.pr, 'PR 만들기');

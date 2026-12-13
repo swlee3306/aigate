@@ -40,7 +40,7 @@ func TestProjectsReadCarriesSwitches(t *testing.T) {
 	e.rb.projects = []map[string]any{
 		{"id": "reg", "path": e.reg, "kind": "docs", "ai_context": false, "provider": nil, "remote": nil, "auto_merge": map[string]any{"enabled": false}},
 		{"id": "sw", "path": e.other, "kind": "docs", "ai_context": false, "provider": "gh", "remote": map[string]any{"path": "o/r", "id": 3},
-			"auto_merge": map[string]any{"enabled": false}, "pr": false, "review_claude": false, "review_codex": true, "auto_revise": true},
+			"auto_merge": map[string]any{"enabled": false}, "pr": false, "review_claude": false, "review_codex": true, "auto_revise": true, "merge_on_pass": true},
 	}
 	e.rb.mu.Unlock()
 	code, b := e.sock(t, "GET", "/api/v1/projects/registry", "")
@@ -57,12 +57,12 @@ func TestProjectsReadCarriesSwitches(t *testing.T) {
 		t.Fatalf("%v %s", err, b)
 	}
 	want := map[string]map[string]bool{
-		// a row without them: the four old switches are on, auto_revise (docs/66) is OFF
-		"reg": {"pr": true, "review_openai": true, "review_claude": true, "review_codex": true, "auto_revise": false},
-		"sw":  {"pr": false, "review_openai": true, "review_claude": false, "review_codex": true, "auto_revise": true},
+		// a row without them: the four old switches are on, auto_revise (docs/66) and merge_on_pass (docs/69) are OFF
+		"reg": {"pr": true, "review_openai": true, "review_claude": true, "review_codex": true, "auto_revise": false, "merge_on_pass": false},
+		"sw":  {"pr": false, "review_openai": true, "review_claude": false, "review_codex": true, "auto_revise": true, "merge_on_pass": true},
 	}
 	for _, p := range out.Projects {
-		if len(p.Switches) != 5 {
+		if len(p.Switches) != 6 {
 			t.Fatalf("%s: switches %v", p.ID, p.Switches)
 		}
 		for k, v := range want[p.ID] {
@@ -75,7 +75,7 @@ func TestProjectsReadCarriesSwitches(t *testing.T) {
 
 func TestDisableSwitchForwardsOneCallAndRecords(t *testing.T) {
 	e := newProjEnv(t)
-	for _, f := range []string{"pr", "review_openai", "review_claude", "review_codex", "auto_revise"} {
+	for _, f := range []string{"pr", "review_openai", "review_claude", "review_codex", "auto_revise", "merge_on_pass"} {
 		code, b := e.disable(t, jsonBody(map[string]any{"id": "reg", "flag": f}))
 		if code != 200 {
 			t.Fatalf("%s: %d %s", f, code, b)
@@ -89,7 +89,7 @@ func TestDisableSwitchForwardsOneCallAndRecords(t *testing.T) {
 		}
 	}
 	calls := e.rb.callsOf("disable_flag")
-	if len(calls) != 5 {
+	if len(calls) != 6 {
 		t.Fatalf("%d disable_flag calls", len(calls))
 	}
 	if string(calls[0].Args) != `{"flag":"pr","id":"reg"}` {
@@ -116,7 +116,7 @@ func TestDisableSwitchForwardsOneCallAndRecords(t *testing.T) {
 			got = append(got, ev.Payload)
 		}
 	}
-	if len(got) != 6 {
+	if len(got) != 7 {
 		t.Fatalf("%d project_change events", len(got))
 	}
 	for i, pl := range got {
@@ -131,7 +131,8 @@ func TestDisableSwitchForwardsOneCallAndRecords(t *testing.T) {
 		}
 	}
 	if got[0]["flag"] != "pr" || got[0]["ok"] != true || got[4]["flag"] != "auto_revise" || got[4]["ok"] != true ||
-		got[5]["ok"] != false || got[5]["code"] != "project_unknown" || got[5]["subject"] != "nope" {
+		got[5]["flag"] != "merge_on_pass" || got[5]["ok"] != true ||
+		got[6]["ok"] != false || got[6]["code"] != "project_unknown" || got[6]["subject"] != "nope" {
 		t.Fatalf("%v", got)
 	}
 	raw, _ := os.ReadFile(lp)
@@ -323,5 +324,25 @@ func TestAutoReviseSwitchDefaultsOff(t *testing.T) {
 	}
 	if !switchesOf(broker.Project{AutoRevise: &tr}).AutoRevise {
 		t.Fatal("an explicit true must read as on")
+	}
+}
+
+// docs/69: merge_on_pass has its own sentences (no human review, not undoable),
+// reads OFF when absent, and is not the old auto_merge placeholder.
+func TestMergeOnPassPreviewAndDefault(t *testing.T) {
+	prev := func(v bool) string {
+		return strings.Join(switchPreview(registryChange{Action: "set_flag", Subject: "p1", Fields: map[string]any{"flag": "merge_on_pass", "value": v}}), "\n")
+	}
+	on, off := prev(true), prev(false)
+	if !strings.Contains(on, "'자동 병합' "+switchOnMark) || !strings.Contains(on, "사람 검토 없이") || !strings.Contains(on, "되돌릴 수 없습니다") ||
+		strings.Contains(on, "초안 PR") || strings.Contains(on, switchOffMark) {
+		t.Fatalf("on: %s", on)
+	}
+	if !strings.Contains(off, "'자동 병합' "+switchOffMark) || !strings.Contains(off, "자동으로 병합하지 않습니다") || strings.Contains(off, switchOnMark) {
+		t.Fatalf("off: %s", off)
+	}
+	tr := true
+	if switchesOf(broker.Project{}).MergeOnPass || !switchesOf(broker.Project{MergeOnPass: &tr}).MergeOnPass {
+		t.Fatal("absent must read as off, an explicit true as on")
 	}
 }

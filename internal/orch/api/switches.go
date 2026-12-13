@@ -21,19 +21,20 @@ import (
 // attempt is one project_change ledger record with the flag name.
 
 // SwitchesView is a project's switches as the console reads them: a switch
-// the registry row does not carry is on, except auto_revise (docs/66), which is off.
+// the registry row does not carry is on, except auto_revise (docs/66), which is off, and merge_on_pass (docs/69), which is off.
 type SwitchesView struct {
 	PR           bool `json:"pr"`
 	ReviewOpenAI bool `json:"review_openai"`
 	ReviewClaude bool `json:"review_claude"`
 	ReviewCodex  bool `json:"review_codex"`
 	AutoRevise   bool `json:"auto_revise"`
+	MergeOnPass  bool `json:"merge_on_pass"`
 }
 
 func switchesOf(p broker.Project) *SwitchesView {
 	return &SwitchesView{PR: broker.SwitchOn(p.PR), ReviewOpenAI: broker.SwitchOn(p.ReviewOpenAI),
 		ReviewClaude: broker.SwitchOn(p.ReviewClaude), ReviewCodex: broker.SwitchOn(p.ReviewCodex),
-		AutoRevise: broker.SwitchExplicitOn(p.AutoRevise)}
+		AutoRevise: broker.SwitchExplicitOn(p.AutoRevise), MergeOnPass: broker.SwitchExplicitOn(p.MergeOnPass)}
 }
 
 // switchLabels are the human names of the switches on a signing screen (the
@@ -44,6 +45,7 @@ var switchLabels = map[string]string{
 	registrymsg.FlagReviewClaude: "AI 리뷰: Claude",
 	registrymsg.FlagReviewCodex:  "AI 리뷰: Codex",
 	registrymsg.FlagAutoRevise:   "실패 자동 수정",
+	registrymsg.FlagMergeOnPass:  "자동 병합",
 }
 
 // Marks of the server's switch sentences: the browser checks that the preview
@@ -66,6 +68,12 @@ func switchPreview(c registryChange) []string {
 	case !v && flag == registrymsg.FlagAutoRevise:
 		out = append(out, "프로젝트 '"+c.Subject+"'의 '"+label+"' "+switchOffMark,
 			"끄면 이 프로젝트에서 실패한 작업을 자동으로 다시 제출하지 않습니다")
+	case v && flag == registrymsg.FlagMergeOnPass:
+		out = append(out, "프로젝트 '"+c.Subject+"'의 '"+label+"' "+switchOnMark,
+			"게이트와 AI 리뷰를 모두 통과한 이 프로젝트의 PR이 사람 검토 없이 기본 브랜치에 병합됩니다(하루 상한까지). 병합된 것은 되돌릴 수 없습니다")
+	case !v && flag == registrymsg.FlagMergeOnPass:
+		out = append(out, "프로젝트 '"+c.Subject+"'의 '"+label+"' "+switchOffMark,
+			"끄면 이 프로젝트의 PR을 자동으로 병합하지 않습니다(이미 병합된 것은 그대로입니다)")
 	case v:
 		out = append(out, "프로젝트 '"+c.Subject+"'의 '"+label+"' "+switchOnMark,
 			"정책이 허용하는 범위에서만 동작합니다. 켜면 이 프로젝트의 초안 PR이나 리뷰 의견이 GitHub·GitLab에 올라갈 수 있습니다")
@@ -73,12 +81,12 @@ func switchPreview(c registryChange) []string {
 		out = append(out, "프로젝트 '"+c.Subject+"'의 '"+label+"' "+switchOffMark,
 			"끄면 이 프로젝트에서 이 기능이 동작하지 않습니다")
 	}
-	return append(out, "경로와 종류, AI 전송 허용, 원격 연결, 자동 병합은 바뀌지 않습니다",
+	return append(out, "경로와 종류, AI 전송 허용, 원격 연결은 바뀌지 않습니다",
 		"서명하면 이 변경이 바로 적용됩니다. 이 서명은 5분 안에 한 번만 쓸 수 있습니다")
 }
 
 // projectsDisable is POST /api/v1/projects/disable: one switch of one project
-// off, now. Strict body {id, flag}; flag is one of the five switches.
+// off, now. Strict body {id, flag}; flag is one of the six switches.
 func (h *handler) projectsDisable(w http.ResponseWriter, r *http.Request) {
 	raw, err := readProjectsBody(w, r)
 	if err != nil {
@@ -143,6 +151,8 @@ func switchValue(s SwitchesView, flag string) bool {
 		return s.ReviewCodex
 	case registrymsg.FlagAutoRevise:
 		return s.AutoRevise
+	case registrymsg.FlagMergeOnPass:
+		return s.MergeOnPass
 	}
 	return false
 }
