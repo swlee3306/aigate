@@ -22,9 +22,11 @@ type mergeFake struct {
 	head        string
 	state       string // "open" lists it, anything else does not
 	draft       bool
-	mergeStatus int  // status of the merge PUT (200 = merged)
-	drop        bool // close the connection on the merge PUT
-	merged      bool // what GET /pulls/{n} reports
+	mergeStatus int    // status of the merge PUT (200 = merged)
+	drop        bool   // close the connection on the merge PUT
+	merged      bool   // what GET /pulls/{n} reports
+	ghState     string // "state" of GET /pulls/{n} ("" = open)
+	getStatus   int    // status of GET /pulls/{n} (0 = 200)
 	puts        []string
 	changed     int64 // GitHub's changed_files / additions / deletions of the pull request
 	adds, dels  int64
@@ -76,7 +78,16 @@ func newMergeEnv(t *testing.T, on *bool) *mergeEnv {
 				f.number, r.Host, f.number, f.draft, f.head)
 			return true
 		case r.Method == "GET" && strings.Contains(p, "/webapp/pulls/"):
-			fmt.Fprintf(w, `{"number":%d,"merged":%v,"changed_files":%d,"additions":%d,"deletions":%d}`, f.number, f.merged, f.changed, f.adds, f.dels)
+			if f.getStatus != 0 {
+				w.WriteHeader(f.getStatus)
+				fmt.Fprint(w, `{"message":"gone `+ghCanary+`"}`)
+				return true
+			}
+			st := f.ghState
+			if st == "" {
+				st = "open"
+			}
+			fmt.Fprintf(w, `{"number":%d,"state":%q,"merged":%v,"changed_files":%d,"additions":%d,"deletions":%d}`, f.number, st, f.merged, f.changed, f.adds, f.dels)
 			return true
 		case r.Method == "PUT" && strings.HasSuffix(p, "/merge"):
 			// serve() has read the body already and recorded it

@@ -476,7 +476,9 @@ func TestOpAllowlist(t *testing.T) {
 		// docs/69: exactly this one more (merge one gated pull request; off by default)
 		"merge_pr": true,
 		// docs/72: exactly this one more (the plan document model hop; shares refine's budget, writes nothing)
-		"plan": true}
+		"plan": true,
+		// docs/75: exactly this one more (read one pull request's state for the plan chain; writes nothing)
+		"pr_state": true}
 	for op := range c.s.Handlers {
 		if !want[op] {
 			t.Fatalf("unexpected op registered: %s", op)

@@ -467,3 +467,15 @@ func AutoStopCode(reportDir string, id int64, now time.Time) string {
 	}
 	return st.Code
 }
+
+// AutoSuccessor is the task the automatic revise made from task id (read from the parent's .autonext.json), if
+// any. The plan chain follows it so a failed slice task that is being fixed automatically does not pause the plan.
+// An unreadable record counts as none (the chain then stops, the safe side).
+func AutoSuccessor(reportDir string, id int64) (int64, bool) {
+	var nx autoNext
+	found, err := loadStrict(autoNextPath(reportDir, id), &nx)
+	if err != nil || !found || nx.Child < 1 || nx.Child == id {
+		return 0, false
+	}
+	return nx.Child, true
+}

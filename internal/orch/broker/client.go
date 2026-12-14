@@ -44,6 +44,7 @@ var defaultTimeouts = map[string]time.Duration{
 	"review_mr":   88 * time.Second, // docs/38: the broker's 85 s plus a margin
 	"post_review": 33 * time.Second, // docs/39: the broker's 30 s plus a margin
 	"merge_pr":    43 * time.Second, // docs/69: the broker's 40 s plus a margin
+	"pr_state":    23 * time.Second, // docs/75: the broker's 20 s plus a margin
 	// docs/43: the broker's 70 s plus a margin.
 	"diagnose_base": 73 * time.Second,
 	// docs/45: the broker's 30 s plus a margin.

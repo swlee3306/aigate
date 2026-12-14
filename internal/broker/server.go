@@ -168,6 +168,8 @@ var defaultOpTimeouts = map[string]time.Duration{
 	"create_mr": 20 * time.Second,
 	// docs/69: live repo and PR reads, one merge and one read to settle it.
 	"merge_pr": 40 * time.Second,
+	// docs/75: one live PR read (plus the repository read).
+	"pr_state": 20 * time.Second,
 	// docs/38: live PR read, comment list, the model (60 s) and one POST.
 	"review_mr": 85 * time.Second,
 	// docs/39: post_review has no model call: live repo and PR reads, the
@@ -445,6 +447,7 @@ func New(cfg Config, o Options) (*Server, error) {
 		"plan":        s.planHandler,
 		"create_mr":   s.createMRHandler,
 		"merge_pr":    s.mergePRHandler,
+		"pr_state":    s.prStateHandler,
 		"review_mr":   s.reviewMRHandler,
 		"post_review": s.postReviewHandler,
 		// docs/43: the base failure diagnosis (posts nothing).

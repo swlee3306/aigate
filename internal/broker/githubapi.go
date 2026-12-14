@@ -1016,3 +1016,33 @@ func (a *GitHubAPI) PRMerged(ctx context.Context, repo RepoInfo, n int64) (bool,
 	}
 	return *res.Merged, nil
 }
+
+// PRStatus reads pull request n of repo (this repository) and returns "merged", "closed" (closed without a
+// merge) or "open". It reads only.
+func (a *GitHubAPI) PRStatus(ctx context.Context, repo RepoInfo, n int64) (string, error) {
+	owner, name, ok := splitGH(repo.Path)
+	if !ok || n < 1 {
+		return "", ErrBadInput
+	}
+	raw, err := a.do(ctx, http.MethodGet, "/repos/"+owner+"/"+name+"/pulls/"+strconv.FormatInt(n, 10), nil, nil, http.StatusOK)
+	if err != nil {
+		return "", err
+	}
+	var res struct {
+		Number *int64  `json:"number"`
+		State  *string `json:"state"`
+		Merged *bool   `json:"merged"`
+	}
+	if !decodeFields(raw, &res) || res.Number == nil || *res.Number != n || res.State == nil || res.Merged == nil {
+		return "", ghBadResponse()
+	}
+	switch {
+	case *res.Merged:
+		return "merged", nil
+	case *res.State == "closed":
+		return "closed", nil
+	case *res.State == "open":
+		return "open", nil
+	}
+	return "", ghBadResponse()
+}
