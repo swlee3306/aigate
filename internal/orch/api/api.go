@@ -328,6 +328,8 @@ type handler struct {
 	// and the per-actor bucket of the plan writes that cost no AI call.
 	planner        plan.Planner
 	planWriteLimit *actorLimiter
+	// docs/75: the plan chain executor (chain.go).
+	chain chainState
 }
 
 func newHandler(st *store.Store, m *machine.Machine, allowed []string, gateHome string) (*handler, error) {

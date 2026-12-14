@@ -9,7 +9,9 @@ import (
 
 var t0 = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 
-func sv(id, state string, deps ...string) SliceView { return SliceView{ID: id, State: state, DependsOn: deps} }
+func sv(id, state string, deps ...string) SliceView {
+	return SliceView{ID: id, State: state, DependsOn: deps}
+}
 
 func base() Facts {
 	return Facts{Now: t0, PolicyOn: true, MergeWaitSince: t0, Task: map[int64]TaskView{}, PRState: map[int64]string{}}

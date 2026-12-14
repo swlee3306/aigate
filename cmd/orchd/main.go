@@ -22,6 +22,7 @@ import (
 	"aigate/internal/orch/broker"
 	"aigate/internal/orch/machine"
 	"aigate/internal/orch/policy"
+	"aigate/internal/orch/steps"
 	"aigate/internal/orch/store"
 )
 
@@ -203,6 +204,13 @@ func run(args []string) int {
 		cfg.RemoteResolver = res.Resolve
 	}
 	cfg.Policy = policySupplier(vf.live, vf.baseCacheDir != "")
+	// docs/75: the plan chain follows an automatic revise from a failed slice task to its successor.
+	cfg.AutoSuccessor = func(id int64) (int64, bool) {
+		if cfg.ReportDir == "" {
+			return 0, false
+		}
+		return steps.AutoSuccessor(cfg.ReportDir, id)
+	}
 	cfg.SettingsPolicy, cfg.BuildID = settingsPolicySupplier(vf.live), buildinfo.Current() // docs/61
 	cfg.Ops = opsSupplier(buildID(), time.Now(), cfg.PolicyHash, vf.restoreRecord, vf.baseCacheDir)
 	cfg.CloudStatus = cloudSupplier(vf.cloudStatus) // nil without a VM: /ops has no "cloud"

@@ -66,7 +66,7 @@ func ParseLevel(s string) (Level, error) {
 // auto_revise (docs/65) lets orchd retry a task that failed the gate with
 // behavior_failure as a new task from the original base; it is off unless listed.
 // plan (docs/71) turns on the plan screens and their AI calls; it is off unless listed.
-var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review", "pr_commands", "pr_revise", "base_repair", "auto_revise", "plan"}
+var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review", "pr_commands", "pr_revise", "base_repair", "auto_revise", "plan", "plan_chain"}
 
 // PlanAIModes are the values plan_ai_mode may take. Only the API mode exists in
 // P1 (docs/72); the agent modes (claude, codex) arrive with P3.

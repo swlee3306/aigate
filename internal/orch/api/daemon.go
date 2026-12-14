@@ -51,6 +51,8 @@ type Config struct {
 	// cached and bounded by the caller (the vm package does both); nil omits
 	// the "cloud" key from /ops.
 	CloudStatus func(ctx context.Context) CloudView
+	// AutoSuccessor tells which task the automatic revise made from a failed one (docs/75); nil means none.
+	AutoSuccessor func(id int64) (int64, bool)
 	// SettingsPolicy supplies the policy in force for the read-only settings
 	// view (docs/61); nil or ok=false shows the empty policy. BuildID is this
 	// build's identity (buildinfo format; anything else shows "unknown").
@@ -154,7 +156,9 @@ type Daemon struct {
 	// chatPurgeEvery is how often old chat conversations are deleted (daily;
 	// tests shorten it); chatPurgeHook sees every result (tests).
 	chatPurgeEvery time.Duration
-	chatPurgeHook  func(n int64, err error)
+	// chainEvery is the plan chain evaluation interval (0: plan.EvalInterval).
+	chainEvery    time.Duration
+	chatPurgeHook func(n int64, err error)
 
 	// tickMu/paused exist only so tests can stop the worker loop deterministically
 	// (see pauseWorkers in the test files); production never sets paused.
@@ -225,6 +229,7 @@ func NewDaemon(cfg Config, st *store.Store, p StepProvider) (*Daemon, error) {
 		h.knownHosts = cfg.GitSSHKnownHosts
 	}
 	h.onRegistryChange = cfg.OnRegistryChange
+	h.chain.successor = cfg.AutoSuccessor
 	h.remoteResolver = cfg.RemoteResolver
 	// Per-repository GitHub deploy keys live next to the shared key
 	// (<dir of --git-ssh-key>/keys and /keys-staging); no new flag. Nothing
@@ -455,6 +460,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	go func() { defer wg.Done(); d.purgeLoop(ctx) }()
 	wg.Add(1)
 	go func() { defer wg.Done(); d.chatPurgeLoop(ctx) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); d.chainLoop(ctx) }() // docs/75
 	serveErr := make(chan error, len(servers))
 	for i, srv := range servers {
 		go func(srv *http.Server, l net.Listener) { serveErr <- srv.Serve(l) }(srv, listeners[i])
