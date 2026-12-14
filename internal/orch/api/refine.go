@@ -414,6 +414,49 @@ func parsePlan(res json.RawMessage, sent map[string]bool) (planResponse, error) 
 	return p, nil
 }
 
+// heldSelection verifies a previewed selection the way every model-backed call
+// must: it is the actor's own, for this repository and this requirement text,
+// and re-reading it from HEAD gives the same content hash. It returns the
+// re-read selection, the files as the broker takes them and the set of sent
+// paths. Fixed errors only.
+func (h *handler) heldSelection(ctx context.Context, actor, repo, selectionID, text string) (refine.Selection, []map[string]string, map[string]bool, error) {
+	held, ok := h.refineStore.Get(selectionID, actor)
+	if !ok {
+		return refine.Selection{}, nil, nil, errSelectionExpired
+	}
+	if held.Repo != repo {
+		return refine.Selection{}, nil, nil, errRefineSelRepo
+	}
+	if held.TextHash != refine.TextHash(text) {
+		return refine.Selection{}, nil, nil, errSelectionChanged
+	}
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	sel, err := refine.Reread(cctx, repo, held.Paths, h.refineOpts)
+	cancel()
+	if err != nil {
+		return refine.Selection{}, nil, nil, errSelectionChanged
+	}
+	if subtle.ConstantTimeCompare([]byte(sel.Hash), []byte(held.Hash)) != 1 {
+		return refine.Selection{}, nil, nil, errSelectionChanged
+	}
+	files := make([]map[string]string, len(sel.Contents))
+	sent := make(map[string]bool, len(sel.Contents))
+	for i, f := range sel.Contents {
+		files[i] = map[string]string{"path": f.Path, "content": f.Content}
+		sent[f.Path] = true
+	}
+	return sel, files, sent, nil
+}
+
+// slotRefundable reports whether a failed broker call provably cost nothing,
+// so the hourly slot may be given back: the request never completely left (no
+// broker, dial failure, refused locally) or the broker itself refused before
+// doing anything (busy, not allowed, too large, no AI key). Anything after a
+// complete write keeps the slot.
+func slotRefundable(oerr *broker.OpError) bool {
+	return oerr.Unsent || oerr.Code == "busy" || oerr.Code == "forbidden" || oerr.Code == broker.CodeTooLarge || oerr.Code == "ai_key_missing"
+}
+
 // refinePlan is POST /api/v1/refine: the previewed selection, re-read and
 // compared by content hash, goes to the broker with the raw requirement. The
 // broker's validated plan comes back unchanged (bounds re-checked).
@@ -439,35 +482,10 @@ func (h *handler) refinePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := store.ActorFrom(ctx)
-	held, ok := h.refineStore.Get(req.SelectionID, actor)
-	if !ok {
-		writeErr(w, errSelectionExpired)
-		return
-	}
-	if held.Repo != repo {
-		writeErr(w, errRefineSelRepo)
-		return
-	}
-	if held.TextHash != refine.TextHash(text) {
-		writeErr(w, errSelectionChanged)
-		return
-	}
-	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	sel, err := refine.Reread(cctx, repo, held.Paths, h.refineOpts)
-	cancel()
+	sel, files, sent, err := h.heldSelection(ctx, actor, repo, req.SelectionID, text)
 	if err != nil {
-		writeErr(w, errSelectionChanged)
+		writeErr(w, err)
 		return
-	}
-	if subtle.ConstantTimeCompare([]byte(sel.Hash), []byte(held.Hash)) != 1 {
-		writeErr(w, errSelectionChanged)
-		return
-	}
-	files := make([]map[string]string, len(sel.Contents))
-	sent := make(map[string]bool, len(sel.Contents))
-	for i, f := range sel.Contents {
-		files[i] = map[string]string{"path": f.Path, "content": f.Content}
-		sent[f.Path] = true
 	}
 	args := map[string]any{"repo": repo, "requirement": text, "files": files, "selection": req.SelectionID}
 	// Too big for the wire: refused before it uses a slot.
@@ -494,7 +512,7 @@ func (h *handler) refinePlan(w http.ResponseWriter, r *http.Request) {
 		// locally) or the broker itself refused before doing anything (busy,
 		// not allowed, too large, no AI key: nothing was called or spent).
 		// Anything after a complete write keeps it.
-		if oerr.Unsent || oerr.Code == "busy" || oerr.Code == "forbidden" || oerr.Code == broker.CodeTooLarge || oerr.Code == "ai_key_missing" {
+		if slotRefundable(oerr) {
 			h.refineLimit.refund(actor, slotAt)
 		}
 	} else {

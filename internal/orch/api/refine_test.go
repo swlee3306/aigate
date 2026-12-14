@@ -27,6 +27,13 @@ type fakeBroker struct {
 	statusFail bool
 	// refineReply, when set, is the raw reply line for a refine call.
 	refineReply func(call fakeRefineCall) string
+	// plan op (plans_test.go): every call's raw args, an optional reply override,
+	// and an optional gate: each call announces itself on planStarted and waits
+	// for planGate to be closed.
+	plans       []json.RawMessage
+	planReply   func(raw json.RawMessage) string
+	planGate    chan struct{}
+	planStarted chan struct{}
 }
 
 type fakeRefineCall struct {
@@ -123,6 +130,22 @@ func (f *fakeBroker) serve(c net.Conn) {
 			return
 		}
 		c.Write([]byte(okPlan(call, nil) + "\n"))
+	case "plan":
+		f.mu.Lock()
+		f.plans = append(f.plans, append(json.RawMessage{}, req.Args...))
+		fn, gate, started := f.planReply, f.planGate, f.planStarted
+		f.mu.Unlock()
+		if started != nil {
+			started <- struct{}{}
+		}
+		if gate != nil {
+			<-gate
+		}
+		if fn != nil {
+			c.Write([]byte(fn(req.Args) + "\n"))
+			return
+		}
+		c.Write([]byte(defaultPlanReply(req.Args, nil) + "\n"))
 	default:
 		c.Write([]byte("{\"ok\":false,\"code\":\"unknown_op\",\"message\":\"x\"}\n"))
 	}

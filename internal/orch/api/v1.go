@@ -105,6 +105,16 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	// so both need the write tier (and CSRF for sessions).
 	mux.HandleFunc("POST "+v1Prefix+"/refine/preview", h.requireWrite(h.refinePreview))
 	mux.HandleFunc("POST "+v1Prefix+"/refine", h.requireWrite(h.refinePlan))
+	// docs/72: plans (plans.go). Reads are reads; every change is a write (session + CSRF).
+	mux.HandleFunc("GET "+v1Prefix+"/plans", h.planList)
+	mux.HandleFunc("POST "+v1Prefix+"/plans", h.requireWrite(h.planCreate))
+	mux.HandleFunc("GET "+v1Prefix+"/plans/{id}", h.planGet)
+	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/round", h.requireWrite(h.planRound))
+	mux.HandleFunc("PUT "+v1Prefix+"/plans/{id}/doc", h.requireWrite(h.planEdit))
+	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/approve", h.requireWrite(h.planApprove))
+	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/unapprove", h.requireWrite(h.planUnapprove))
+	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/cancel", h.requireWrite(h.planCancel))
+	mux.HandleFunc("GET "+v1Prefix+"/plans/{id}/slices/{sid}/instruction", h.planInstruction)
 	// Socket principals only (adminEnroll refuses sessions and tokens).
 	mux.HandleFunc("POST "+v1Prefix+"/admin/enroll", h.requireWrite(h.adminEnroll))
 	mux.HandleFunc("GET "+v1Prefix+"/auth/session", h.authSession)
