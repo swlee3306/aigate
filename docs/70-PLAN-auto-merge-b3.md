@@ -113,3 +113,12 @@
 - 결과: broker `active`, 등록부 `"version":10`, `registry.json.v9.bak`이 0600으로 생겼고 sha256이 반영 전 등록부와 같음(`b7511f57…`), `merge_on_pass` 키 어디에도 없음(전부 꺼짐), 기존 자리표시 `auto_merge:{enabled:false}` 그대로. `projects` 읽기: toy·sample-app·film-cam 그대로, film-cam의 `auto_revise`는 계속 `true`. `status` 정상.
 - **orchd는 옛 빌드 그대로**(2단계 전). 옛 orchd와 새 broker 조합은 안전(병합 경로 없음).
 - 롤백: 운영 문서 31장(바이너리 `/root/backup-b3/bin/orch-broker`와 `registry.json.v9.bak`을 함께 복원).
+
+## 서버 반영 기록: 2단계 orchd (2026-12-14 09:20 KST)
+
+- 빌드: `52daf18`(코드는 `45b2829`와 같음), sha256 orchd `16d6b960…`, orch `066dff8f…`, aigate `7808e511…`(서버와 일치).
+- 백업: 옛 바이너리를 `/root/backup-b3/bin/`(orchd `a7cbb198…`, orch `ba341413…`, aigate `6ba7213a…`), `policy.yml`, `orchd.service`.
+- 절차: 작업 0건 확인 → orchd 정지 → 3개 바이너리 설치 → 시작. `policy.yml`은 바꾸지 않았다(허용 항목에 병합 관련 항목 없음; 스위치는 broker 등록부에 있다).
+- 결과: orchd·broker `active`, 시작 로그 정상(설정 줄이 이전과 같음, 허용 목록 `ai_review,auto_revise,base_repair,draft_pr,pr_commands,pr_revise,push_branch`).
+- 아직 옛 것: 알림 피드(`orch-notify-feed`)와 맥 미니 `poller.py`. 병합 알림 DM은 이들을 올린 뒤에 간다(그 전에 병합이 일어나도 원장 `auto_merge`에는 남는다).
+- 롤백: 백업 바이너리로 되돌리면 된다(등록부는 v10 그대로 두어도 옛 orchd는 병합 경로가 없다). broker까지 되돌리려면 운영 문서 31장.
