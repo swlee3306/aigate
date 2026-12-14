@@ -94,3 +94,27 @@ class PollerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SendEnvTest(unittest.TestCase):
+    def test_send_sets_path_with_homebrew_and_reports_failures(self):
+        import subprocess, io, contextlib
+        seen = {}
+        class R:  # a failed run with stderr
+            returncode, stderr = 127, "env: node: No such file or directory\n"
+        def fake_run(cmd, **kw):
+            seen["env"], seen["cmd"] = kw.get("env"), cmd
+            return R()
+        old = subprocess.run
+        subprocess.run = fake_run
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                ok = poller.send_openclaw("[orch] x")
+        finally:
+            subprocess.run = old
+        self.assertFalse(ok)
+        self.assertTrue(seen["env"]["PATH"].startswith("/opt/homebrew/bin:"))
+        self.assertIn("rc=127", buf.getvalue())
+        self.assertIn("node: No such file", buf.getvalue())
+        self.assertNotIn("[orch] x", buf.getvalue())

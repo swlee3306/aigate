@@ -155,3 +155,10 @@
 ## film-cam 자동 병합 켜짐 (2026-12-14)
 
 사용자가 콘솔에서 패스키로 film-cam의 `자동 병합`을 켰다(등록부 `merge_on_pass:true` 확인). 첫 실제 작업에서 확인할 것: orchd 평가 → 병합 → 원장 `auto_merge` → `auto_merge` DM. **중지 기준:** 의도하지 않은 병합, 예상보다 큰 변경의 병합, 사유 없는 `unknown` 반복. 즉시 중지는 콘솔에서 스위치를 끄는 것(broker가 병합 직전에 다시 읽는다).
+
+## 첫 실제 자동 병합 (2026-12-14, film-cam 작업 153 → PR #72)
+
+- 요청: `docs/orch-merge-test.md` 새 파일 하나(1파일 +3줄). 작업 제출 10:4x → `done`·PR #72(일반 PR) 10:54 → 리뷰어 openai·claude·codex 모두 `posted` → 원장 `auto_merge {code: merged, task: 153}` 10:55 → GitHub PR #72 MERGED, `main` 병합 커밋 "Merge pull request #72 from swlee3306/orch/153". **orchd 평가 + broker 병합 전체 흐름이 실서버에서 동작했다.**
+- 시험 파일 `docs/orch-merge-test.md`는 `main`에 남아 있다(삭제는 사용자 결정).
+- **발견한 결함: DM이 가지 않았다.** poller가 `openclaw`(`#!/usr/bin/env node`)를 launchd의 기본 PATH(`/usr/bin:/bin:…`)로 실행해 `node`를 찾지 못했다(SSH로 직접 실행하면 성공해서 Dec 12 시험 DM에서는 드러나지 않았다). B1c 자동 수정 알림도 같은 이유로 실제로는 한 번도 안 갔을 것이다(그 사이 이벤트가 없었다).
+- 수정: `poller.py`가 PATH(`/opt/homebrew/bin` 포함)를 지정하고, 실패하면 종료 코드와 stderr 마지막 줄 앞 120자(메시지 본문 제외)를 로그에 남긴다. 시험 추가(python 19건 통과). 맥 미니 교체(sha256 `078adb8a…`, 옛 것은 `poller.py.b3-v2`). 교체 뒤 첫 주기에 대기 중이던 병합 DM이 발송되어 `seen`에 기록됨.

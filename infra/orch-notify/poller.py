@@ -158,10 +158,18 @@ def send_openclaw(text, dry_run=False):
     cmd = [OPENCLAW, "message", "send", "--channel", "discord", "--target", TARGET, "-m", text]
     if dry_run:
         cmd.append("--dry-run")
+    # launchd runs with PATH=/usr/bin:/bin:/usr/sbin:/sbin; openclaw is a node script
+    # (#!/usr/bin/env node) under /opt/homebrew/bin, so PATH is set explicitly.
+    env = dict(os.environ, PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-    except Exception:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
+    except Exception as e:
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), "send error: %s" % type(e).__name__, flush=True)
         return False
+    if r.returncode != 0:
+        # exit code and the first 120 printable characters of stderr (never the message)
+        tail = "".join(c for c in (r.stderr or "").strip().splitlines()[-1:][0:1][0] if c.isprintable())[:120] if (r.stderr or "").strip() else ""
+        print(time.strftime("%Y-%m-%d %H:%M:%S"), "send failed: rc=%d %s" % (r.returncode, tail), flush=True)
     return r.returncode == 0
 
 
