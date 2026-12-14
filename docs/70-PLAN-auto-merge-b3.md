@@ -129,3 +129,9 @@
 - poller: 맥 미니 `~/.openclaw/orch-notify/poller.py`를 새 것으로 교체(sha256 `502a1339…`, 0700). 옛 것·상태는 같은 폴더의 `poller.py.b3-old`, `state.json.b3-old`. `--dry-run` 정상, 이어진 launchd 주기 실행도 종료 코드 0, `seen` 3건 그대로(재발송 없음).
 - 아직 확인하지 못한 것: 실제 `auto_merge` 이벤트가 DM으로 오는 것(시험 저장소 흐름에서 처음 확인한다).
 - 롤백: 피드는 `.old`를 같은 자리에 설치, poller는 `poller.py.b3-old`를 `poller.py`로 되돌린다.
+
+## 병합 권한 시험 준비 (2026-12-14)
+
+- 일회용 비공개 저장소 `swlee3306/orch-merge-test-b3`(gh의 사용자 본인 계정으로 생성, **시험이 끝나면 삭제한다**). `main`에 README 하나, 브랜치 `orch/9001`에 파일 하나(+1줄), 일반(non-draft) PR #1, head `5c5ad59d27a9707deaf31afba7ed6e4a1e6b08bf`.
+- 이 시험은 오케스트레이터의 에이전트 단계를 거치지 않고 **broker 쪽 절반**(토큰의 병합 권한, sha 고정, 스위치, 상한, 크기 확인)을 `merge_pr`를 직접 불러 확인한다. orchd 쪽 평가는 단위 시험으로 고정했고, 전체 흐름은 첫 실제 작업에서 확인한다.
+- 필요한 사용자 조작: 콘솔에서 이 저장소를 `swlee3306-github` 제공자로 프로젝트에 연결하고 `자동 병합`을 패스키로 켠다.
