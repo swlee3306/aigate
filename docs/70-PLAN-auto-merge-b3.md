@@ -151,3 +151,7 @@
 - 확인하지 못한 것: 스위치를 끈 뒤의 거부(`switch_off`, 단위 시험으로만 확인), 하루 상한과 `too_large`(단위 시험), orchd 평가를 포함한 전체 흐름(첫 실제 작업에서 확인), `auto_merge` DM 수신.
 - 정리 필요: 시험 저장소 삭제(gh 토큰에 `delete_repo` 범위가 없어 사용자가 GitHub에서 삭제하거나 `gh auth refresh -s delete_repo` 후 삭제), 콘솔에서 시험 프로젝트 제거.
 - 정리(2026-12-14): 시험 저장소 `swlee3306/orch-merge-test-b3`를 삭제했다(gh에 `delete_repo`를 잠깐 추가해 사용). 콘솔의 시험 프로젝트 제거는 사용자가 한다.
+
+## film-cam 자동 병합 켜짐 (2026-12-14)
+
+사용자가 콘솔에서 패스키로 film-cam의 `자동 병합`을 켰다(등록부 `merge_on_pass:true` 확인). 첫 실제 작업에서 확인할 것: orchd 평가 → 병합 → 원장 `auto_merge` → `auto_merge` DM. **중지 기준:** 의도하지 않은 병합, 예상보다 큰 변경의 병합, 사유 없는 `unknown` 반복. 즉시 중지는 콘솔에서 스위치를 끄는 것(broker가 병합 직전에 다시 읽는다).
