@@ -308,3 +308,9 @@ test('TestPlanViewDoesNotPollWhenNotRunning', async () => {
     ctx.leave();
   }
 });
+
+test('TestPlanViewEditFormUsesTheSharedFormStyle', async () => {
+  const { ctx } = await mount();
+  const root = findAll(ctx.root, (e) => e.className.split(/\s+/).includes('canvas'))[0];
+  assert.ok(root && root.className.split(/\s+/).includes('form'), 'the plan document screen carries the form class');
+});

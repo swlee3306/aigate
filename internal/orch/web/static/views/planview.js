@@ -457,7 +457,7 @@ export async function planDocView(ctx) {
 
     const ev = arr(v.events).filter((e) => e && typeof e === 'object').slice(-L.events);
     if (ev.length) body.push(el('details', {}, [el('summary', {}, '기록'), el('ul', {}, ev.map((e) => el('li', {}, when(e.at) + ' · ' + inline(e.kind, 30))))]));
-    return el('div', { class: ['panel', 'canvas'] }, body);
+    return el('div', { class: ['panel', 'canvas', 'form'] }, body);
   }
 
   function paint() {

@@ -222,7 +222,7 @@ function renderForm(ctx, repos) {
     }
   }
 
-  replaceContent(ctx.root, el('div', { class: ['panel', 'canvas'] }, [
+  replaceContent(ctx.root, el('div', { class: ['panel', 'canvas', 'form', 'ui-form-page'] }, [
     el('div', { class: 'ui-page-head' }, el('div', {}, [
       el('h1', { id: 'h-plans-new' }, '새 계획서'),
       el('p', { class: 'ui-sub' }, '한 줄 요구를 적으면 AI가 여러 조각으로 나눈 계획서를 만듭니다. 파일은 미리 보여 드린 것만 AI로 갑니다.'),

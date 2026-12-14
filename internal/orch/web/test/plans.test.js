@@ -169,3 +169,12 @@ test('TestPlansListShowsProgress', async () => {
   assert.match(t, /실행 중 · 다듬기 1\/6 · 진행 1\/3/);
   assert.equal((t.match(/진행 \d+\/\d+/g) || []).length, 1, 'no progress for an unapproved plan or an impossible count');
 });
+
+// The form controls get their look from the `.form` rule (as on the new-task screen); without it they are native widgets.
+test('TestPlansNewFormUsesTheSharedFormStyle', async () => {
+  const ctx = fakeCtx(newRoutes());
+  await P.plansNewView(ctx);
+  await ctx.settle();
+  const root = findAll(ctx.root, (e) => e.className.split(/\s+/).includes('canvas'))[0];
+  assert.ok(root && root.className.split(/\s+/).includes('form'), 'the new-plan screen carries the form class');
+});
