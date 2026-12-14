@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -235,9 +236,6 @@ func ParseAIOutput(rawJSON []byte, prior *Doc, sent map[string]bool) (Doc, error
 	if len(in.Items) > MaxItems || len(in.Questions) > MaxQuestions || len(in.Slices) > MaxSlices || len(in.OutOfScope) > MaxOutOfScope {
 		return Doc{}, bad("too many entries")
 	}
-	if err := CheckText(in.Summary, MaxSummary); err != nil {
-		return Doc{}, err
-	}
 	alloc := newAllocator(prior)
 	out := Doc{Summary: in.Summary, Items: []Item{}, Questions: []Question{}, OutOfScope: []string{}, Slices: []Slice{}}
 	for _, x := range in.Items {
@@ -245,25 +243,7 @@ func ParseAIOutput(rawJSON []byte, prior *Doc, sent map[string]bool) (Doc, error
 		if err != nil {
 			return Doc{}, err
 		}
-		if x.Title == "" {
-			return Doc{}, bad("item without a title")
-		}
-		if err := firstErr(CheckText(x.Title, MaxItemTitle), CheckText(x.Description, MaxItemDesc)); err != nil {
-			return Doc{}, err
-		}
-		if len(x.Files) > MaxItemFiles {
-			return Doc{}, bad("too many files on an item")
-		}
-		files := []string{}
-		for _, f := range x.Files {
-			if err := CheckText(f, MaxFilePath); err != nil || f == "" || strings.ContainsAny(f, "\n\t") {
-				return Doc{}, bad("bad file path")
-			}
-			if sent != nil && !sent[f] {
-				return Doc{}, bad("file %q was not shown to the model", f)
-			}
-			files = append(files, f)
-		}
+		files := append([]string{}, x.Files...)
 		out.Items = append(out.Items, Item{ID: id, Title: x.Title, Description: x.Description, Files: files, Checked: true})
 	}
 	for _, x := range in.Questions {
@@ -271,48 +251,112 @@ func ParseAIOutput(rawJSON []byte, prior *Doc, sent map[string]bool) (Doc, error
 		if err != nil {
 			return Doc{}, err
 		}
-		if x.Text == "" {
-			return Doc{}, bad("empty question")
-		}
-		if err := CheckText(x.Text, MaxQuestionLen); err != nil {
-			return Doc{}, err
-		}
 		out.Questions = append(out.Questions, Question{ID: id, Text: x.Text})
 	}
-	for _, s := range in.OutOfScope {
-		if s == "" {
-			return Doc{}, bad("empty out-of-scope entry")
-		}
-		if err := CheckText(s, MaxOutOfScopeLen); err != nil {
-			return Doc{}, err
-		}
-		out.OutOfScope = append(out.OutOfScope, s)
-	}
+	out.OutOfScope = append(out.OutOfScope, in.OutOfScope...)
 	for _, x := range in.Slices {
 		id, err := alloc.resolve('s', x.ID)
 		if err != nil {
 			return Doc{}, err
 		}
-		if x.Title == "" || x.Instruction == "" {
-			return Doc{}, bad("slice without a title or instruction")
-		}
-		if err := firstErr(CheckText(x.Title, MaxSliceTitle), CheckText(x.Instruction, MaxInstruction), CheckText(x.Notes, MaxSliceNotes)); err != nil {
-			return Doc{}, err
-		}
-		if x.EstFiles < 0 || x.EstLines < 0 || x.EstFiles > maxEstimate || x.EstLines > maxEstimate {
-			return Doc{}, bad("estimate out of range")
-		}
-		if len(x.DependsOn) > MaxSliceDeps {
-			return Doc{}, bad("too many dependencies on a slice")
-		}
-		deps := append([]string{}, x.DependsOn...)
-		out.Slices = append(out.Slices, Slice{ID: id, Title: x.Title, Instruction: x.Instruction, DependsOn: deps,
+		out.Slices = append(out.Slices, Slice{ID: id, Title: x.Title, Instruction: x.Instruction, DependsOn: append([]string{}, x.DependsOn...),
 			EstFiles: x.EstFiles, EstLines: x.EstLines, Notes: x.Notes})
 	}
-	if _, err := TopoOrder(out); err != nil {
+	if err := ValidateDoc(out, sent); err != nil {
 		return Doc{}, err
 	}
 	return out, nil
+}
+
+var idRE = map[byte]*regexp.Regexp{
+	'i': regexp.MustCompile(`^i[0-9]{1,4}$`),
+	'q': regexp.MustCompile(`^q[0-9]{1,4}$`),
+	's': regexp.MustCompile(`^s[0-9]{1,4}$`),
+}
+
+// ValidateDoc checks a whole document against every bound: counts, lengths,
+// characters, well-formed and unique ids, files (when sent is not nil, only
+// paths in it) and the slice dependencies (ErrCycle for a cycle). It is the
+// single rule set behind ParseAIOutput and the one orchd applies again to what
+// the broker returned.
+func ValidateDoc(d Doc, sent map[string]bool) error {
+	if len(d.Items) > MaxItems || len(d.Questions) > MaxQuestions || len(d.Slices) > MaxSlices || len(d.OutOfScope) > MaxOutOfScope {
+		return bad("too many entries")
+	}
+	if err := CheckText(d.Summary, MaxSummary); err != nil {
+		return err
+	}
+	ids := map[string]bool{}
+	checkID := func(prefix byte, id string) error {
+		if !idRE[prefix].MatchString(id) {
+			return bad("malformed id %q", id)
+		}
+		if ids[id] {
+			return bad("duplicate id %q", id)
+		}
+		ids[id] = true
+		return nil
+	}
+	for _, x := range d.Items {
+		if err := checkID('i', x.ID); err != nil {
+			return err
+		}
+		if x.Title == "" {
+			return bad("item without a title")
+		}
+		if err := firstErr(CheckText(x.Title, MaxItemTitle), CheckText(x.Description, MaxItemDesc), CheckText(x.Comment, MaxComment)); err != nil {
+			return err
+		}
+		if len(x.Files) > MaxItemFiles {
+			return bad("too many files on an item")
+		}
+		for _, f := range x.Files {
+			if err := CheckText(f, MaxFilePath); err != nil || f == "" || strings.ContainsAny(f, "\n\t") {
+				return bad("bad file path")
+			}
+			if sent != nil && !sent[f] {
+				return bad("file %q was not shown to the model", f)
+			}
+		}
+	}
+	for _, x := range d.Questions {
+		if err := checkID('q', x.ID); err != nil {
+			return err
+		}
+		if x.Text == "" {
+			return bad("empty question")
+		}
+		if err := firstErr(CheckText(x.Text, MaxQuestionLen), CheckText(x.Answer, MaxAnswer)); err != nil {
+			return err
+		}
+	}
+	for _, s := range d.OutOfScope {
+		if s == "" {
+			return bad("empty out-of-scope entry")
+		}
+		if err := CheckText(s, MaxOutOfScopeLen); err != nil {
+			return err
+		}
+	}
+	for _, x := range d.Slices {
+		if err := checkID('s', x.ID); err != nil {
+			return err
+		}
+		if x.Title == "" || x.Instruction == "" {
+			return bad("slice without a title or instruction")
+		}
+		if err := firstErr(CheckText(x.Title, MaxSliceTitle), CheckText(x.Instruction, MaxInstruction), CheckText(x.Notes, MaxSliceNotes)); err != nil {
+			return err
+		}
+		if x.EstFiles < 0 || x.EstLines < 0 || x.EstFiles > maxEstimate || x.EstLines > maxEstimate {
+			return bad("estimate out of range")
+		}
+		if len(x.DependsOn) > MaxSliceDeps {
+			return bad("too many dependencies on a slice")
+		}
+	}
+	_, err := TopoOrder(d)
+	return err
 }
 
 func firstErr(errs ...error) error {

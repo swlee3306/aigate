@@ -234,3 +234,39 @@ func TestCheckTextRejectsDelimitersAndControls(t *testing.T) {
 		t.Errorf("a normal multi-line text was refused: %v", err)
 	}
 }
+
+func TestValidateDocAcceptsParsedOutputAndRefusesTheRest(t *testing.T) {
+	sent := map[string]bool{"a.go": true}
+	d, err := ParseAIOutput(raw(okAI), nil, sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateDoc(d, sent); err != nil {
+		t.Fatalf("a document ParseAIOutput produced must validate: %v", err)
+	}
+	mut := map[string]func(*Doc){
+		"duplicate item id": func(x *Doc) { x.Items = append(x.Items, x.Items[0]) },
+		"malformed id":      func(x *Doc) { x.Items[0].ID = "x1" },
+		"empty id":          func(x *Doc) { x.Slices[0].ID = "" },
+		"file not sent":     func(x *Doc) { x.Items[0].Files = []string{"zzz.go"} },
+		"delimiter in text": func(x *Doc) { x.Summary = "a " + DelimOpen },
+		"13 slices": func(x *Doc) {
+			for len(x.Slices) < 13 {
+				n := x.Slices[0]
+				n.ID = fmt.Sprintf("s%d", len(x.Slices)+2)
+				x.Slices = append(x.Slices, n)
+			}
+		},
+		"self dependency":    func(x *Doc) { x.Slices[0].DependsOn = []string{x.Slices[0].ID} },
+		"unknown dependency": func(x *Doc) { x.Slices[0].DependsOn = []string{"s77"} },
+		"long answer":        func(x *Doc) { x.Questions = []Question{{ID: "q1", Text: "t", Answer: strings.Repeat("a", 501)}} },
+		"long comment":       func(x *Doc) { x.Items[0].Comment = strings.Repeat("c", 301) },
+	}
+	for name, f := range mut {
+		c, _ := ParseAIOutput(raw(okAI), nil, sent)
+		f(&c)
+		if err := ValidateDoc(c, sent); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
