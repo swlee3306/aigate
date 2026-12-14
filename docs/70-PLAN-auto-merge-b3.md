@@ -122,3 +122,10 @@
 - 결과: orchd·broker `active`, 시작 로그 정상(설정 줄이 이전과 같음, 허용 목록 `ai_review,auto_revise,base_repair,draft_pr,pr_commands,pr_revise,push_branch`).
 - 아직 옛 것: 알림 피드(`orch-notify-feed`)와 맥 미니 `poller.py`. 병합 알림 DM은 이들을 올린 뒤에 간다(그 전에 병합이 일어나도 원장 `auto_merge`에는 남는다).
 - 롤백: 백업 바이너리로 되돌리면 된다(등록부는 v10 그대로 두어도 옛 orchd는 병합 경로가 없다). broker까지 되돌리려면 운영 문서 31장.
+
+## 서버 반영 기록: 3단계 알림 피드와 poller (2026-12-14 09:2x KST)
+
+- 피드: orch-vm `/usr/local/lib/aigate/orch-notify-feed`를 새 `feed.py`로 교체(sha256 `31c7806c…`, root 0755). 옛 것은 `/root/backup-b3/bin/orch-notify-feed.old`(`0635512b…`). `authorized_keys`는 건드리지 않았다(강제 명령 경로가 같다). `orch` 계정으로 직접 실행해 확인: 출력에 `type` 필드가 붙고 기존 `auto_revise` 3건이 그대로 나온다(`auto_merge` 이벤트는 아직 없음).
+- poller: 맥 미니 `~/.openclaw/orch-notify/poller.py`를 새 것으로 교체(sha256 `502a1339…`, 0700). 옛 것·상태는 같은 폴더의 `poller.py.b3-old`, `state.json.b3-old`. `--dry-run` 정상, 이어진 launchd 주기 실행도 종료 코드 0, `seen` 3건 그대로(재발송 없음).
+- 아직 확인하지 못한 것: 실제 `auto_merge` 이벤트가 DM으로 오는 것(시험 저장소 흐름에서 처음 확인한다).
+- 롤백: 피드는 `.old`를 같은 자리에 설치, poller는 `poller.py.b3-old`를 `poller.py`로 되돌린다.
