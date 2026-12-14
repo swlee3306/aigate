@@ -270,3 +270,62 @@ func TestValidateDocAcceptsParsedOutputAndRefusesTheRest(t *testing.T) {
 		}
 	}
 }
+
+// Review I3: an item the user unchecked (or commented) and the model then dropped must come back, or the
+// "do not do this" list silently loses it and the model can re-add the same work as a new, checked item.
+func TestMergeRevivesUncheckedAndCommentedItemsTheModelDropped(t *testing.T) {
+	prior := Doc{Items: []Item{
+		{ID: "i1", Title: "delete legacy API", Checked: false},
+		{ID: "i2", Title: "rename", Checked: true, Comment: "keep the old name too"},
+		{ID: "i3", Title: "plain", Checked: true},
+	}}
+	next := Doc{Items: []Item{{ID: "i4", Title: "something new", Checked: true}}}
+	got := MergeUserEdits(prior, next)
+	ids := map[string]Item{}
+	for _, x := range got.Items {
+		ids[x.ID] = x
+	}
+	if _, ok := ids["i1"]; !ok || ids["i1"].Checked {
+		t.Errorf("the unchecked item was lost or re-checked: %+v", got.Items)
+	}
+	if _, ok := ids["i2"]; !ok {
+		t.Errorf("the commented item was lost: %+v", got.Items)
+	}
+	if _, ok := ids["i3"]; ok {
+		t.Errorf("an untouched item the model dropped must stay dropped: %+v", got.Items)
+	}
+}
+
+// Review I3 (second part): reviving an edited slice must not break the document (13 slices, a dependency on a
+// slice the model dropped), or a paid round ends in bad_plan with no way out.
+func TestMergeKeepsRevivedSlicesWithinLimitsAndDependenciesValid(t *testing.T) {
+	prior := Doc{
+		Summary: "s",
+		Items:   []Item{{ID: "i1", Title: "t", Checked: true}},
+		Slices:  []Slice{{ID: "s1", Title: "mine", Instruction: "my words", Edited: true}},
+	}
+	next := Doc{Summary: "s", Items: []Item{{ID: "i1", Title: "t", Checked: true}}}
+	for i := 2; i <= 13; i++ { // twelve new slices from the model, the first depends on the dropped s1
+		s := Slice{ID: fmt.Sprintf("s%d", i), Title: "t", Instruction: "do it"}
+		if i == 2 {
+			s.DependsOn = []string{"s1"}
+		}
+		next.Slices = append(next.Slices, s)
+	}
+	got := MergeUserEdits(prior, next)
+	if err := ValidateDoc(got, nil); err != nil {
+		t.Fatalf("the merged document is invalid: %v", err)
+	}
+	if len(got.Slices) > MaxSlices {
+		t.Fatalf("%d slices", len(got.Slices))
+	}
+	found := false
+	for _, s := range got.Slices {
+		if s.ID == "s1" && s.Instruction == "my words" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the user's edited slice must survive: %+v", got.Slices)
+	}
+}

@@ -213,3 +213,60 @@ func TestPlanEventCap(t *testing.T) {
 		t.Fatalf("the oldest events were not the ones dropped: first = %q", evs[0].Detail)
 	}
 }
+
+// Review I2: a change computed from one document must not land on another (a save from a second tab in between).
+func TestTransitionPlanIfDocRefusesChangedDocument(t *testing.T) {
+	s, _ := planStore(t)
+	ctx := context.Background()
+	p := newPlan("p1", "alice")
+	p.Doc = `{"v":1}`
+	if err := s.CreatePlan(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	// another tab saved a new document
+	if err := s.TransitionPlan(ctx, "alice", "p1", PlanReviewing, PlanReviewing, func(x *Plan) { x.Doc = `{"v":2}` }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TransitionPlanIfDoc(ctx, "alice", "p1", PlanReviewing, PlanDrafting, `{"v":1}`, nil); !errors.Is(err, ErrPlanState) {
+		t.Fatalf("stale document: %v, want ErrPlanState", err)
+	}
+	if err := s.TransitionPlanIfDoc(ctx, "alice", "p1", PlanReviewing, PlanDrafting, `{"v":2}`, nil); err != nil {
+		t.Fatalf("current document: %v", err)
+	}
+}
+
+func TestApprovePlanIsOneTransactionOnTheSeenDocument(t *testing.T) {
+	s, _ := planStore(t)
+	ctx := context.Background()
+	p := newPlan("p1", "alice")
+	p.Doc = `{"v":1}`
+	if err := s.CreatePlan(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	rows := []PlanSlice{{PlanID: "p1", SliceID: "s1", Title: "t", Instruction: "i"}}
+	// the document changed after the rows were made: nothing is written
+	if err := s.ApprovePlan(ctx, "alice", "p1", `{"v":0}`, "h", rows); !errors.Is(err, ErrPlanState) {
+		t.Fatalf("stale approve: %v", err)
+	}
+	got, sl, _ := s.GetPlan(ctx, "alice", "p1")
+	if got.State != PlanReviewing || got.ApprovedHash != "" || len(sl) != 0 {
+		t.Fatalf("a refused approve wrote something: %s %q %d rows", got.State, got.ApprovedHash, len(sl))
+	}
+	if err := s.ApprovePlan(ctx, "alice", "p1", `{"v":1}`, "h", rows); err != nil {
+		t.Fatal(err)
+	}
+	got, sl, _ = s.GetPlan(ctx, "alice", "p1")
+	if got.State != PlanApproved || got.ApprovedHash != "h" || len(sl) != 1 {
+		t.Fatalf("approve: %s %q %d rows", got.State, got.ApprovedHash, len(sl))
+	}
+	if err := s.UnapprovePlan(ctx, "alice", "p1"); err != nil {
+		t.Fatal(err)
+	}
+	got, sl, _ = s.GetPlan(ctx, "alice", "p1")
+	if got.State != PlanReviewing || got.ApprovedHash != "" || len(sl) != 0 {
+		t.Fatalf("unapprove: %s %q %d rows", got.State, got.ApprovedHash, len(sl))
+	}
+	if err := s.UnapprovePlan(ctx, "alice", "p1"); !errors.Is(err, ErrPlanState) {
+		t.Fatalf("second unapprove: %v", err)
+	}
+}

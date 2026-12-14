@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -468,5 +469,49 @@ func TestPlanLedgerEventHasNoContent(t *testing.T) {
 		if strings.Contains(all, leak) {
 			t.Fatalf("the ledger holds content: %q", leak)
 		}
+	}
+}
+
+// Review I1: the AI call is paid for; if the browser leaves (the console aborts the fetch on navigation) the
+// result must still be saved, not dropped and left to the stale-drafting sweep.
+func TestPlanRoundResultSurvivesBrowserLeaving(t *testing.T) {
+	e := newPlanEnv(t, true)
+	pv := e.mustCreate(t, "")
+	c, b := e.do(t, "", "POST", "/api/v1/refine/preview", map[string]string{"repo": e.repo, "text": pv.Requirement})
+	var p previewOut
+	if c != 200 || json.Unmarshal(b, &p) != nil {
+		t.Fatalf("preview %d %s", c, b)
+	}
+	e.fb.planGate = make(chan struct{})
+	e.fb.planStarted = make(chan struct{}, 4)
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, "POST", "http://orchd/api/v1/plans/"+pv.ID+"/round", strings.NewReader(jsonBody(map[string]any{"selection_id": p.SelectionID})))
+	errc := make(chan error, 1)
+	go func() {
+		resp, err := e.client.Do(req)
+		if resp != nil {
+			resp.Body.Close()
+		}
+		errc <- err
+	}()
+	select {
+	case <-e.fb.planStarted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the round never reached the broker")
+	}
+	cancel() // the browser leaves
+	<-errc
+	time.Sleep(50 * time.Millisecond) // let the server see the cancellation
+	close(e.fb.planGate)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := e.get(t, "", pv.ID)
+		if got.State == "reviewing" && got.Round == 1 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("state %s round %d: the paid result was dropped", got.State, got.Round)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

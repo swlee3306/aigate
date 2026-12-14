@@ -391,13 +391,16 @@ func (h *handler) planCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	// From here the AI call is paid for: the rest runs to the end even if the browser leaves (the console aborts
+	// its fetch on navigation), or the result would be dropped and the plan left in drafting.
+	ctx = context.WithoutCancel(ctx)
 	h.planEvent(ctx, actor, id, "create", "drafting")
 	files := make([]plan.File, len(sel.Contents))
 	for i, f := range sel.Contents {
 		files[i] = plan.File{Path: f.Path, Content: f.Content}
 	}
 	// The call goes on even if the browser goes away (see refinePlan).
-	doc, usage, perr := planner.Plan(context.WithoutCancel(ctx), plan.Input{Repo: repo, Requirement: text, Selection: req.SelectionID, Files: files})
+	doc, usage, perr := planner.Plan(ctx, plan.Input{Repo: repo, Requirement: text, Selection: req.SelectionID, Files: files})
 	if perr == nil {
 		if enc, eerr := encodeDoc(doc); eerr == nil {
 			perr = h.st.TransitionPlan(ctx, actor, id, store.PlanDrafting, store.PlanReviewing, func(p *store.Plan) { p.Doc = enc })
@@ -584,7 +587,7 @@ func (h *handler) planRound(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	switch err := h.st.TransitionPlan(ctx, owner, p.ID, store.PlanReviewing, store.PlanDrafting, func(x *store.Plan) { x.Doc = saved }); {
+	switch err := h.st.TransitionPlanIfDoc(ctx, owner, p.ID, store.PlanReviewing, store.PlanDrafting, p.Doc, func(x *store.Plan) { x.Doc = saved }); {
 	case errors.Is(err, store.ErrPlanState):
 		h.refineLimit.refund(owner, slotAt) // another request got there first: no call, no cost
 		writeErr(w, errPlanState)
@@ -594,6 +597,7 @@ func (h *handler) planRound(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	ctx = context.WithoutCancel(ctx) // the lock is held and the call is paid for: finish even if the browser leaves
 	var answers []plandoc.Answer
 	for _, q := range doc.Questions {
 		if q.Answer != "" {
@@ -604,7 +608,7 @@ func (h *handler) planRound(w http.ResponseWriter, r *http.Request) {
 	for i, f := range sel.Contents {
 		files[i] = plan.File{Path: f.Path, Content: f.Content}
 	}
-	next, usage, perr := planner.Plan(context.WithoutCancel(ctx), plan.Input{Repo: p.Project, Requirement: p.Requirement,
+	next, usage, perr := planner.Plan(ctx, plan.Input{Repo: p.Project, Requirement: p.Requirement,
 		Selection: req.SelectionID, Files: files, Prior: doc, Answers: answers, Note: req.Note})
 	if perr == nil {
 		merged := plandoc.MergeUserEdits(*doc, next)
@@ -672,7 +676,7 @@ func (h *handler) planEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// an edit, not a state change: from and to are the same state
-	switch err := h.st.TransitionPlan(r.Context(), owner, p.ID, store.PlanReviewing, store.PlanReviewing, func(x *store.Plan) { x.Doc = enc }); {
+	switch err := h.st.TransitionPlanIfDoc(r.Context(), owner, p.ID, store.PlanReviewing, store.PlanReviewing, p.Doc, func(x *store.Plan) { x.Doc = enc }); {
 	case errors.Is(err, store.ErrPlanState):
 		writeErr(w, errPlanState)
 		return
@@ -735,21 +739,12 @@ func (h *handler) planApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	hash := plandoc.ApprovalHash(*doc, p.Class, p.Agent, p.Branch)
 	ctx := r.Context()
-	if err := h.st.ReplaceSlices(ctx, owner, p.ID, store.PlanReviewing, rows); err != nil {
+	// rows, hash and state are written together, and only if the stored document is still the one they were made from
+	if err := h.st.ApprovePlan(ctx, owner, p.ID, p.Doc, hash, rows); err != nil {
 		if errors.Is(err, store.ErrPlanState) {
 			writeErr(w, errPlanState)
 			return
 		}
-		writeErr(w, err)
-		return
-	}
-	switch err := h.st.TransitionPlan(ctx, owner, p.ID, store.PlanReviewing, store.PlanApproved, func(x *store.Plan) {
-		x.ApprovedHash, x.ApprovedBy = hash, owner
-	}); {
-	case errors.Is(err, store.ErrPlanState):
-		writeErr(w, errPlanState)
-		return
-	case err != nil:
 		writeErr(w, err)
 		return
 	}
@@ -768,9 +763,7 @@ func (h *handler) planUnapprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	switch err := h.st.TransitionPlan(ctx, owner, p.ID, store.PlanApproved, store.PlanReviewing, func(x *store.Plan) {
-		x.ApprovedHash, x.ApprovedBy = "", ""
-	}); {
+	switch err := h.st.UnapprovePlan(ctx, owner, p.ID); {
 	case errors.Is(err, store.ErrPlanState):
 		writeErr(w, errPlanState)
 		return
@@ -778,7 +771,6 @@ func (h *handler) planUnapprove(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	_ = h.st.ReplaceSlices(ctx, owner, p.ID, store.PlanReviewing, nil)
 	h.planEvent(ctx, owner, p.ID, "unapprove", "approved->reviewing")
 	h.recordPlan(owner, p.ID, store.PlanApproved, store.PlanReviewing, p.Round, plan.Usage{}, true)
 	h.writeView(w, ctx, owner, p.ID)

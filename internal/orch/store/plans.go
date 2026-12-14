@@ -184,6 +184,17 @@ func (s *Store) ListPlans(ctx context.Context, owner string) ([]Plan, error) {
 // in the same update; it runs only when the plan really is in `from`. A plan
 // that is missing, not the owner's, or in another state is ErrPlanState.
 func (s *Store) TransitionPlan(ctx context.Context, owner, id, from, to string, mut func(*Plan)) error {
+	return s.transitionPlan(ctx, owner, id, from, to, nil, mut)
+}
+
+// TransitionPlanIfDoc is TransitionPlan that also requires the stored document to be exactly expectDoc: the caller
+// computed its change from that document, and a save from another tab in between must not be overwritten (or
+// approved unseen). A different document is ErrPlanState.
+func (s *Store) TransitionPlanIfDoc(ctx context.Context, owner, id, from, to, expectDoc string, mut func(*Plan)) error {
+	return s.transitionPlan(ctx, owner, id, from, to, &expectDoc, mut)
+}
+
+func (s *Store) transitionPlan(ctx context.Context, owner, id, from, to string, expectDoc *string, mut func(*Plan)) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -196,6 +207,9 @@ func (s *Store) TransitionPlan(ctx context.Context, owner, id, from, to string, 
 	if err != nil {
 		return err
 	}
+	if expectDoc != nil && p.Doc != *expectDoc {
+		return ErrPlanState
+	}
 	p.State = to
 	if mut != nil {
 		mut(&p)
@@ -206,6 +220,59 @@ func (s *Store) TransitionPlan(ctx context.Context, owner, id, from, to string, 
 		WHERE id = ? AND owner = ? AND state = ?`,
 		p.State, p.Round, p.Doc, p.ApprovedHash, p.ApprovedBy, p.PausedReason, p.PausedKind, nanosOrZero(p.MergeWaitSince), s.nowNanos(),
 		id, owner, from)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrPlanState
+	}
+	return tx.Commit()
+}
+
+// ApprovePlan approves the owner's plan in ONE transaction: it must be reviewing with exactly the document
+// expectDoc (the one the slice rows and the hash were made from); the slice rows are replaced and the state and
+// hash are set together. Another document or state is ErrPlanState and nothing is written.
+func (s *Store) ApprovePlan(ctx context.Context, owner, id, expectDoc, hash string, sl []PlanSlice) error {
+	if err := s.transitionPlanWithSlices(ctx, owner, id, PlanReviewing, PlanApproved, &expectDoc, sl, func(p *Plan) {
+		p.ApprovedHash, p.ApprovedBy = hash, owner
+	}); err != nil {
+		return err
+	}
+	return nil
+}
+
+// UnapprovePlan returns an approved plan to reviewing and drops the hash and slice rows in ONE transaction.
+func (s *Store) UnapprovePlan(ctx context.Context, owner, id string) error {
+	return s.transitionPlanWithSlices(ctx, owner, id, PlanApproved, PlanReviewing, nil, nil, func(p *Plan) {
+		p.ApprovedHash, p.ApprovedBy = "", ""
+	})
+}
+
+func (s *Store) transitionPlanWithSlices(ctx context.Context, owner, id, from, to string, expectDoc *string, sl []PlanSlice, mut func(*Plan)) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	p, err := scanPlan(tx.QueryRowContext(ctx, `SELECT `+planCols+` FROM plans WHERE id = ? AND owner = ? AND state = ?`, id, owner, from))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrPlanState
+	}
+	if err != nil {
+		return err
+	}
+	if expectDoc != nil && p.Doc != *expectDoc {
+		return ErrPlanState
+	}
+	mut(&p)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM plan_slices WHERE plan_id = ?`, id); err != nil {
+		return err
+	}
+	if err := insertSlices(ctx, tx, id, sl); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE plans SET state = ?, approved_hash = ?, approved_by = ?, updated_at = ?
+		WHERE id = ? AND owner = ? AND state = ?`, to, p.ApprovedHash, p.ApprovedBy, s.nowNanos(), id, owner, from)
 	if err != nil {
 		return err
 	}
@@ -235,6 +302,13 @@ func (s *Store) ReplaceSlices(ctx context.Context, owner, id, expectState string
 	if _, err := tx.ExecContext(ctx, `DELETE FROM plan_slices WHERE plan_id = ?`, id); err != nil {
 		return err
 	}
+	if err := insertSlices(ctx, tx, id, sl); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertSlices(ctx context.Context, tx *sql.Tx, id string, sl []PlanSlice) error {
 	for _, x := range sl {
 		state := x.State
 		if state == "" {
@@ -252,7 +326,7 @@ func (s *Store) ReplaceSlices(ctx context.Context, owner, id, expectState string
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func b2i(b bool) int {

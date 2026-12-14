@@ -391,7 +391,8 @@ func MergeUserEdits(prior, next Doc) Doc {
 		out.Items = append(out.Items, x)
 	}
 	for _, p := range prior.Items {
-		if p.Edited && !have[p.ID] {
+		// a dropped item comes back when the user touched it: edited, unchecked ("do not do this") or commented
+		if (p.Edited || !p.Checked || p.Comment != "") && !have[p.ID] {
 			out.Items = append(out.Items, p)
 		}
 	}
@@ -424,6 +425,36 @@ func MergeUserEdits(prior, next Doc) Doc {
 	for _, p := range prior.Slices {
 		if p.Edited && !haveSl[p.ID] {
 			out.Slices = append(out.Slices, p)
+		}
+	}
+	// Reviving must not break the document: over the cap, the model's own new slices (never the user's, never
+	// ones that existed before) are cut from the end; a dependency on a slice that is gone is dropped.
+	for len(out.Slices) > MaxSlices {
+		cut := -1
+		for i := len(out.Slices) - 1; i >= 0; i-- {
+			if _, existed := pSl[out.Slices[i].ID]; !existed {
+				cut = i
+				break
+			}
+		}
+		if cut < 0 {
+			break
+		}
+		out.Slices = append(out.Slices[:cut:cut], out.Slices[cut+1:]...)
+	}
+	known := map[string]bool{}
+	for _, s := range out.Slices {
+		known[s.ID] = true
+	}
+	for i, s := range out.Slices {
+		var deps []string
+		for _, d := range s.DependsOn {
+			if known[d] {
+				deps = append(deps, d)
+			}
+		}
+		if len(deps) != len(s.DependsOn) {
+			out.Slices[i].DependsOn = deps
 		}
 	}
 	return out
