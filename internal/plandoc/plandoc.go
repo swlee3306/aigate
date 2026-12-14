@@ -166,10 +166,11 @@ type idAllocator struct {
 	known map[string]bool // ids that exist in the prior doc
 	seen  map[string]bool // ids already used by this response
 	next  map[byte]int
+	alias map[string]string // an id the model proposed for a NEW entry -> the id orchd gave it
 }
 
 func newAllocator(prior *Doc) *idAllocator {
-	a := &idAllocator{known: map[string]bool{}, seen: map[string]bool{}, next: map[byte]int{'i': 1, 'q': 1, 's': 1}}
+	a := &idAllocator{known: map[string]bool{}, seen: map[string]bool{}, alias: map[string]string{}, next: map[byte]int{'i': 1, 'q': 1, 's': 1}}
 	note := func(id string) {
 		a.known[id] = true
 		a.bump(id)
@@ -199,27 +200,51 @@ func (a *idAllocator) bump(id string) {
 }
 
 // resolve returns the id for an entry the model sent with id `got`: "" gets a
-// fresh id, a known id is kept, anything else (or a repeat) is refused.
+// fresh id, an id of the prior document is kept (once), and any other
+// well-formed id is only a PROPOSAL for a new entry: the model has to name a new
+// slice to let others depend on it, so the entry gets a fresh id and the
+// proposal is remembered (alias) to translate dependencies. A malformed id, one
+// of another kind, or a repeat is refused.
 func (a *idAllocator) resolve(prefix byte, got string) (string, error) {
-	if got == "" {
+	fresh := func() string {
 		id := fmt.Sprintf("%c%d", prefix, a.next[prefix])
 		a.next[prefix]++
 		a.seen[id] = true
-		return id, nil
+		return id
 	}
-	if got[0] != prefix || !a.known[got] {
-		return "", bad("unknown id %q", got)
+	if got == "" {
+		return fresh(), nil
 	}
-	if a.seen[got] {
+	if got[0] != prefix || !idRE[prefix].MatchString(got) {
+		return "", bad("malformed id %q", got)
+	}
+	if a.known[got] {
+		if a.seen[got] {
+			return "", bad("duplicate id %q", got)
+		}
+		a.seen[got] = true
+		return got, nil
+	}
+	if _, dup := a.alias[got]; dup {
 		return "", bad("duplicate id %q", got)
 	}
-	a.seen[got] = true
-	return got, nil
+	id := fresh()
+	a.alias[got] = id
+	return id, nil
+}
+
+// dep translates a dependency the model wrote: a proposed id becomes the id it was given, anything else is
+// kept as written (ValidateDoc refuses one that names no slice).
+func (a *idAllocator) dep(id string) string {
+	if to, ok := a.alias[id]; ok && !a.known[id] {
+		return to
+	}
+	return id
 }
 
 // ParseAIOutput strictly decodes the model's JSON into a Doc. prior (may be nil)
 // is the document the round started from: ids that exist there are kept, "" ids
-// get new numbers, any other id is refused. sent (may be nil to skip the check)
+// and other well-formed ids get new numbers (dependencies follow), a malformed id is refused. sent (may be nil to skip the check)
 // is the set of file paths the model was shown: a file outside it is refused.
 // New items start Checked. The result has passed every bound and the
 // dependency check (ErrCycle for a cycle).
@@ -261,6 +286,12 @@ func ParseAIOutput(rawJSON []byte, prior *Doc, sent map[string]bool) (Doc, error
 		}
 		out.Slices = append(out.Slices, Slice{ID: id, Title: x.Title, Instruction: x.Instruction, DependsOn: append([]string{}, x.DependsOn...),
 			EstFiles: x.EstFiles, EstLines: x.EstLines, Notes: x.Notes})
+	}
+	// dependencies are translated after every slice has its id (a slice may depend on one listed later)
+	for i := range out.Slices {
+		for j, d := range out.Slices[i].DependsOn {
+			out.Slices[i].DependsOn[j] = alloc.dep(d)
+		}
 	}
 	if err := ValidateDoc(out, sent); err != nil {
 		return Doc{}, err

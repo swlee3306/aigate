@@ -115,14 +115,15 @@ func TestPlanBadAIOutputIsBadPlan(t *testing.T) {
 	}
 	pre := `{"summary":"s","items":[],"questions":[],"out_of_scope":[],"slices":[`
 	bodies := map[string]string{
-		"cycle":         pre + slice("s1", `"s2"`) + "," + slice("s2", `"s1"`) + `]}`,
-		"13 slices":     pre + strings.Join(many, ",") + `]}`,
-		"unknown field": `{"summary":"s","items":[],"questions":[],"out_of_scope":[],"slices":[],"extra":1}`,
-		"no slices":     `{"summary":"s","items":[],"questions":[],"out_of_scope":[],"slices":[]}`,
-		"empty summary": `{"summary":"","items":[],"questions":[],"out_of_scope":[],"slices":[` + slice("", "") + `]}`,
-		"unknown id":    pre + slice("s9", "") + `]}`,
-		"not json":      `plain words`,
-		"file not sent": `{"summary":"s","items":[{"id":"","title":"t","description":"","files":["other.go"]}],"questions":[],"out_of_scope":[],"slices":[` + slice("", "") + `]}`,
+		"cycle":                          pre + slice("s1", `"s2"`) + "," + slice("s2", `"s1"`) + `]}`,
+		"13 slices":                      pre + strings.Join(many, ",") + `]}`,
+		"unknown field":                  `{"summary":"s","items":[],"questions":[],"out_of_scope":[],"slices":[],"extra":1}`,
+		"no slices":                      `{"summary":"s","items":[],"questions":[],"out_of_scope":[],"slices":[]}`,
+		"empty summary":                  `{"summary":"","items":[],"questions":[],"out_of_scope":[],"slices":[` + slice("", "") + `]}`,
+		"malformed id":                   pre + slice("x9", "") + `]}`,
+		"dependency on an unnamed slice": pre + slice("", `"s5"`) + `]}`,
+		"not json":                       `plain words`,
+		"file not sent":                  `{"summary":"s","items":[{"id":"","title":"t","description":"","files":["other.go"]}],"questions":[],"out_of_scope":[],"slices":[` + slice("", "") + `]}`,
 	}
 	for name, body := range bodies {
 		fake := newFakeHTTP(t, okHandler(body, 10, 10))

@@ -59,14 +59,41 @@ func TestParseKeepsKnownIDsAndAssignsNew(t *testing.T) {
 	}
 }
 
-func TestParseRejectsUnknownOrDuplicateID(t *testing.T) {
+func TestParseRejectsMalformedOrDuplicateID(t *testing.T) {
 	prior := &Doc{Items: []Item{{ID: "i1"}}}
-	unknown := `{"summary":"s","items":[{"id":"i9","title":"t","description":"","files":[]}],"questions":[],"out_of_scope":[],"slices":[]}`
+	malformed := `{"summary":"s","items":[{"id":"x9","title":"t","description":"","files":[]}],"questions":[],"out_of_scope":[],"slices":[]}`
+	wrongKind := `{"summary":"s","items":[],"questions":[{"id":"i1","text":"t"}],"out_of_scope":[],"slices":[]}`
 	dup := `{"summary":"s","items":[{"id":"i1","title":"t","description":"","files":[]},{"id":"i1","title":"u","description":"","files":[]}],"questions":[],"out_of_scope":[],"slices":[]}`
-	for name, in := range map[string]string{"unknown": unknown, "duplicate": dup} {
+	dupNew := `{"summary":"s","items":[{"id":"i7","title":"t","description":"","files":[]},{"id":"i7","title":"u","description":"","files":[]}],"questions":[],"out_of_scope":[],"slices":[]}`
+	for name, in := range map[string]string{"malformed": malformed, "wrong kind": wrongKind, "duplicate": dup, "duplicate proposal": dupNew} {
 		if _, err := ParseAIOutput(raw(in), prior, nil); err == nil {
 			t.Errorf("%s id accepted", name)
 		}
+	}
+}
+
+// Found on the real server (2026-12-14): the model names its NEW entries itself (q1, s1, s2...) because a new
+// slice must be nameable for others to depend on it. Those ids are proposals: orchd gives the entries its own ids
+// and translates the dependencies; a dependency on an id nobody proposed is still refused.
+func TestParseTreatsUnknownWellFormedIDsAsProposalsAndRemapsDependencies(t *testing.T) {
+	in := `{"summary":"s","items":[{"id":"i1","title":"t","description":"","files":[]}],"questions":[{"id":"q1","text":"q?"}],"out_of_scope":[],
+		"slices":[` + sl("s1", "") + `,` + sl("s7", `"s1","s9"`) + `,` + sl("s9", "") + `]}`
+	d, err := ParseAIOutput(raw(in), nil, nil)
+	if err != nil {
+		t.Fatalf("a first draft with model-chosen ids was refused: %v", err)
+	}
+	if d.Items[0].ID != "i1" || d.Questions[0].ID != "q1" {
+		t.Errorf("ids: %+v %+v", d.Items, d.Questions)
+	}
+	if d.Slices[0].ID != "s1" || d.Slices[1].ID != "s2" || d.Slices[2].ID != "s3" {
+		t.Fatalf("slice ids %s %s %s, want s1 s2 s3", d.Slices[0].ID, d.Slices[1].ID, d.Slices[2].ID)
+	}
+	if got := d.Slices[1].DependsOn; len(got) != 2 || got[0] != "s1" || got[1] != "s3" {
+		t.Errorf("dependencies not translated (s7 depends on s1 and the LATER s9 = s3): %v", got)
+	}
+	bad := `{"summary":"s","items":[],"questions":[],"out_of_scope":[],"slices":[` + sl("s1", `"s5"`) + `]}`
+	if _, err := ParseAIOutput(raw(bad), nil, nil); err == nil {
+		t.Errorf("a dependency on an id nobody proposed was accepted")
 	}
 }
 
