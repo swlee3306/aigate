@@ -35,6 +35,7 @@ const (
 	amNotOK          = "not_ok"            // the gate verdict is not ok
 	amApprovalHist   = "approval_history"  // the task or an ancestor needed a human approval once
 	amReviewIncomp   = "review_incomplete" // a reviewer did not post, or its warn count is unknown, or none ran
+	amNothingReview  = "nothing_to_review" // every reviewer found no diff to read (a deletion, rename or the like): a person looks
 	amReviewWarn     = "review_warn"       // a reviewer posted a warn
 	amTooLarge       = "too_large"         // over 5 files or 150 lines
 	amSizeUnknown    = "size_unknown"      // the change size could not be read (binary file included)
@@ -211,6 +212,18 @@ func (p *Provider) autoMergeDecide(ctx context.Context, t store.Task, iid int64,
 	}
 	if n < 1 || len(rs) != n {
 		return amReviewIncomp
+	}
+	// Nothing for the reviewers to read (a pure deletion, a rename, only binary
+	// files): their silence is not a failure, but nobody saw the change, so it goes
+	// to a person with a code that says so.
+	noDiff := true
+	for _, r := range rs {
+		if r.Code != "no_diff" {
+			noDiff = false
+		}
+	}
+	if noDiff {
+		return amNothingReview
 	}
 	warns := 0
 	for _, r := range rs {

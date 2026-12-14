@@ -107,6 +107,8 @@ func TestAutoMergeNeverAsksTheBrokerWhenAConditionFails(t *testing.T) {
 		{"one of two reviewers missing", nil, []reviewResult{posted(0)}, 2, "review_incomplete"},
 		{"a reviewer did not post", nil, []reviewResult{posted(0), {Reviewer: "claude", Code: "timeout"}}, 2, "review_incomplete"},
 		{"warn count unknown", nil, []reviewResult{{Reviewer: "openai", Code: reviewPosted}}, 1, "review_incomplete"},
+		{"every reviewer found no diff", nil, []reviewResult{{Reviewer: "openai", Code: "no_diff"}, {Reviewer: "claude", Code: "no_diff"}}, 2, "nothing_to_review"},
+		{"one reviewer found no diff, one posted", nil, []reviewResult{posted(0), {Reviewer: "claude", Code: "no_diff"}}, 2, "review_incomplete"},
 		{"one warn", nil, []reviewResult{posted(1)}, 1, "review_warn"},
 		{"a warn of the second reviewer", nil, append([]reviewResult(nil), two[0], reviewResult{Reviewer: "claude", Code: reviewPosted, Warns: 1, Known: true}), 2, "review_warn"},
 		{"six files", func(e *env, m *fakeMerger, tk *store.Task) { m.files = 6 }, []reviewResult{posted(0)}, 1, "too_large"},

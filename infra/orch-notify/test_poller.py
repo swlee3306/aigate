@@ -41,6 +41,11 @@ class PollerTest(unittest.TestCase):
             "[orch] film-cam 작업 #149이 자동 병합되었습니다.",
             "[orch] film-cam 작업 #150: 자동 병합을 하지 않았습니다(사유 코드 review_warn). 직접 확인해 주세요."])
 
+    def test_auto_merge_nothing_to_review_has_its_own_sentence(self):
+        s = Sender(); st = {"seen": [], "sent": []}
+        poller.process([{"ts": "2026-12-14T02:16:21Z", "type": "auto_merge", "task": 154, "code": "nothing_to_review", "repo": "film-cam"}], st, s, 1, NOLOG)
+        self.assertEqual(s.texts, ["[orch] film-cam 작업 #154: 리뷰할 변경이 없어(삭제·이름 변경 등) 자동 병합을 하지 않았습니다. 직접 확인해 주세요."])
+
     def test_auto_merge_unknown_code_or_type_dropped_and_keys_differ(self):
         base = {"ts": "2026-12-13T01:02:03Z", "task": 149, "repo": "film-cam"}
         self.assertIsNone(poller.render({**base, "type": "auto_merge", "code": "accepted"}))      # a revise code, not a merge code

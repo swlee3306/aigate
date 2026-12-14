@@ -31,7 +31,9 @@ TEMPLATES = {
 # fixed sentence naming the code (only these codes are ever rendered).
 MERGE_OK = "[orch] {repo} 작업 #{task}이 자동 병합되었습니다."
 MERGE_NOT = "[orch] {repo} 작업 #{task}: 자동 병합을 하지 않았습니다(사유 코드 {code}). 직접 확인해 주세요."
+MERGE_NOTHING = "[orch] {repo} 작업 #{task}: 리뷰할 변경이 없어(삭제·이름 변경 등) 자동 병합을 하지 않았습니다. 직접 확인해 주세요."
 MERGE_CODES = frozenset([
+    "nothing_to_review",
     "not_ok", "approval_history", "review_incomplete", "review_warn", "too_large", "size_unknown",
     "check_failed", "unsupported", "linked_task", "internal_error", "switch_off", "cap_reached", "not_open", "draft",
     "sha_mismatch", "not_mergeable", "forbidden", "api_error", "unknown", "bad_request", "registry_unavailable",
@@ -59,7 +61,8 @@ def render(ev):
     code = ev.get("code")
     kind = ev.get("type", "auto_revise")
     if kind == "auto_merge":
-        tpl = MERGE_OK if code == "merged" else MERGE_NOT if code in MERGE_CODES else None
+        tpl = (MERGE_OK if code == "merged" else MERGE_NOTHING if code == "nothing_to_review"
+               else MERGE_NOT if code in MERGE_CODES else None)
     elif kind == "auto_revise":
         tpl = TEMPLATES.get(code) if isinstance(code, str) else None
     else:
