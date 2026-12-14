@@ -447,3 +447,39 @@ func TestChainDoesNotTouchPlansThatAreNotRunning(t *testing.T) {
 		t.Fatal("a paused plan submitted a task")
 	}
 }
+
+// Final review C2: a task that just became done has no PR recorded for a moment; that is not "no_pr".
+func TestChainWaitsWhilePRIsBeingCreated(t *testing.T) {
+	e := newChainEnv(t)
+	e.startPlan(t, "p_0000000000000001", 2)
+	e.tick()
+	task := e.taskOf(t, "p_0000000000000001", "s1")
+	e.finishTask(t, task, store.StateDone, 0) // done, MRState still empty
+	e.tick()
+	p, sl := e.plan(t, "p_0000000000000001")
+	if p.State != store.PlanRunning || sliceState(sl, "s1") != store.SliceSubmitted {
+		t.Fatalf("paused too early: plan %s %q, s1 %s", p.State, p.PausedReason, sliceState(sl, "s1"))
+	}
+	// the PR shows up: the chain records it
+	if err := e.st.SetMR(context.Background(), task, "orch/x", 71, "https://example.test/pull/1", store.MRCreated, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	_, sl = e.plan(t, "p_0000000000000001")
+	if sliceState(sl, "s1") != store.SliceWaitingMerge {
+		t.Fatalf("s1 %s, want waiting_merge", sliceState(sl, "s1"))
+	}
+}
+
+func TestChainPausesNoPRAfterSettleWindow(t *testing.T) {
+	e := newChainEnv(t)
+	e.startPlan(t, "p_0000000000000001", 2)
+	e.tick()
+	e.finishTask(t, e.taskOf(t, "p_0000000000000001", "s1"), store.StateDone, 0)
+	e.clk.set(10 * 60 * 1e9)
+	e.tick()
+	p, _ := e.plan(t, "p_0000000000000001")
+	if p.State != store.PlanPaused || p.PausedReason != "no_pr" {
+		t.Fatalf("plan %s %q, want paused no_pr", p.State, p.PausedReason)
+	}
+}

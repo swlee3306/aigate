@@ -50,6 +50,9 @@ type TaskView struct {
 	State   store.State
 	MRState string
 	MRIID   int64
+	// Settling: the task became done a moment ago and its PR is not recorded yet (the PR is made after the
+	// transition); wait instead of calling it no_pr.
+	Settling bool
 }
 
 // Facts is everything Decide reads.
@@ -103,6 +106,9 @@ func decideSubmitted(f Facts, s SliceView) Action {
 	case store.StateDone:
 		if t.MRState == store.MRCreated && t.MRIID > 0 {
 			return Action{Kind: RecordPR, Slice: s.ID, PRIID: t.MRIID}
+		}
+		if t.Settling && t.MRState == "" {
+			return Action{Kind: Noop}
 		}
 		return pause(s.ID, "no_pr", store.PausedFailure)
 	case store.StateFailed, store.StateNeedsApproval, store.StateCancelled, store.StateError:

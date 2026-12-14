@@ -171,12 +171,19 @@ func (h *handler) chainFollow(ctx context.Context, planID, sliceID string, id in
 	return cur
 }
 
+// chainSettle is how long a done task may lack its PR record before the chain calls it no_pr.
+const chainSettle = 2 * time.Minute
+
 func (h *handler) chainTaskView(ctx context.Context, id int64) plan.TaskView {
 	t, err := h.st.GetTask(ctx, id)
 	if err != nil {
 		return plan.TaskView{}
 	}
 	v := plan.TaskView{Exists: true, State: t.State, MRState: t.MRState, MRIID: t.MRIID}
+	// A done task whose PR is not recorded yet is still being finished (the PR is made after the transition).
+	if t.State == store.StateDone && t.MRState == "" && h.clock().Sub(t.UpdatedAt) < chainSettle {
+		v.Settling = true
+	}
 	// A failed task the automatic revise has not answered yet still counts as running for a short while.
 	if t.State == store.StateFailed && h.chain.successor != nil && h.clock().Sub(t.UpdatedAt) < h.chainGrace() {
 		v.State = store.StateVerifying

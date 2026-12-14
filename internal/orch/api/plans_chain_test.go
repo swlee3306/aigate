@@ -378,3 +378,29 @@ func TestPlanListShowsSliceProgress(t *testing.T) {
 		t.Fatalf("progress = %d/%d, want 1/3", got.SlicesDone, got.SlicesTotal)
 	}
 }
+
+// Final review C1: unapproving an approved plan whose slices already ran must not wipe them.
+func TestUnapproveApprovedKeepsProgressedSlices(t *testing.T) {
+	e := newChainEnv(t)
+	e.startPlan(t, "p_0000000000000001", 3)
+	e.tick()
+	e.finishTask(t, e.taskOf(t, "p_0000000000000001", "s1"), store.StateDone, 71)
+	e.tick()
+	e.mu.Lock()
+	e.pr[71] = "merged"
+	e.mu.Unlock()
+	e.clk.set(2 * 60 * 1e9)
+	e.tick()
+	e.post(t, "p_0000000000000001", "/pause", nil)
+	e.post(t, "p_0000000000000001", "/unapprove", nil) // paused -> reviewing, rows kept
+	if err := e.st.TransitionPlan(context.Background(), chainOwner, "p_0000000000000001", store.PlanReviewing, store.PlanApproved, nil); err != nil {
+		t.Fatal(err)
+	}
+	if c, b := e.post(t, "p_0000000000000001", "/unapprove", nil); c != 200 {
+		t.Fatalf("unapprove = %d %s", c, b)
+	}
+	_, sl := e.plan(t, "p_0000000000000001")
+	if sliceState(sl, "s1") != store.SliceMerged || sliceState(sl, "s2") != store.SliceSubmitted {
+		t.Fatalf("progressed rows lost: s1 %q s2 %q", sliceState(sl, "s1"), sliceState(sl, "s2"))
+	}
+}

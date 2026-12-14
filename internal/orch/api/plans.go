@@ -785,7 +785,7 @@ func (h *handler) planApprove(w http.ResponseWriter, r *http.Request) {
 
 // planUnapprove is POST /api/v1/plans/{id}/unapprove: back to reviewing, the fixed hash and slice rows dropped.
 func (h *handler) planUnapprove(w http.ResponseWriter, r *http.Request) {
-	p, _, owner, ok := h.loadPlan(w, r)
+	p, rows, owner, ok := h.loadPlan(w, r)
 	if !ok {
 		return
 	}
@@ -793,9 +793,17 @@ func (h *handler) planUnapprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if p.State == store.PlanPaused {
+	keep := p.State == store.PlanPaused
+	if p.State == store.PlanApproved { // an approved plan whose slices already ran keeps them too
+		for _, x := range rows {
+			if x.State != store.SliceWaiting && x.State != store.SliceCancelled {
+				keep = true
+			}
+		}
+	}
+	if keep {
 		// docs/75: "edit" of a paused chain keeps the rows of the slices that already ran.
-		err := h.st.TransitionPlan(ctx, owner, p.ID, store.PlanPaused, store.PlanReviewing, func(x *store.Plan) {
+		err := h.st.TransitionPlan(ctx, owner, p.ID, p.State, store.PlanReviewing, func(x *store.Plan) {
 			x.ApprovedHash, x.ApprovedBy, x.PausedReason, x.PausedKind = "", "", "", ""
 		})
 		if errors.Is(err, store.ErrPlanState) {
@@ -805,8 +813,8 @@ func (h *handler) planUnapprove(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
-		h.planEvent(ctx, owner, p.ID, "unapprove", "paused->reviewing")
-		h.recordPlan(owner, p.ID, store.PlanPaused, store.PlanReviewing, p.Round, plan.Usage{}, true)
+		h.planEvent(ctx, owner, p.ID, "unapprove", p.State+"->reviewing")
+		h.recordPlan(owner, p.ID, p.State, store.PlanReviewing, p.Round, plan.Usage{}, true)
 		h.writeView(w, ctx, owner, p.ID)
 		return
 	}
