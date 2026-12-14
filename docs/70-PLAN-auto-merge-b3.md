@@ -135,3 +135,18 @@
 - 일회용 비공개 저장소 `swlee3306/orch-merge-test-b3`(gh의 사용자 본인 계정으로 생성, **시험이 끝나면 삭제한다**). `main`에 README 하나, 브랜치 `orch/9001`에 파일 하나(+1줄), 일반(non-draft) PR #1, head `5c5ad59d27a9707deaf31afba7ed6e4a1e6b08bf`.
 - 이 시험은 오케스트레이터의 에이전트 단계를 거치지 않고 **broker 쪽 절반**(토큰의 병합 권한, sha 고정, 스위치, 상한, 크기 확인)을 `merge_pr`를 직접 불러 확인한다. orchd 쪽 평가는 단위 시험으로 고정했고, 전체 흐름은 첫 실제 작업에서 확인한다.
 - 필요한 사용자 조작: 콘솔에서 이 저장소를 `swlee3306-github` 제공자로 프로젝트에 연결하고 `자동 병합`을 패스키로 켠다.
+
+## 병합 권한 시험 결과 (2026-12-14 10:33 KST, 서버 broker 직접 호출)
+
+사용자가 콘솔에서 `swlee3306/orch-merge-test-b3`를 `swlee3306-github`에 연결하고 자동 병합을 켰다(등록부에서 시험 프로젝트만 `merge_on_pass:true`, film-cam은 필드 없음 = 꺼짐을 확인).
+
+| 호출 | 결과 |
+|---|---|
+| 틀린 sha로 `merge_pr` | `sha_mismatch`, PR 그대로 OPEN |
+| 올바른 sha(`5c5ad59d…`)로 `merge_pr` | **`merged`**: GitHub에서 PR #1 MERGED, `main`에 "Merge pull request #1 from swlee3306/orch/9001" 병합 커밋 |
+| 같은 PR로 다시 `merge_pr` | `not_open` |
+
+- **broker 토큰(`…xxxx`)은 병합 권한이 있다**(권한을 늘릴 일 없음).
+- broker 로그에는 `op=merge_pr ok` 줄만 남고 토큰 문자열·sha는 없다.
+- 확인하지 못한 것: 스위치를 끈 뒤의 거부(`switch_off`, 단위 시험으로만 확인), 하루 상한과 `too_large`(단위 시험), orchd 평가를 포함한 전체 흐름(첫 실제 작업에서 확인), `auto_merge` DM 수신.
+- 정리 필요: 시험 저장소 삭제(gh 토큰에 `delete_repo` 범위가 없어 사용자가 GitHub에서 삭제하거나 `gh auth refresh -s delete_repo` 후 삭제), 콘솔에서 시험 프로젝트 제거.
