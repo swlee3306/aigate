@@ -224,10 +224,10 @@ export async function planDocView(ctx) {
       const pr = safeInt(x.pr_iid);
       return (i + 1) + ' ' + SLICE_MARK[st] + ' ' + SLICE_STATE_TEXT[st] + (pr ? ' #' + pr : '') + (task && st === 'submitted' ? ' 작업 #' + task : '');
     });
-    const out = [el('h2', {}, '진행'), el('p', { class: 'lead', role: 'status', id: 'pv-chain' }, chips.join(' · '))];
+    const out = [el('p', { class: 'lead', role: 'status', id: 'pv-chain' }, chips.join(' · '))];
     const taskLinks = rows.filter((x) => safeInt(x.task_id) > 0 && x.state !== 'waiting');
     if (taskLinks.length) {
-      out.push(el('p', { class: 'ui-sub' }, taskLinks.map((x) => el('a', { href: '#/tasks/' + safeInt(x.task_id), class: 'btn' }, '조각 ' + str(x.id) + ' 작업 #' + safeInt(x.task_id)))));
+      out.push(el('div', { class: 'ui-actions' }, taskLinks.map((x) => el('a', { href: '#/tasks/' + safeInt(x.task_id), class: 'btn' }, '조각 ' + str(x.id) + ' 작업 #' + safeInt(x.task_id)))));
     }
     if (v.state === 'paused') {
       const kind = has(PAUSED_KIND_TEXT, v.paused_kind) ? PAUSED_KIND_TEXT[v.paused_kind] : '멈춤';
@@ -241,7 +241,7 @@ export async function planDocView(ctx) {
         out.push(el('div', { class: 'ui-actions' }, [retry, skip]));
       }
     }
-    return out;
+    return [section('진행', out)];
   }
 
   const onCancel = () => {
@@ -376,7 +376,7 @@ export async function planDocView(ctx) {
         btn.addEventListener('click', () => toggleSentence(x.id, box, btn));
         cards.push(el('div', { class: 'plan-item' }, [
           el('p', {}, [el('strong', {}, show(x.id, 8) + ' · ' + show(x.title, L.sliceTitle))]),
-          hint(sizeText(z) + (has(x, 'state') && str(x.state) ? ' · ' + inline(x.state, 20) : '')),
+          hint(sizeText(z) + (has(x, 'state') && has(SLICE_STATE_TEXT, x.state) ? ' · ' + SLICE_STATE_TEXT[x.state] : '')),
           z.large ? el('p', { class: 'lead', role: 'status' }, '큰 조각입니다.') : null,
           btn, box,
         ]));
@@ -417,8 +417,8 @@ export async function planDocView(ctx) {
         h.noteArea = area('pv-note', S.note, L.note, (x) => { S.note = x; });
         body.push(section('다음 다듬기에 전하는 말', [field('pv-note', '선택 사항', h.noteArea)]));
       } else {
-        if (oos.length) body.push(section('이번에 하지 않을 것', [el('ul', { class: 'plan-oos' }, oos.map((o) => el('li', {}, show(o, 200))))]));
         if (['approved', 'running', 'paused', 'done', 'cancelled'].includes(state)) body.push(...chainBlock(v));
+        if (oos.length) body.push(section('이번에 하지 않을 것', [el('ul', { class: 'plan-oos' }, oos.map((o) => el('li', {}, show(o, 200))))]));
         body.push(...readOnlyBlocks(v));
       }
     }
