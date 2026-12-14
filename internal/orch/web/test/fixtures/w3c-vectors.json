@@ -354,7 +354,7 @@
         "web_url": "http://192.168.0.100:18082"
       },
       "canonical": "{\"action\":\"set_provider\",\"fields\":{\"base_url\":\"http://100.64.0.10:18082\",\"kind\":\"gitlab\",\"ssh_url\":\"ssh://git@100.64.0.10\",\"token_ref\":\"gitlab-main\",\"web_url\":\"http://192.168.0.100:18082\"},\"subject\":\"example-group-gitlab\"}",
-      "change": "37c9fe2082a435e7a5f7222f3b6b1c0f9f3e4e90efc8a4c8904ddb59a1b56f56"
+      "change": "7b7d7ecaf0e3f26e4ec2875f90d62cbf84c5e95ce5b8e778ed10e06cd1d8e548"
     },
     {
       "name": "set_provider web_url https port",
