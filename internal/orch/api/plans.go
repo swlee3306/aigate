@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"strconv"
 	"time"
 	"unicode/utf8"
 
@@ -39,16 +40,17 @@ const (
 )
 
 var (
-	errPlanDisabled   = apiErr(http.StatusForbidden, "plan_disabled", "계획 기능이 꺼져 있습니다. 관리자가 정책에서 plan을 허용해야 합니다")
-	errPlanNotFound   = apiErr(http.StatusNotFound, "plan_not_found", "계획서를 찾을 수 없습니다")
-	errSliceNotFound  = apiErr(http.StatusNotFound, "slice_not_found", "조각을 찾을 수 없습니다")
-	errPlanState      = apiErr(http.StatusConflict, "plan_state", "지금 상태에서는 할 수 없는 동작입니다. 화면을 새로 고쳐 확인하세요")
-	errPlanRoundLimit = apiErr(http.StatusConflict, "plan_round_limit", "다듬기는 최대 6번까지 할 수 있습니다")
-	errPlanCap        = apiErr(http.StatusConflict, "plan_cap", "끝나지 않은 계획서가 너무 많습니다(30개). 쓰지 않는 것을 취소하세요")
-	errPlanBadEdit    = apiErr(http.StatusBadRequest, "bad_request", "수정 내용이 올바르지 않습니다(없는 항목, 너무 긴 글, 순환하는 선행 관계 등)")
-	errPlanBadParams  = apiErr(http.StatusBadRequest, "bad_request", "계획서 설정(class, agent, branch)이 올바르지 않습니다")
-	errPlanNotReady   = apiErr(http.StatusConflict, "plan_not_ready", "조각이 없는 계획서는 승인할 수 없습니다")
-	errPlanRate       = apiErr(http.StatusTooManyRequests, "plan_rate_limited", "계획서 변경이 너무 잦습니다. 잠시 후 다시 시도하세요")
+	errPlanDisabled    = apiErr(http.StatusForbidden, "plan_disabled", "계획 기능이 꺼져 있습니다. 관리자가 정책에서 plan을 허용해야 합니다")
+	errPlanNotFound    = apiErr(http.StatusNotFound, "plan_not_found", "계획서를 찾을 수 없습니다")
+	errPlanLockedSlice = apiErr(http.StatusConflict, "plan_locked_slice", "이미 진행된 조각은 바꾸거나 지울 수 없습니다. 아직 시작하지 않은 조각만 수정하세요")
+	errSliceNotFound   = apiErr(http.StatusNotFound, "slice_not_found", "조각을 찾을 수 없습니다")
+	errPlanState       = apiErr(http.StatusConflict, "plan_state", "지금 상태에서는 할 수 없는 동작입니다. 화면을 새로 고쳐 확인하세요")
+	errPlanRoundLimit  = apiErr(http.StatusConflict, "plan_round_limit", "다듬기는 최대 6번까지 할 수 있습니다")
+	errPlanCap         = apiErr(http.StatusConflict, "plan_cap", "끝나지 않은 계획서가 너무 많습니다(30개). 쓰지 않는 것을 취소하세요")
+	errPlanBadEdit     = apiErr(http.StatusBadRequest, "bad_request", "수정 내용이 올바르지 않습니다(없는 항목, 너무 긴 글, 순환하는 선행 관계 등)")
+	errPlanBadParams   = apiErr(http.StatusBadRequest, "bad_request", "계획서 설정(class, agent, branch)이 올바르지 않습니다")
+	errPlanNotReady    = apiErr(http.StatusConflict, "plan_not_ready", "조각이 없는 계획서는 승인할 수 없습니다")
+	errPlanRate        = apiErr(http.StatusTooManyRequests, "plan_rate_limited", "계획서 변경이 너무 잦습니다. 잠시 후 다시 시도하세요")
 )
 
 var (
@@ -66,6 +68,10 @@ type planSliceView struct {
 	EstLines  int      `json:"est_lines"`
 	Large     bool     `json:"large"`
 	State     string   `json:"state"`
+	// docs/75: where the slice stands in the chain (numbers only).
+	TaskID   int64 `json:"task_id"`
+	PRIID    int64 `json:"pr_iid"`
+	Attempts int   `json:"attempts"`
 }
 
 type planEventView struct {
@@ -76,22 +82,26 @@ type planEventView struct {
 }
 
 type planView struct {
-	ID           string          `json:"id"`
-	Project      string          `json:"project"`
-	Branch       string          `json:"branch"`
-	Class        string          `json:"class"`
-	Agent        string          `json:"agent"`
-	Requirement  string          `json:"requirement"`
-	State        string          `json:"state"`
-	AIMode       string          `json:"ai_mode"`
-	Round        int             `json:"round"`
-	MaxRounds    int             `json:"max_rounds"`
-	Doc          *plandoc.Doc    `json:"doc"`
-	ApprovedHash string          `json:"approved_hash"`
-	Slices       []planSliceView `json:"slices"`
-	Events       []planEventView `json:"events"`
-	CreatedAt    string          `json:"created_at"`
-	UpdatedAt    string          `json:"updated_at"`
+	ID           string       `json:"id"`
+	Project      string       `json:"project"`
+	Branch       string       `json:"branch"`
+	Class        string       `json:"class"`
+	Agent        string       `json:"agent"`
+	Requirement  string       `json:"requirement"`
+	State        string       `json:"state"`
+	AIMode       string       `json:"ai_mode"`
+	Round        int          `json:"round"`
+	MaxRounds    int          `json:"max_rounds"`
+	Doc          *plandoc.Doc `json:"doc"`
+	ApprovedHash string       `json:"approved_hash"`
+	// docs/75: why a paused plan is paused (fixed codes) and since when a slice has waited for its merge.
+	PausedReason   string          `json:"paused_reason"`
+	PausedKind     string          `json:"paused_kind"`
+	MergeWaitSince string          `json:"merge_wait_since"`
+	Slices         []planSliceView `json:"slices"`
+	Events         []planEventView `json:"events"`
+	CreatedAt      string          `json:"created_at"`
+	UpdatedAt      string          `json:"updated_at"`
 }
 
 type planListItem struct {
@@ -160,6 +170,10 @@ func (h *handler) viewOf(ctx context.Context, p store.Plan, sl []store.PlanSlice
 		State: p.State, AIMode: p.AIMode, Round: p.Round, MaxRounds: plandoc.MaxRounds, Doc: doc, ApprovedHash: p.ApprovedHash,
 		Slices: []planSliceView{}, Events: []planEventView{},
 		CreatedAt: p.CreatedAt.Format(time.RFC3339), UpdatedAt: p.UpdatedAt.Format(time.RFC3339)}
+	v.PausedReason, v.PausedKind = p.PausedReason, p.PausedKind
+	if !p.MergeWaitSince.IsZero() {
+		v.MergeWaitSince = p.MergeWaitSince.Format(time.RFC3339)
+	}
 	if p.ApprovedHash != "" {
 		for _, s := range sl {
 			var deps []string
@@ -167,8 +181,10 @@ func (h *handler) viewOf(ctx context.Context, p store.Plan, sl []store.PlanSlice
 			if deps == nil {
 				deps = []string{}
 			}
+			tid, _ := strconv.ParseInt(s.TaskID, 10, 64)
 			v.Slices = append(v.Slices, planSliceView{ID: s.SliceID, Title: s.Title, Ord: s.Ord, DependsOn: deps,
-				EstFiles: s.EstFiles, EstLines: s.EstLines, Large: s.Large, State: s.State})
+				EstFiles: s.EstFiles, EstLines: s.EstLines, Large: s.Large, State: s.State,
+				TaskID: tid, PRIID: s.PRIID, Attempts: s.Attempts})
 		}
 	}
 	evs, err := h.st.PlanEvents(ctx, p.Owner, p.ID)
@@ -696,7 +712,7 @@ func hashText(s string) string {
 // planApprove is POST /api/v1/plans/{id}/approve: the slice list is fixed (in
 // execution order) and its hash recorded; the plan is then read-only until it is unapproved.
 func (h *handler) planApprove(w http.ResponseWriter, r *http.Request) {
-	p, _, owner, ok := h.loadPlan(w, r)
+	p, old, owner, ok := h.loadPlan(w, r)
 	if !ok {
 		return
 	}
@@ -737,6 +753,12 @@ func (h *handler) planApprove(w http.ResponseWriter, r *http.Request) {
 			InstructionHash: hashText(s.Instruction), DependsOn: string(deps), EstFiles: s.EstFiles, EstLines: s.EstLines,
 			Large: large[id], UserEdited: s.Edited, State: "waiting"})
 	}
+	// A plan reopened from paused still holds the rows of the slices that already ran: those are kept as they are,
+	// and the document may not change or drop them (docs/75 T5).
+	if rows, ok = keepProgressedSlices(old, rows); !ok {
+		writeErr(w, errPlanLockedSlice)
+		return
+	}
 	hash := plandoc.ApprovalHash(*doc, p.Class, p.Agent, p.Branch)
 	ctx := r.Context()
 	// rows, hash and state are written together, and only if the stored document is still the one they were made from
@@ -763,6 +785,23 @@ func (h *handler) planUnapprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if p.State == store.PlanPaused {
+		// docs/75: "edit" of a paused chain keeps the rows of the slices that already ran.
+		err := h.st.TransitionPlan(ctx, owner, p.ID, store.PlanPaused, store.PlanReviewing, func(x *store.Plan) {
+			x.ApprovedHash, x.ApprovedBy, x.PausedReason, x.PausedKind = "", "", "", ""
+		})
+		if errors.Is(err, store.ErrPlanState) {
+			writeErr(w, errPlanState)
+			return
+		} else if err != nil {
+			writeErr(w, err)
+			return
+		}
+		h.planEvent(ctx, owner, p.ID, "unapprove", "paused->reviewing")
+		h.recordPlan(owner, p.ID, store.PlanPaused, store.PlanReviewing, p.Round, plan.Usage{}, true)
+		h.writeView(w, ctx, owner, p.ID)
+		return
+	}
 	switch err := h.st.UnapprovePlan(ctx, owner, p.ID); {
 	case errors.Is(err, store.ErrPlanState):
 		writeErr(w, errPlanState)
@@ -798,6 +837,7 @@ func (h *handler) planCancel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	h.cancelIdleSlices(ctx, p.ID)
 	h.planEvent(ctx, owner, p.ID, "cancel", p.State+"->cancelled")
 	h.recordPlan(owner, p.ID, p.State, store.PlanCancelled, p.Round, plan.Usage{}, true)
 	h.writeView(w, ctx, owner, p.ID)

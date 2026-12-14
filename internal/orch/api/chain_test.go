@@ -16,6 +16,9 @@ import (
 
 // docs/75 T4: the chain executor, driven tick by tick with fake pr_state / sync / successor and a real SQLite store.
 
+// chainOwner is the actor of token principal "alice" (so the API tests can use it).
+const chainOwner = "token:alice"
+
 type chainEnv struct {
 	*planEnv
 	mu      sync.Mutex
@@ -83,18 +86,19 @@ func (e *chainEnv) startPlan(t *testing.T, id string, n int) {
 		}
 		title := "Slice " + sid
 		doc.Slices = append(doc.Slices, plandoc.Slice{ID: sid, Title: title, Instruction: "do " + sid + " now", DependsOn: deps})
-		rows = append(rows, store.PlanSlice{SliceID: sid, Ord: i, Title: title, Instruction: "do " + sid + " now", DependsOn: depJSON})
+		rows = append(rows, store.PlanSlice{SliceID: sid, Ord: i, Title: title, Instruction: "do " + sid + " now",
+			InstructionHash: hashText("do " + sid + " now"), DependsOn: depJSON})
 	}
 	b, _ := json.Marshal(doc)
-	p := store.Plan{ID: id, Owner: "u", Project: e.repo, Branch: e.branch, Class: "registered", Agent: "claude",
+	p := store.Plan{ID: id, Owner: chainOwner, Project: e.repo, Branch: e.branch, Class: "registered", Agent: "claude",
 		Requirement: "idea", State: store.PlanApproved, AIMode: "api", Doc: string(b), ApprovedHash: "h"}
 	if err := e.st.CreatePlan(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.st.ReplaceSlices(ctx, "u", id, store.PlanApproved, rows); err != nil {
+	if err := e.st.ReplaceSlices(ctx, chainOwner, id, store.PlanApproved, rows); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.st.StartPlan(ctx, "u", id); err != nil {
+	if err := e.st.StartPlan(ctx, chainOwner, id); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -103,7 +107,7 @@ func (e *chainEnv) tick() { e.h.chainTick(context.Background()) }
 
 func (e *chainEnv) plan(t *testing.T, id string) (store.Plan, []store.PlanSlice) {
 	t.Helper()
-	p, sl, err := e.st.GetPlan(context.Background(), "u", id)
+	p, sl, err := e.st.GetPlan(context.Background(), chainOwner, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,16 +160,16 @@ func sliceState(sl []store.PlanSlice, sid string) string {
 
 func TestChainSubmitsFirstSliceAfterSync(t *testing.T) {
 	e := newChainEnv(t)
-	e.startPlan(t, "p_1", 2)
+	e.startPlan(t, "p_0000000000000001", 2)
 	e.tick()
-	p, sl := e.plan(t, "p_1")
+	p, sl := e.plan(t, "p_0000000000000001")
 	if p.State != store.PlanRunning || sliceState(sl, "s1") != store.SliceSubmitted || sliceState(sl, "s2") != store.SliceWaiting {
 		t.Fatalf("after one tick: plan %s, slices %+v", p.State, sl)
 	}
 	if e.syncs != 1 {
 		t.Fatalf("syncs = %d, want 1", e.syncs)
 	}
-	tk, err := e.st.GetTask(context.Background(), e.taskOf(t, "p_1", "s1"))
+	tk, err := e.st.GetTask(context.Background(), e.taskOf(t, "p_0000000000000001", "s1"))
 	if err != nil || !strings.Contains(tk.Prompt, "do s1 now") || tk.Repo != e.repo || tk.Class != "registered" || tk.Agent != "claude" {
 		t.Fatalf("task = %+v, %v", tk, err)
 	}
@@ -180,10 +184,10 @@ func TestChainSubmitsFirstSliceAfterSync(t *testing.T) {
 
 func TestChainRunsSlicesInOrderAndFinishes(t *testing.T) {
 	e := newChainEnv(t)
-	e.startPlan(t, "p_1", 3)
+	e.startPlan(t, "p_0000000000000001", 3)
 	for i, sid := range []string{"s1", "s2", "s3"} {
 		e.tick()
-		_, sl := e.plan(t, "p_1")
+		_, sl := e.plan(t, "p_0000000000000001")
 		if sliceState(sl, sid) != store.SliceSubmitted {
 			t.Fatalf("round %d: %s = %s, want submitted (%+v)", i, sid, sliceState(sl, sid), sl)
 		}
@@ -192,10 +196,10 @@ func TestChainRunsSlicesInOrderAndFinishes(t *testing.T) {
 				t.Fatalf("round %d: %s started early", i, later)
 			}
 		}
-		task := e.taskOf(t, "p_1", sid)
+		task := e.taskOf(t, "p_0000000000000001", sid)
 		e.finishTask(t, task, store.StateDone, 70+i)
 		e.tick() // records the PR
-		_, sl = e.plan(t, "p_1")
+		_, sl = e.plan(t, "p_0000000000000001")
 		if sliceState(sl, sid) != store.SliceWaitingMerge {
 			t.Fatalf("%s = %s, want waiting_merge", sid, sliceState(sl, sid))
 		}
@@ -208,7 +212,7 @@ func TestChainRunsSlicesInOrderAndFinishes(t *testing.T) {
 		e.clk.set(e.clk.off + 2*time.Minute)
 	}
 	e.tick()
-	p, sl := e.plan(t, "p_1")
+	p, sl := e.plan(t, "p_0000000000000001")
 	if p.State != store.PlanDone {
 		t.Fatalf("plan = %s, slices %+v", p.State, sl)
 	}
@@ -218,9 +222,9 @@ func TestChainPausesWhenSyncIsNotClean(t *testing.T) {
 	for _, st := range []string{"diverged", "dirty", "failed", "ahead", "detached", "unsupported"} {
 		e := newChainEnv(t)
 		e.sync = st
-		e.startPlan(t, "p_1", 2)
+		e.startPlan(t, "p_0000000000000001", 2)
 		e.tick()
-		p, sl := e.plan(t, "p_1")
+		p, sl := e.plan(t, "p_0000000000000001")
 		if p.State != store.PlanPaused || p.PausedReason != "sync_"+st || p.PausedKind != store.PausedFailure {
 			t.Fatalf("%s: plan %s %q %q", st, p.State, p.PausedReason, p.PausedKind)
 		}
@@ -233,9 +237,9 @@ func TestChainPausesWhenSyncIsNotClean(t *testing.T) {
 func TestChainWaitsWhenRepositoryIsBusy(t *testing.T) {
 	e := newChainEnv(t)
 	e.sync = "busy"
-	e.startPlan(t, "p_1", 1)
+	e.startPlan(t, "p_0000000000000001", 1)
 	e.tick()
-	p, _ := e.plan(t, "p_1")
+	p, _ := e.plan(t, "p_0000000000000001")
 	if p.State != store.PlanRunning {
 		t.Fatalf("a busy repository paused the plan: %s", p.State)
 	}
@@ -251,11 +255,11 @@ func TestChainWaitsWhenRepositoryIsBusy(t *testing.T) {
 
 func TestChainPausesOnTaskFailedWithoutSuccessor(t *testing.T) {
 	e := newChainEnv(t)
-	e.startPlan(t, "p_1", 2)
+	e.startPlan(t, "p_0000000000000001", 2)
 	e.tick()
-	e.finishTask(t, e.taskOf(t, "p_1", "s1"), store.StateFailed, 0)
+	e.finishTask(t, e.taskOf(t, "p_0000000000000001", "s1"), store.StateFailed, 0)
 	e.tick()
-	p, sl := e.plan(t, "p_1")
+	p, sl := e.plan(t, "p_0000000000000001")
 	if p.State != store.PlanPaused || p.PausedReason != "failed" || sliceState(sl, "s1") != store.SliceFailed {
 		t.Fatalf("plan %s %q, s1 %s", p.State, p.PausedReason, sliceState(sl, "s1"))
 	}
@@ -263,9 +267,9 @@ func TestChainPausesOnTaskFailedWithoutSuccessor(t *testing.T) {
 
 func TestChainFollowsAutoReviseSuccessor(t *testing.T) {
 	e := newChainEnv(t)
-	e.startPlan(t, "p_1", 2)
+	e.startPlan(t, "p_0000000000000001", 2)
 	e.tick()
-	first := e.taskOf(t, "p_1", "s1")
+	first := e.taskOf(t, "p_0000000000000001", "s1")
 	e.finishTask(t, first, store.StateFailed, 0)
 	second, err := e.st.CreateTask(context.Background(), store.Task{Repo: e.repo, Base: e.branch, Prompt: "fix", Class: "registered", Agent: "claude"})
 	if err != nil {
@@ -275,13 +279,13 @@ func TestChainFollowsAutoReviseSuccessor(t *testing.T) {
 	e.succ[first] = second
 	e.mu.Unlock()
 	e.tick() // follows the successor, which is still queued
-	p, sl := e.plan(t, "p_1")
-	if p.State != store.PlanRunning || sliceState(sl, "s1") != store.SliceSubmitted || e.taskOf(t, "p_1", "s1") != second {
-		t.Fatalf("plan %s, s1 %s, task %d (want %d)", p.State, sliceState(sl, "s1"), e.taskOf(t, "p_1", "s1"), second)
+	p, sl := e.plan(t, "p_0000000000000001")
+	if p.State != store.PlanRunning || sliceState(sl, "s1") != store.SliceSubmitted || e.taskOf(t, "p_0000000000000001", "s1") != second {
+		t.Fatalf("plan %s, s1 %s, task %d (want %d)", p.State, sliceState(sl, "s1"), e.taskOf(t, "p_0000000000000001", "s1"), second)
 	}
 	e.finishTask(t, second, store.StateDone, 88)
 	e.tick()
-	_, sl = e.plan(t, "p_1")
+	_, sl = e.plan(t, "p_0000000000000001")
 	if sliceState(sl, "s1") != store.SliceWaitingMerge {
 		t.Fatalf("s1 = %s, want waiting_merge", sliceState(sl, "s1"))
 	}
@@ -290,32 +294,32 @@ func TestChainFollowsAutoReviseSuccessor(t *testing.T) {
 func TestChainFailedTaskIsGivenAGraceForItsSuccessor(t *testing.T) {
 	e := newChainEnv(t)
 	e.h.chain.grace = time.Hour
-	e.startPlan(t, "p_1", 1)
+	e.startPlan(t, "p_0000000000000001", 1)
 	e.tick()
-	e.finishTask(t, e.taskOf(t, "p_1", "s1"), store.StateFailed, 0)
+	e.finishTask(t, e.taskOf(t, "p_0000000000000001", "s1"), store.StateFailed, 0)
 	e.tick()
-	if p, _ := e.plan(t, "p_1"); p.State != store.PlanRunning {
+	if p, _ := e.plan(t, "p_0000000000000001"); p.State != store.PlanRunning {
 		t.Fatalf("paused inside the grace window: %s", p.State)
 	}
 	e.clk.set(2 * time.Hour)
 	e.tick()
-	if p, _ := e.plan(t, "p_1"); p.State != store.PlanPaused {
+	if p, _ := e.plan(t, "p_0000000000000001"); p.State != store.PlanPaused {
 		t.Fatalf("still running after the grace window: %s", p.State)
 	}
 }
 
 func TestChainPausesWhenPRClosedUnmerged(t *testing.T) {
 	e := newChainEnv(t)
-	e.startPlan(t, "p_1", 2)
+	e.startPlan(t, "p_0000000000000001", 2)
 	e.tick()
-	e.finishTask(t, e.taskOf(t, "p_1", "s1"), store.StateDone, 71)
+	e.finishTask(t, e.taskOf(t, "p_0000000000000001", "s1"), store.StateDone, 71)
 	e.tick() // records the PR
 	e.mu.Lock()
 	e.pr[71] = "closed"
 	e.mu.Unlock()
 	e.clk.set(2 * time.Minute)
 	e.tick()
-	p, sl := e.plan(t, "p_1")
+	p, sl := e.plan(t, "p_0000000000000001")
 	if p.State != store.PlanPaused || p.PausedReason != "pr_closed" || p.PausedKind != store.PausedHumanWait || sliceState(sl, "s1") != store.SliceFailed {
 		t.Fatalf("plan %s %q %q, s1 %s", p.State, p.PausedReason, p.PausedKind, sliceState(sl, "s1"))
 	}
@@ -323,13 +327,13 @@ func TestChainPausesWhenPRClosedUnmerged(t *testing.T) {
 
 func TestChainPausesAsStalledAfterADayOfWaiting(t *testing.T) {
 	e := newChainEnv(t)
-	e.startPlan(t, "p_1", 1)
+	e.startPlan(t, "p_0000000000000001", 1)
 	e.tick()
-	e.finishTask(t, e.taskOf(t, "p_1", "s1"), store.StateDone, 71)
+	e.finishTask(t, e.taskOf(t, "p_0000000000000001", "s1"), store.StateDone, 71)
 	e.tick()
 	e.clk.set(25 * time.Hour)
 	e.tick()
-	p, _ := e.plan(t, "p_1")
+	p, _ := e.plan(t, "p_0000000000000001")
 	if p.State != store.PlanPaused || p.PausedReason != "stalled" || p.PausedKind != store.PausedStalled {
 		t.Fatalf("plan %s %q %q", p.State, p.PausedReason, p.PausedKind)
 	}
@@ -341,20 +345,20 @@ func TestChainQueueFullRetriesThenPausesAfter30m(t *testing.T) {
 	if _, err := e.st.CreateTask(context.Background(), store.Task{Repo: e.repo, Base: e.branch, Prompt: "filler", Class: "registered", Agent: "claude"}); err != nil {
 		t.Fatal(err)
 	}
-	e.startPlan(t, "p_1", 1)
+	e.startPlan(t, "p_0000000000000001", 1)
 	e.tick()
-	p, sl := e.plan(t, "p_1")
+	p, sl := e.plan(t, "p_0000000000000001")
 	if p.State != store.PlanRunning || sliceState(sl, "s1") != store.SliceWaiting {
 		t.Fatalf("full queue: plan %s, s1 %s", p.State, sliceState(sl, "s1"))
 	}
 	e.clk.set(20 * time.Minute)
 	e.tick()
-	if p, _ := e.plan(t, "p_1"); p.State != store.PlanRunning {
+	if p, _ := e.plan(t, "p_0000000000000001"); p.State != store.PlanRunning {
 		t.Fatalf("paused after 20 minutes: %s", p.State)
 	}
 	e.clk.set(31 * time.Minute)
 	e.tick()
-	p, _ = e.plan(t, "p_1")
+	p, _ = e.plan(t, "p_0000000000000001")
 	if p.State != store.PlanPaused || p.PausedReason != "queue_blocked" || p.PausedKind != store.PausedQueueBlocked {
 		t.Fatalf("after 31 minutes: %s %q %q", p.State, p.PausedReason, p.PausedKind)
 	}
@@ -362,12 +366,12 @@ func TestChainQueueFullRetriesThenPausesAfter30m(t *testing.T) {
 
 func TestChainPolicyOffPausesAndLeavesSubmittedTaskAlone(t *testing.T) {
 	e := newChainEnv(t)
-	e.startPlan(t, "p_1", 2)
+	e.startPlan(t, "p_0000000000000001", 2)
 	e.tick()
-	task := e.taskOf(t, "p_1", "s1")
+	task := e.taskOf(t, "p_0000000000000001", "s1")
 	e.setPolicy(false)
 	e.tick()
-	p, sl := e.plan(t, "p_1")
+	p, sl := e.plan(t, "p_0000000000000001")
 	if p.State != store.PlanPaused || p.PausedReason != "policy_off" || p.PausedKind != store.PausedPolicyOff {
 		t.Fatalf("plan %s %q %q", p.State, p.PausedReason, p.PausedKind)
 	}
@@ -379,9 +383,9 @@ func TestChainPolicyOffPausesAndLeavesSubmittedTaskAlone(t *testing.T) {
 
 func TestChainStateSurvivesLosingMemory(t *testing.T) {
 	e := newChainEnv(t)
-	e.startPlan(t, "p_1", 2)
+	e.startPlan(t, "p_0000000000000001", 2)
 	e.tick()
-	e.finishTask(t, e.taskOf(t, "p_1", "s1"), store.StateDone, 71)
+	e.finishTask(t, e.taskOf(t, "p_0000000000000001", "s1"), store.StateDone, 71)
 	e.tick()
 	// a restart keeps nothing in memory but the database
 	e.h.chain.mu.Lock()
@@ -392,7 +396,7 @@ func TestChainStateSurvivesLosingMemory(t *testing.T) {
 	e.mu.Unlock()
 	e.clk.set(2 * time.Minute)
 	e.tick()
-	_, sl := e.plan(t, "p_1")
+	_, sl := e.plan(t, "p_0000000000000001")
 	if sliceState(sl, "s1") != store.SliceMerged || sliceState(sl, "s2") != store.SliceSubmitted {
 		t.Fatalf("slices after a restart: %+v", sl)
 	}
@@ -400,7 +404,7 @@ func TestChainStateSurvivesLosingMemory(t *testing.T) {
 
 func TestChainTicksInParallelCreateOneTask(t *testing.T) {
 	e := newChainEnv(t)
-	e.startPlan(t, "p_1", 2)
+	e.startPlan(t, "p_0000000000000001", 2)
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
@@ -415,7 +419,7 @@ func TestChainTicksInParallelCreateOneTask(t *testing.T) {
 func TestChainWritesLedgerWithoutContent(t *testing.T) {
 	e := newChainEnv(t)
 	e.sync = "diverged"
-	e.startPlan(t, "p_1", 1)
+	e.startPlan(t, "p_0000000000000001", 1)
 	e.tick()
 	b, err := os.ReadFile(policy.OrchLedgerPath(e.home))
 	if err != nil {
@@ -434,8 +438,8 @@ func TestChainWritesLedgerWithoutContent(t *testing.T) {
 
 func TestChainDoesNotTouchPlansThatAreNotRunning(t *testing.T) {
 	e := newChainEnv(t)
-	e.startPlan(t, "p_1", 1)
-	if err := e.st.PausePlan(context.Background(), "u", "p_1", "user", store.PausedUser); err != nil {
+	e.startPlan(t, "p_0000000000000001", 1)
+	if err := e.st.PausePlan(context.Background(), chainOwner, "p_0000000000000001", "user", store.PausedUser); err != nil {
 		t.Fatal(err)
 	}
 	e.tick()

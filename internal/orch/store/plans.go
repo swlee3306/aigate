@@ -602,3 +602,22 @@ func (s *Store) SubmitSliceTask(ctx context.Context, planID, sliceID string, t T
 	}
 	return id, tx.Commit()
 }
+
+// IdleSlices lists the slices of a plan that are waiting or failed (nothing of them is running anywhere).
+func (s *Store) IdleSlices(ctx context.Context, planID string) ([]PlanSlice, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT slice_id, state FROM plan_slices WHERE plan_id = ? AND state IN (?, ?)`,
+		planID, SliceWaiting, SliceFailed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PlanSlice
+	for rows.Next() {
+		var x PlanSlice
+		if err := rows.Scan(&x.SliceID, &x.State); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}

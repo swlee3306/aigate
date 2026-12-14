@@ -115,6 +115,12 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/unapprove", h.requireWrite(h.planUnapprove))
 	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/cancel", h.requireWrite(h.planCancel))
 	mux.HandleFunc("GET "+v1Prefix+"/plans/{id}/slices/{sid}/instruction", h.planInstruction)
+	// docs/75: the chain's controls.
+	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/start", h.requireWrite(h.planStart))
+	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/pause", h.requireWrite(h.planPause))
+	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/resume", h.requireWrite(h.planResume))
+	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/slices/{sid}/retry", h.requireWrite(h.planSliceRetry))
+	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/slices/{sid}/skip", h.requireWrite(h.planSliceSkip))
 	// Socket principals only (adminEnroll refuses sessions and tokens).
 	mux.HandleFunc("POST "+v1Prefix+"/admin/enroll", h.requireWrite(h.adminEnroll))
 	mux.HandleFunc("GET "+v1Prefix+"/auth/session", h.authSession)
