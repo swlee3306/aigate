@@ -20,7 +20,7 @@
 - DM은 **멈출 때(`paused`)와 끝날 때(`done`)만** 보낸다. 문장은 고정 문장, 계획서·조각 내용·PR 본문·오류 글을 넣지 않는다(번호·저장소 이름·이유 코드만). `merge_on_pass`가 꺼진 프로젝트의 정상 대기는 알리지 않고 `stalled`만 알린다.
 - 원장 `plan` 이벤트에는 주체·계획서 id·상태 전이·조각 id·작업 번호·이유 코드만 쓴다(내용 없음).
 - 반영 순서(이 계획은 **실행하지 않는다**, 사용자 승인 필요): broker(`pr_state`) → poller(DM `plan` 문장) → orchd. 정책 `plan_chain`은 맨 마지막에 켠다.
-- 일반화 대상 이름(`sample-app`, `example-group`, `dev-macbook.local`, 사용자 식별자, 토큰 끝자리)을 시험·문서에 쓰지 않는다.
+- 공개 저장소용 일반화 대상 이름(실제 프로젝트·계정 이름, 사용자 식별자, 토큰 끝자리; 목록은 게시 절차 메모에 있다)을 시험·문서에 쓰지 않는다.
 - 웹 JS 시험은 `node --test <파일>` 하나씩, 전체는 `go test ./internal/orch/web`. Go는 `-race`로 `orch/api`, `orch/store`, `orch/plan`, `broker`를 돈다.
 
 ## Review Focus
@@ -205,7 +205,7 @@
 
 - [ ] **Step 1:** 운영 장에 **반영 순서**(broker → poller → orchd → 마지막에 정책 `plan_chain`), 롤백(정책 항목 제거만으로 새 조각 정지, 코드 롤백은 스키마 변경이 없어 안전), 정지 사유별 사람의 조치 표를 쓴다.
 - [ ] **Step 2:** 전체 시험을 돌려 결과를 문서에 **실제 출력 기준**으로 적는다 — `go build ./... && go vet ./...`, `go test -race ./internal/broker/... ./internal/orch/... ./internal/plandoc/... ./cmd/... -count=1`, `cd infra/orch-notify && python3 -I -m unittest` / Expected: 모두 통과. 실패가 있으면 이름과 함께 그대로 적는다.
-- [ ] **Step 3:** 금지 이름 점검 — `rg -n 'sample-app|example-group|dev-macbook.local' internal/orch/plan internal/orch/api/chain*.go internal/broker/pr_state*.go infra/orch-notify docs/75* docs/76*` / Expected: 출력 없음.
+- [ ] **Step 3:** 금지 이름 점검 — 게시 절차 메모의 금지 이름 패턴으로 `rg -n '<패턴>' internal/orch/plan internal/orch/api/chain*.go internal/broker/pr_state*.go infra/orch-notify docs/75* docs/76*` / Expected: 출력 없음.
 - [ ] **Step 4: Commit** — `git commit -m "plan chain P2: docs and results"`
 
 ---
