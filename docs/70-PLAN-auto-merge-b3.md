@@ -176,3 +176,10 @@
 - 변경: 모든 리뷰어의 결과가 `no_diff`이면 새 코드 **`nothing_to_review`**를 기록한다(`auto_merge.go`). 일부만 `no_diff`이고 나머지가 게시한 경우는 그대로 `review_incomplete`. 병합 여부는 그대로(둘 다 병합하지 않음). 알림은 이 코드에 전용 문장 "리뷰할 변경이 없어(삭제·이름 변경 등) 자동 병합을 하지 않았습니다. 직접 확인해 주세요."를 쓴다(`poller.py`, 피드의 코드 형식 검사는 이미 통과).
 - 시험: Go `steps`(race) 통과, python 20건 통과(새 문장 시험 포함).
 - **서버 반영 필요**: orchd(새 코드), 맥 미니 `poller.py`. 반영 전에는 옛 코드가 그대로 `review_incomplete`를 낸다(옛 poller는 새 코드를 모르는 코드로 보고 DM을 버리므로 orchd를 먼저 올리면 안 된다 → **poller 먼저, orchd 나중**).
+
+### 서버 반영 기록: nothing_to_review (2026-12-14 11:3x KST)
+
+1. 맥 미니 `poller.py` 교체(sha256 `9ae4f937…`, 옛 것·상태는 `poller.py.b3-v3`, `state.json.b3-v3`), 문법·`--dry-run` 정상.
+2. orchd 교체(`b03ef99`에서 빌드, sha256 `590e4a1d…`, 서버와 일치). 옛 바이너리는 `/root/backup-b3/bin/orchd.v2`(`16d6b960…`). 진행 중 작업 없음 확인 후 중지→설치→시작, orchd·broker active, 시작 로그 정상, 오류·panic 0줄.
+3. 롤백: orchd는 `orchd.v2`를 같은 자리에 설치(systemctl stop → install → start), poller는 `poller.py.b3-v3` 복원. orchd만 옛 것으로 되돌려도 안전(새 코드를 내지 않을 뿐), poller만 옛 것으로 되돌리면 새 코드 DM이 버려지므로 같이 되돌릴 것.
+4. 확인하지 못한 것: 실서버에서 실제 `nothing_to_review` DM(삭제만 있는 다음 작업에서 보게 된다).
