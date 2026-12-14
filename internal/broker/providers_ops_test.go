@@ -474,7 +474,9 @@ func TestOpAllowlist(t *testing.T) {
 		// chat-switch.json; the user chose a session click over a passkey)
 		"set_chat_switch": true,
 		// docs/69: exactly this one more (merge one gated pull request; off by default)
-		"merge_pr": true}
+		"merge_pr": true,
+		// docs/72: exactly this one more (the plan document model hop; shares refine's budget, writes nothing)
+		"plan": true}
 	for op := range c.s.Handlers {
 		if !want[op] {
 			t.Fatalf("unexpected op registered: %s", op)

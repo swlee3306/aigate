@@ -49,6 +49,7 @@ export function fakeCtx(routes, extra) {
     session: extra.session,
     calls: [],
     posts: [],
+    puts: [],
     nav: navSink,
     pollers: [],
     pollMs: [],
@@ -59,6 +60,7 @@ export function fakeCtx(routes, extra) {
     onLeave: (cb) => cleanups.push(cb),
     get: (path, opts) => { ctx.calls.push(path); return track(run(path, path, undefined, opts)); },
     post: (path, body, opts) => { ctx.posts.push({ path, body, opts }); return track(run('POST ' + path, path, body, opts)); },
+    put: (path, body, opts) => { ctx.puts.push({ path, body, opts }); return track(run('PUT ' + path, path, body, opts)); },
     poll: (fn, ms) => {
       ctx.pollMs.push(ms);
       const p = poll(() => track(fn()), ms, { document: doc });

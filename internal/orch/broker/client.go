@@ -39,6 +39,7 @@ const (
 var defaultTimeouts = map[string]time.Duration{
 	"status":      8 * time.Second,
 	"refine":      65 * time.Second,
+	"plan":        75 * time.Second, // docs/72: the broker's 70 s plus a margin
 	"create_mr":   25 * time.Second,
 	"review_mr":   88 * time.Second, // docs/38: the broker's 85 s plus a margin
 	"post_review": 33 * time.Second, // docs/39: the broker's 30 s plus a margin

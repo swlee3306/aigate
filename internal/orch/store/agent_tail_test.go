@@ -30,7 +30,7 @@ func TestAgentTailMigrationIsAdditiveAndIdempotent(t *testing.T) {
 	}
 	var v int
 	s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v)
-	if v != len(migrations) || v != 10 {
+	if v != len(migrations) || v != 11 {
 		t.Fatalf("version %d", v)
 	}
 	// the documented rollback: only the version goes back to 9; the column stays
@@ -47,7 +47,7 @@ func TestAgentTailMigrationIsAdditiveAndIdempotent(t *testing.T) {
 		t.Fatalf("data lost: %q %v", got, err)
 	}
 	s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v)
-	if v != 10 {
+	if v != 11 {
 		t.Fatalf("version %d", v)
 	}
 	// a v9 database made by the previous build (no column) gains it, old rows read ""

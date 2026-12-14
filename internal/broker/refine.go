@@ -73,6 +73,106 @@ func safeRelPath(p string) bool {
 	return p != ".." && !strings.HasPrefix(p, "../")
 }
 
+// validateRefineInput is the front of every model-backed plan request: the
+// registry allow list first (before anything is read or sent), then the
+// requirement, the files and the secret scan. It returns the set of file paths
+// that were sent, or a fixed error code.
+func (s *Server) validateRefineInput(repo, requirement, selection string, files []refineFile) (map[string]bool, string) {
+	// 1. allow list (from the registry).
+	if s.Registry.Err() != nil {
+		return nil, "registry_unavailable"
+	}
+	if !s.repoAllowed(repo) {
+		return nil, "repo_not_allowed"
+	}
+	// 2. requirement.
+	if requirement == "" || badText(requirement, true) || !selectionRE.MatchString(selection) {
+		return nil, "bad_request"
+	}
+	if utf8.RuneCountInString(requirement) > maxRequirementRunes {
+		return nil, "too_large"
+	}
+	// 3. files.
+	if len(files) > maxRefineFiles {
+		return nil, "too_large"
+	}
+	seen := map[string]bool{}
+	for _, f := range files {
+		if !safeRelPath(f.Path) || seen[f.Path] {
+			return nil, "bad_file"
+		}
+		seen[f.Path] = true
+		if len(f.Content) > maxRefineFileBytes {
+			return nil, "too_large"
+		}
+		if !utf8.ValidString(f.Content) || strings.IndexByte(f.Content, 0) >= 0 {
+			return nil, "bad_file"
+		}
+	}
+	// 4. secret scan (second line after orchd's own).
+	if LooksLikeSecret(requirement) {
+		return nil, "looks_like_secret"
+	}
+	for _, f := range files {
+		if LooksLikeSecret(f.Content) || LooksLikeSecret(f.Path) {
+			return nil, "looks_like_secret"
+		}
+	}
+	return seen, ""
+}
+
+// aiCall is one model request: the instructions, the user message and the
+// structured-output schema.
+type aiCall struct {
+	system, user string
+	schema       json.RawMessage
+}
+
+// callAI runs the part every model-backed op shares: the input size cap, the
+// key, the shared hourly limit, the budget reservation, the call and the
+// settlement by reported usage. It returns the model's text and usage, or a
+// fixed error code.
+func (s *Server) callAI(ctx context.Context, c aiCall) (string, Usage, string) {
+	size := int64(len(c.system) + len(c.user) + len(c.schema))
+	// max_input_bytes counts everything sent as input: instructions, user
+	// message (with markers) and the schema.
+	if size > s.Config.OpenAI.MaxInputBytes {
+		return "", Usage{}, "too_large"
+	}
+	// 5. the key (read once: the call keeps it even if it is replaced meanwhile).
+	// Without one nothing is reserved and no hourly slot is used.
+	key, haveKey := s.currentOpenAIKey()
+	if !haveKey {
+		return "", Usage{}, "ai_key_missing"
+	}
+	// 6. hourly limit, then the reservation (worst case, before the call).
+	if !s.State.Refine.Allow() {
+		return "", Usage{}, "rate_limited"
+	}
+	cfg := s.Config.OpenAI
+	worst, err := WorstCaseMicros(cfg.Pricing, size, cfg.MaxOutputTokens)
+	if err != nil {
+		return "", Usage{}, "budget_exceeded"
+	}
+	id, err := s.State.Budget.Reserve(worst)
+	if err != nil {
+		return "", Usage{}, "budget_exceeded"
+	}
+	// 7. the call. Whatever happens, settle by reported usage or keep the
+	// reservation.
+	text, usage, cerr := s.OpenAI.CompleteWithKey(ctx, key, c.system, c.user, cfg.MaxOutputTokens, c.schema)
+	if usage.InputTokens != nil && *usage.InputTokens == 0 {
+		usage = Usage{} // a non-trivial request cannot have used 0 input tokens: treat as missing
+	}
+	if err := s.State.Budget.SettleUsage(id, cfg.Pricing, usage); err != nil {
+		s.logf("예산 정산 실패: 예약값이 남습니다")
+	}
+	if cerr != nil {
+		return "", usage, "upstream_error"
+	}
+	return text, usage, ""
+}
+
 func (s *Server) refineHandler(ctx context.Context, raw json.RawMessage) (any, *OpError) {
 	var a refineArgs
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -83,87 +183,17 @@ func (s *Server) refineHandler(ctx context.Context, raw json.RawMessage) (any, *
 	if _, err := dec.Token(); err != io.EOF {
 		return fail("bad_request")
 	}
-	// 1. allow list (from the registry): first, before anything is read or sent.
-	if s.Registry.Err() != nil {
-		return fail("registry_unavailable")
-	}
-	if !s.repoAllowed(a.Repo) {
-		return fail("repo_not_allowed")
-	}
-	// 2. requirement.
-	if a.Requirement == "" || badText(a.Requirement, true) || !selectionRE.MatchString(a.Selection) {
-		return fail("bad_request")
-	}
-	if utf8.RuneCountInString(a.Requirement) > maxRequirementRunes {
-		return fail("too_large")
-	}
-	// 3. files.
-	if len(a.Files) > maxRefineFiles {
-		return fail("too_large")
-	}
-	seen := map[string]bool{}
-	for _, f := range a.Files {
-		if !safeRelPath(f.Path) || seen[f.Path] {
-			return fail("bad_file")
-		}
-		seen[f.Path] = true
-		if len(f.Content) > maxRefineFileBytes {
-			return fail("too_large")
-		}
-		if !utf8.ValidString(f.Content) || strings.IndexByte(f.Content, 0) >= 0 {
-			return fail("bad_file")
-		}
-	}
-	// 4. secret scan (second line after orchd's own).
-	if LooksLikeSecret(a.Requirement) {
-		return fail("looks_like_secret")
-	}
-	for _, f := range a.Files {
-		if LooksLikeSecret(f.Content) || LooksLikeSecret(f.Path) {
-			return fail("looks_like_secret")
-		}
+	seen, code := s.validateRefineInput(a.Repo, a.Requirement, a.Selection, a.Files)
+	if code != "" {
+		return fail(code)
 	}
 	nonce, err := newNonce()
 	if err != nil {
 		return fail("internal_error")
 	}
-	system := refinesize.System(nonce)
-	user := buildUserMessage(nonce, a)
-	// max_input_bytes counts everything sent as input: instructions, user
-	// message (with markers) and the schema.
-	if int64(len(system)+len(user)+len(refinesize.Schema)) > s.Config.OpenAI.MaxInputBytes {
-		return fail("too_large")
-	}
-	// 5. the key (read once: the call keeps it even if it is replaced meanwhile).
-	// Without one nothing is reserved and no hourly slot is used.
-	key, haveKey := s.currentOpenAIKey()
-	if !haveKey {
-		return fail("ai_key_missing")
-	}
-	// 6. hourly limit, then the reservation (worst case, before the call).
-	if !s.State.Refine.Allow() {
-		return fail("rate_limited")
-	}
-	cfg := s.Config.OpenAI
-	worst, err := WorstCaseMicros(cfg.Pricing, int64(len(system)+len(user)+len(refinesize.Schema)), cfg.MaxOutputTokens)
-	if err != nil {
-		return fail("budget_exceeded")
-	}
-	id, err := s.State.Budget.Reserve(worst)
-	if err != nil {
-		return fail("budget_exceeded")
-	}
-	// 7. the call. Whatever happens, settle by reported usage or keep the
-	// reservation.
-	text, usage, cerr := s.OpenAI.CompleteWithKey(ctx, key, system, user, cfg.MaxOutputTokens, refinesize.Schema)
-	if usage.InputTokens != nil && *usage.InputTokens == 0 {
-		usage = Usage{} // a non-trivial request cannot have used 0 input tokens: treat as missing
-	}
-	if err := s.State.Budget.SettleUsage(id, cfg.Pricing, usage); err != nil {
-		s.logf("예산 정산 실패: 예약값이 남습니다")
-	}
-	if cerr != nil {
-		return fail("upstream_error")
+	text, usage, code := s.callAI(ctx, aiCall{system: refinesize.System(nonce), user: buildUserMessage(nonce, a), schema: refinesize.Schema})
+	if code != "" {
+		return fail(code)
 	}
 	plan, ok := parsePlan(text, seen)
 	if !ok {

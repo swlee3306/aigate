@@ -14,5 +14,6 @@
   "base_cache": true,
   "ai_review_reviewers": [
     "openai"
-  ]
+  ],
+  "plan_ai_mode": ""
 }

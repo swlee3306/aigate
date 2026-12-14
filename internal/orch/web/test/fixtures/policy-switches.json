@@ -15,5 +15,6 @@
   "ai_review_reviewers": [
     "openai",
     "claude"
-  ]
+  ],
+  "plan_ai_mode": ""
 }

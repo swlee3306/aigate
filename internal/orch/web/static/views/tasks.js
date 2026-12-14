@@ -188,7 +188,7 @@ export function renderTasks(tasks, opts) {
       el('h1', { id: 'h-tasks' }, '작업'),
       el('p', { class: 'ui-sub' }, sub),
     ]),
-    el('div', { class: 'ui-actions' }, [newTask]),
+    el('div', { class: 'ui-actions' }, [el('a', { class: 'btn', href: '#/tasks/plans', 'data-focus-key': 'plans-link' }, '계획서'), newTask]),
   ]);
   if (opts.loading) {
     return el('div', { class: ['panel', 'canvas', 'ui-list-page'] }, [

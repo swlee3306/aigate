@@ -51,6 +51,7 @@ import (
 	"aigate/internal/orch/clone"
 	"aigate/internal/orch/keys"
 	"aigate/internal/orch/machine"
+	"aigate/internal/orch/plan"
 	"aigate/internal/orch/policy"
 	"aigate/internal/orch/refine"
 	"aigate/internal/orch/reposync"
@@ -323,6 +324,10 @@ type handler struct {
 	chatLimit *actorLimiter
 	// the runtime chat switch (chat_switch.go): per-user changes per hour
 	chatSwitchLimit *actorLimiter
+	// docs/72 (plans.go): the planning AI (nil: the API planner over the broker)
+	// and the per-actor bucket of the plan writes that cost no AI call.
+	planner        plan.Planner
+	planWriteLimit *actorLimiter
 }
 
 func newHandler(st *store.Store, m *machine.Machine, allowed []string, gateHome string) (*handler, error) {
@@ -357,6 +362,7 @@ func newHandler(st *store.Store, m *machine.Machine, allowed []string, gateHome 
 	h.deleteGroupLimit = newActorLimiter(DeleteGroupPerActorHour, time.Hour)
 	h.reposReadLimit = newActorLimiter(ListReposPerActorHour, time.Hour)
 	h.syncLimit = newActorLimiter(RepoSyncPerActorMinute, time.Minute)
+	h.planWriteLimit = newActorLimiter(PlanWritePerActorMinute, time.Minute)
 	h.syncing = map[string]bool{}
 	h.chatLimit = newActorLimiter(ChatPerUserHour, time.Hour)
 	h.chatSwitchLimit = newActorLimiter(ChatSwitchPerUserHour, time.Hour)

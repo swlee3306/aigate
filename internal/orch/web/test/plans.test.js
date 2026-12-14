@@ -1,0 +1,158 @@
+// plans.test.js: docs/72 task 7: the plan list (#/tasks/plans) and the new-plan form (#/tasks/plans/new), the
+// routes of the three plan screens, and the rule that nothing leaves before a preview.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { findAll, allElements } from './dom-stub.js';
+import { fakeCtx, apiError } from './fake-ctx.js';
+
+const { parseRoute, navItem, getView } = await import('../static/router.js');
+const P = await import('../static/views/plans.js');
+await import('../static/views/planview.js');
+
+const PID = 'p_0123456789abcdef';
+const text = (n) => n.textContent.replace(/\s+/g, ' ').trim();
+const byId = (root, id) => findAll(root, (e) => e.getAttribute('id') === id)[0];
+const fire = (node, ev) => { for (const fn of node.listeners[ev] || []) fn({ target: node, preventDefault() {} }); };
+const setField = (root, id, v) => { const n = byId(root, id); assert.ok(n, 'no element ' + id); n.value = v; fire(n, 'input'); fire(n, 'change'); return n; };
+const click = (node) => { assert.ok(node, 'click: no node'); for (const fn of node.listeners.click || []) fn({ target: node, preventDefault() {} }); };
+const BAD_TAGS = ['IMG', 'SCRIPT', 'SVG', 'IFRAME', 'STYLE'];
+
+test('the three plan screens have routes under tasks and light the tasks menu item', () => {
+  assert.deepEqual(parseRoute('#/tasks/plans'), { name: 'plans', params: [] });
+  assert.deepEqual(parseRoute('#/tasks/plans/'), { name: 'plans', params: [] });
+  assert.deepEqual(parseRoute('#/tasks/plans/new'), { name: 'plans-new', params: [] });
+  assert.deepEqual(parseRoute('#/tasks/plans/' + PID), { name: 'plan-doc', params: [PID] });
+  for (const bad of ['#/tasks/plans/x', '#/tasks/plans/p_123', '#/tasks/plans/' + PID + '/x', '#/tasks/plans/new/x', '#/tasks/plans/P_0123456789abcdef', '#/plans']) {
+    assert.equal(parseRoute(bad).name, 'notfound', bad);
+  }
+  assert.deepEqual(parseRoute('#/tasks/38'), { name: 'task', params: ['38'] });
+  for (const n of ['plans', 'plans-new', 'plan-doc']) assert.equal(navItem(n), 'tasks');
+  assert.equal(getView('plans'), P.plansView);
+  assert.equal(getView('plans-new'), P.plansNewView);
+  assert.ok(getView('plan-doc'));
+});
+
+test('TestPlansListShowsStateAndProgress', async () => {
+  const ctx = fakeCtx({
+    '/api/v1/plans': {
+      enabled: true,
+      plans: [
+        { id: PID, project: '/srv/repos/calc', requirement: '헬스체크 추가', state: 'reviewing', round: 2, updated_at: '2026-12-14T10:00:00Z' },
+        { id: 'p_fedcba9876543210', project: '/srv/repos/calc', requirement: '문서 정리', state: 'approved', round: 0, updated_at: '2026-12-13T10:00:00Z' },
+        { id: '../evil', project: '/x', requirement: 'bad id', state: 'reviewing', round: 0, updated_at: '2026-12-13T10:00:00Z' },
+      ],
+    },
+  });
+  await P.plansView(ctx);
+  await ctx.settle();
+  const links = findAll(ctx.root, (e) => e.tagName === 'A' && (e.getAttribute('href') || '').startsWith('#/tasks/plans/p_'));
+  assert.deepEqual(links.map((a) => a.getAttribute('href')), ['#/tasks/plans/' + PID, '#/tasks/plans/p_fedcba9876543210'], 'a plan with a malformed id gets no link');
+  const t = text(ctx.root);
+  assert.match(t, /검토 중/);
+  assert.match(t, /다듬기 2\/6/);
+  assert.match(t, /승인됨/);
+  assert.ok(findAll(ctx.root, (e) => e.tagName === 'A' && e.getAttribute('href') === '#/tasks/plans/new').length === 1, 'a link to a new plan');
+});
+
+test('TestPlansDisabledShowsOffNote', async () => {
+  const ctx = fakeCtx({ '/api/v1/plans': { enabled: false, plans: [] } });
+  await P.plansView(ctx);
+  await ctx.settle();
+  assert.match(text(ctx.root), /꺼져 있습니다/);
+  assert.equal(findAll(ctx.root, (e) => e.tagName === 'A' && e.getAttribute('href') === '#/tasks/plans/new').length, 0, 'no way to start while off');
+});
+
+test('TestPlansListHostileTextStaysText', async () => {
+  const ctx = fakeCtx({ '/api/v1/plans': { enabled: true, plans: [{ id: PID, project: '/p', requirement: '<img src=x onerror=alert(1)> 요구', state: 'reviewing', round: 0, updated_at: '2026-12-14T10:00:00Z' }] } });
+  await P.plansView(ctx);
+  await ctx.settle();
+  for (const e of allElements(ctx.root)) assert.ok(!BAD_TAGS.includes(e.tagName), e.tagName);
+  assert.match(text(ctx.root), /<img src=x/);
+});
+
+const preview = { allowed: true, selection_id: 'sel-1', files: [{ path: 'main.go', bytes: 12 }, { path: 'README.md', bytes: 7 }], excluded: [], total_bytes: 19 };
+function newRoutes(over) {
+  return Object.assign({
+    '/api/v1/repos': [{ path: '/srv/repos/calc', head: 'main' }],
+    'POST /api/v1/refine/preview': () => structuredClone(preview),
+    'POST /api/v1/plans': () => ({ id: PID, state: 'reviewing' }),
+  }, over || {});
+}
+
+test('TestPlansNewRequiresPreviewBeforeCreate', async () => {
+  const ctx = fakeCtx(newRoutes());
+  await P.plansNewView(ctx);
+  await ctx.settle();
+  assert.equal(ctx.posts.length, 0, 'opening the form sends nothing');
+  assert.equal(byId(ctx.root, 'pn-create'), undefined, 'no create button before a preview');
+  click(byId(ctx.root, 'pn-preview')); // empty text: nothing happens
+  await ctx.settle();
+  assert.equal(ctx.posts.length, 0);
+  setField(ctx.root, 'pn-text', '헬스체크 추가');
+  click(byId(ctx.root, 'pn-preview'));
+  await ctx.settle();
+  assert.equal(ctx.posts.length, 1);
+  assert.equal(ctx.posts[0].path, '/api/v1/refine/preview');
+  assert.deepEqual(ctx.posts[0].body, { repo: '/srv/repos/calc', text: '헬스체크 추가' });
+  const t = text(ctx.root);
+  assert.match(t, /main\.go/);
+  assert.match(t, /README\.md/);
+  assert.ok(byId(ctx.root, 'pn-create'), 'the create button appears after the preview');
+  assert.equal(ctx.posts.filter((p) => p.path === '/api/v1/plans').length, 0, 'the preview alone creates nothing');
+});
+
+test('TestPlansNewSendsSelectionID', async () => {
+  const ctx = fakeCtx(newRoutes());
+  await P.plansNewView(ctx);
+  await ctx.settle();
+  setField(ctx.root, 'pn-text', '헬스체크 추가');
+  click(byId(ctx.root, 'pn-preview'));
+  await ctx.settle();
+  click(byId(ctx.root, 'pn-create'));
+  await ctx.settle();
+  const create = ctx.posts.find((p) => p.path === '/api/v1/plans');
+  assert.deepEqual(create.body, { project: '/srv/repos/calc', text: '헬스체크 추가', selection_id: 'sel-1' });
+  assert.equal(create.opts.noRetry429, true, 'a call that costs money is not retried');
+  assert.deepEqual(ctx.nav, ['#/tasks/plans/' + PID]);
+});
+
+test('TestPlansNewTextChangeAfterPreviewForcesANewPreview', async () => {
+  const ctx = fakeCtx(newRoutes());
+  await P.plansNewView(ctx);
+  await ctx.settle();
+  setField(ctx.root, 'pn-text', '헬스체크 추가');
+  click(byId(ctx.root, 'pn-preview'));
+  await ctx.settle();
+  setField(ctx.root, 'pn-text', '다른 요구'); // the selection belongs to the old text
+  assert.equal(byId(ctx.root, 'pn-create'), undefined, 'editing the text drops the preview');
+});
+
+test('TestPlansNewNotAllowedRepoAndErrors', async () => {
+  const ctx = fakeCtx(newRoutes({ 'POST /api/v1/refine/preview': () => ({ allowed: false, selection_id: '', files: [], excluded: [], total_bytes: 0 }) }));
+  await P.plansNewView(ctx);
+  await ctx.settle();
+  setField(ctx.root, 'pn-text', '요구');
+  click(byId(ctx.root, 'pn-preview'));
+  await ctx.settle();
+  assert.match(text(ctx.root), /허용되어 있지 않습니다/);
+  assert.equal(byId(ctx.root, 'pn-create'), undefined);
+
+  const ctx2 = fakeCtx(newRoutes({ 'POST /api/v1/plans': () => { throw apiError(502, 'bad_plan', 'AI 응답이 계획서 형식을 지키지 않았습니다'); } }));
+  await P.plansNewView(ctx2);
+  await ctx2.settle();
+  setField(ctx2.root, 'pn-text', '요구');
+  click(byId(ctx2.root, 'pn-preview'));
+  await ctx2.settle();
+  click(byId(ctx2.root, 'pn-create'));
+  await ctx2.settle();
+  assert.match(text(ctx2.root), /계획서 형식을 지키지 않았습니다/);
+  assert.deepEqual(ctx2.nav, [], 'a failed create stays on the form');
+});
+
+test('TestTaskListLinksToPlans', async () => {
+  const { renderTasks } = await import('../static/views/tasks.js');
+  const root = renderTasks([], { projects: [] });
+  const a = findAll(root, (e) => e.tagName === 'A' && e.getAttribute('href') === '#/tasks/plans');
+  assert.equal(a.length, 1);
+  assert.equal(text(a[0]), '계획서');
+});

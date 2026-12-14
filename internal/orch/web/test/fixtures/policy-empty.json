@@ -4,5 +4,6 @@
   "allowlist": [],
   "floor": [],
   "base_cache": false,
-  "ai_review_reviewers": null
+  "ai_review_reviewers": null,
+  "plan_ai_mode": ""
 }
