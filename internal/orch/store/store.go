@@ -346,6 +346,16 @@ func (s *Store) CreateTaskLimited(ctx context.Context, t Task, perActor, total i
 		return 0, err
 	}
 	defer tx.Rollback()
+	id, err := createTaskTx(ctx, tx, t, perActor, total)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// createTaskTx is the body of CreateTaskLimited inside the caller's transaction (the plan chain inserts a task and
+// updates its slice in one).
+func createTaskTx(ctx context.Context, tx *sql.Tx, t Task, perActor, total int) (int64, error) {
 	actor := ActorFrom(ctx)
 	if perActor > 0 && actor != ActorSystem && actor != ActorInvalid {
 		var q int
@@ -378,7 +388,7 @@ func (s *Store) CreateTaskLimited(ctx context.Context, t Task, perActor, total i
 		insertEvent, id, "", StateQueued, "created", n, actor); err != nil {
 		return 0, err
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 // CountQueued is the number of tasks in StateQueued. Test/ops-only:
