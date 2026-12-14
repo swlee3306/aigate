@@ -284,6 +284,9 @@ export async function planDocView(ctx) {
   const sizeText = (z) => '파일 약 ' + z.f + '개 · 약 ' + z.l + '줄';
   const hint = (t) => el('p', { class: 'ui-sub' }, t);
 
+  function section(title, children) {
+    return el('div', { class: 'ui-section' }, [el('h2', {}, title), ...children]);
+  }
   function field(idv, label, node) {
     return el('div', { class: 'field' }, [el('label', { for: idv }, label), node]);
   }
@@ -311,33 +314,33 @@ export async function planDocView(ctx) {
   }
 
   function itemsBlock() {
-    const out = [el('h2', {}, '요구사항 항목')];
+    const out = [];
     for (const x of items()) {
       const a = S.loc.items[x.id];
       const cb = el('input', { type: 'checkbox', id: 'pv-item-' + x.id + '-checked', 'data-focus-key': 'pv-item-' + x.id + '-checked', on: { change: () => { a.checked = cb.checked; refresh(); } } });
       cb.checked = a.checked;
-      out.push(el('div', { class: 'panel' }, [
-        el('div', { class: 'field' }, [cb, ' ', el('label', { for: 'pv-item-' + x.id + '-checked' }, '포함')]),
+      out.push(el('div', { class: 'plan-item' }, [
+        el('div', { class: 'plan-check' }, [cb, el('label', { for: 'pv-item-' + x.id + '-checked' }, '포함')]),
         field('pv-item-' + x.id + '-title', '제목', textInput('pv-item-' + x.id + '-title', a.title, L.title, (v) => { a.title = v; })),
         field('pv-item-' + x.id + '-description', '설명', area('pv-item-' + x.id + '-description', a.description, L.description, (v) => { a.description = v; })),
         field('pv-item-' + x.id + '-comment', '내 의견', area('pv-item-' + x.id + '-comment', a.comment, L.comment, (v) => { a.comment = v; })),
-        arr(x.files).length ? el('p', { class: 'ui-sub' }, ['관련 파일: ', arr(x.files).slice(0, 10).map((f) => el('code', {}, show(f, L.file) + ' '))]) : null,
+        arr(x.files).length ? el('div', { class: 'plan-files' }, [el('span', { class: 'hint' }, '관련 파일'), el('div', { class: 'files-list' }, arr(x.files).slice(0, 10).map((f) => el('code', {}, show(f, L.file))))]) : null,
       ]));
     }
-    return out;
+    return [section('요구사항 항목', out)];
   }
   function questionsBlock() {
     const qs = questions();
     if (!qs.length) return [];
-    const out = [el('h2', {}, 'AI의 질문')];
+    const out = [];
     for (const x of qs) {
       const a = S.loc.questions[x.id];
       out.push(field('pv-q-' + x.id, show(x.text, L.text), area('pv-q-' + x.id, a.answer, L.answer, (v) => { a.answer = v; })));
     }
-    return out;
+    return [section('AI의 질문', out)];
   }
   function slicesBlock() {
-    const out = [el('h2', {}, '조각 (작업 단위)')];
+    const out = [];
     for (const x of slices()) {
       const a = S.loc.slices[x.id];
       const z = sizeOf(x);
@@ -345,7 +348,7 @@ export async function planDocView(ctx) {
       const btn = el('button', { type: 'button', class: 'btn', 'data-focus-key': 'pv-show-' + x.id }, '최종 문장 보기');
       btn.addEventListener('click', () => toggleSentence(x.id, box, btn));
       const deps = arr(x.depends_on).filter((d) => ITEM_ID.test(str(d)));
-      out.push(el('div', { class: 'panel' }, [
+      out.push(el('div', { class: 'plan-item' }, [
         field('pv-slice-' + x.id + '-title', '조각 ' + x.id + ' 제목', textInput('pv-slice-' + x.id + '-title', a.title, L.sliceTitle, (v) => { a.title = v; })),
         field('pv-slice-' + x.id + '-instruction', '에이전트에게 줄 지시', area('pv-slice-' + x.id + '-instruction', a.instruction, L.instruction, (v) => { a.instruction = v; })),
         hint(sizeText(z) + (deps.length ? ' · 먼저 끝나야 할 조각: ' + deps.join(', ') : '')),
@@ -353,32 +356,32 @@ export async function planDocView(ctx) {
         btn, box,
       ]));
     }
-    return out;
+    return [section('조각 (작업 단위)', out)];
   }
   function readOnlyBlocks(v) {
     const d = docOf();
     const out = [];
     if (d) {
-      out.push(el('h2', {}, '요구사항 항목'));
-      out.push(el('ul', {}, items().map((x) => el('li', {}, (x.checked === true ? '포함 · ' : '제외 · ') + show(x.title, L.title) + (str(x.description) ? ' — ' + show(x.description, L.description) : '')))));
+      out.push(section('요구사항 항목', [el('ul', { class: 'plan-oos' }, items().map((x) => el('li', {}, (x.checked === true ? '포함 · ' : '제외 · ') + show(x.title, L.title) + (str(x.description) ? ' — ' + show(x.description, L.description) : ''))))]));
     }
     const sv = arr(v.slices).filter((s) => s && ITEM_ID.test(str(s.id)));
     const docSl = slices();
     const rows = sv.length ? sv : docSl;
     if (rows.length) {
-      out.push(el('h2', {}, '조각 (작업 단위)'));
+      const cards = [];
       for (const x of rows) {
         const z = sizeOf(x);
         const box = el('div', {});
         const btn = el('button', { type: 'button', class: 'btn', 'data-focus-key': 'pv-show-' + x.id }, '최종 문장 보기');
         btn.addEventListener('click', () => toggleSentence(x.id, box, btn));
-        out.push(el('div', { class: 'panel' }, [
+        cards.push(el('div', { class: 'plan-item' }, [
           el('p', {}, [el('strong', {}, show(x.id, 8) + ' · ' + show(x.title, L.sliceTitle))]),
           hint(sizeText(z) + (has(x, 'state') && str(x.state) ? ' · ' + inline(x.state, 20) : '')),
           z.large ? el('p', { class: 'lead', role: 'status' }, '큰 조각입니다.') : null,
           btn, box,
         ]));
       }
+      out.push(section('조각 (작업 단위)', cards));
     }
     return out;
   }
@@ -405,16 +408,16 @@ export async function planDocView(ctx) {
       body.push(el('p', { class: 'lead', role: 'status' }, '취소된 계획서입니다.'));
     }
     if (d) {
-      if (str(d.summary)) body.push(el('p', { class: 'lead' }, show(d.summary, L.summary, true)));
+      if (str(d.summary)) body.push(el('p', { class: 'plan-summary' }, show(d.summary, L.summary, true)));
       const oos = arr(d.out_of_scope).slice(0, 15);
       if (state === 'reviewing') {
         body.push(...itemsBlock(), ...questionsBlock());
-        if (oos.length) body.push(el('h2', {}, '이번에 하지 않을 것'), el('ul', {}, oos.map((o) => el('li', {}, show(o, 200)))));
+        if (oos.length) body.push(section('이번에 하지 않을 것', [el('ul', { class: 'plan-oos' }, oos.map((o) => el('li', {}, show(o, 200))))]));
         body.push(...slicesBlock());
         h.noteArea = area('pv-note', S.note, L.note, (x) => { S.note = x; });
-        body.push(el('h2', {}, '다음 다듬기에 전하는 말'), field('pv-note', '선택 사항', h.noteArea));
+        body.push(section('다음 다듬기에 전하는 말', [field('pv-note', '선택 사항', h.noteArea)]));
       } else {
-        if (oos.length) body.push(el('h2', {}, '이번에 하지 않을 것'), el('ul', {}, oos.map((o) => el('li', {}, show(o, 200)))));
+        if (oos.length) body.push(section('이번에 하지 않을 것', [el('ul', { class: 'plan-oos' }, oos.map((o) => el('li', {}, show(o, 200))))]));
         if (['approved', 'running', 'paused', 'done', 'cancelled'].includes(state)) body.push(...chainBlock(v));
         body.push(...readOnlyBlocks(v));
       }

@@ -230,7 +230,7 @@ function renderForm(ctx, repos) {
     el('div', { class: 'field' }, [el('label', { for: 'pn-repo' }, '저장소'), h.repo]),
     el('div', { class: 'field' }, [
       el('label', { for: 'pn-text' }, '요구 (한 줄)'), h.text,
-      el('p', { class: 'ui-sub', id: 'pn-hint' }, '예: 헬스체크 엔드포인트를 추가하고 문서를 갱신한다'),
+      el('p', { class: 'hint', id: 'pn-hint' }, '예: 헬스체크 엔드포인트를 추가하고 문서를 갱신한다'),
     ]),
     el('button', { type: 'button', class: 'btn', id: 'pn-preview', 'data-focus-key': 'pn-preview', on: { click: onPreview } }, '보낼 파일 미리보기'),
     h.msg,
