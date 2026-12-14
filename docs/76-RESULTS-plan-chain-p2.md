@@ -21,3 +21,9 @@ T1 저장소 원자 전이(`StartPlan/ResumePlan/PausePlan/FinishPlan/SetSliceSt
 
 ## 최종 검토(새 맥락 opus reviewer)
 Critical 2건을 먼저 실패하는 시험을 쓴 뒤 고쳤다: ① 승인 해제 시 진행된 조각 행 삭제(`TestUnapproveApprovedKeepsProgressedSlices`), ② 작업 `done` 직후 PR 기록 전의 오탐 `no_pr`(`TestChainWaitsWhilePRIsBeingCreated`, 대기 2분). 수정 뒤 `go test -race ./internal/orch/... ./cmd/...` 24개 패키지 `ok`. 미룬 Minor 8건은 작업 기록(`.superpowers/sdd/75-PLAN-plan-chain-p2/progress.md`)에 있다: 같은 저장소 점유 판단, 일시적 `error`/`needs_approval` DM, `GetTask` 일시 오류, `pr_state` 영구 오류 재시도, 다중 건너뛰기 원자성·수정 시 시도 횟수 초기화, `nothing_merged` 재개 반복, `busy` 재시도 상한, 갱신 poller 정리.
+
+## 실서버 시험 (2026-12-14, 일회용 비공개 저장소 `aigate-chain-trial`, `merge_on_pass` 켬)
+- 반영 순서대로(broker → poller → orchd → 정책 `plan_chain`) 서버에 올린 뒤, 콘솔에서 새 계획서(조각 3개: `trial-a.txt`, `trial-b.txt`, `trial-c.txt`)를 만들어 승인·시작했다.
+- 결과: 조각이 순차로 제출되고(작업 #156→#157→#158) 각 PR(#2, #3, #4)이 자동 병합된 뒤 다음 조각이 제출됐다. 계획서는 `done`, 저장소에 세 파일이 생겼다. poller의 `seen`에 `plan_chain … done` 이벤트가 기록됐다(Discord 도착 자체는 사용자 확인 필요).
+- 시험에서 나온 문제와 수정(모두 main): ① 새 파일을 적은 계획서가 `bad_plan`으로 거부됨(보여 주지 않은 파일 규칙) → 깨끗한 상대 경로는 허용(`plandoc`, broker·orchd 재배포), ② 계획서 화면이 다른 화면과 모양이 다름(`.form` 클래스 없음, 섹션·카드 구조 없음) → `plan-item`/`ui-section`로 정리, ③ 진행 구역과 작업 링크 간격.
+- 아직 안 해본 것: 조각 일부러 실패시켜 정지·재시도·건너뛰기, 정책 끄기/켜기, 정지 DM 도착, 사람 병합 대기(자동 병합이 아닌 경우).
