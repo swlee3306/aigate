@@ -103,3 +103,13 @@
 5. **하루 상한이 메모리**(broker 재시작하면 0으로 초기화, 서울 0시가 아니라 최근 24시간): **고치지 않고 한계로 둔다.** 설계의 "상태 파일, 서울 0시"와 다르다. 재시작은 드물고 상한이 5건이라 최악의 경우도 하루 10건 안팎이며, 켜는 쪽(사용자)이 프로젝트 단위로 끄거나 `max_per_day`를 낮출 수 있다. 필요하면 상태 파일로 옮기는 것은 별도 작업이다.
 6. **끄는 요청이 이미 진행 중인 병합을 못 막음**: 락 안에서 PUT 직전에 행을 다시 읽어 스위치를 다시 확인한다(시험 추가).
 7. **체인 중간 링크가 없으면 그 위 조상의 승인 이력이 빠짐**: 링크의 `root`도 체인에 넣는다(시험 추가).
+
+## 서버 반영 기록: 1단계 broker (2026-12-14 09:14 KST)
+
+- 사전: orchd·orch-broker active, 등록부 v9(`b7511f57…`), `.v9.bak` 없음, 진행 중 작업 없음(done 117·failed 34·cancelled 1).
+- 빌드: `45b2829`에서 `GOOS=linux GOARCH=amd64 go build ./cmd/orch-broker`, sha256 `87230d86…92a6`(서버 `/usr/local/bin/orch-broker`와 같음).
+- 백업: `/root/backup-b3/`(root 0700): 옛 바이너리(`c29d1e73…`), `/var/lib/orch-broker`, `/etc/orch-broker`, 유닛.
+- 절차: broker 정지 → 설치 → 샌드박스 `-check` 통과(rc 0) → 시작.
+- 결과: broker `active`, 등록부 `"version":10`, `registry.json.v9.bak`이 0600으로 생겼고 sha256이 반영 전 등록부와 같음(`b7511f57…`), `merge_on_pass` 키 어디에도 없음(전부 꺼짐), 기존 자리표시 `auto_merge:{enabled:false}` 그대로. `projects` 읽기: toy·sample-app·film-cam 그대로, film-cam의 `auto_revise`는 계속 `true`. `status` 정상.
+- **orchd는 옛 빌드 그대로**(2단계 전). 옛 orchd와 새 broker 조합은 안전(병합 경로 없음).
+- 롤백: 운영 문서 31장(바이너리 `/root/backup-b3/bin/orch-broker`와 `registry.json.v9.bak`을 함께 복원).
