@@ -28,7 +28,7 @@ Mac mini: launchd(3분마다) poller.py  --(OpenClaw)-->  Discord DM
   - `queue_full`: `[orch] {repo} 작업 #{task}: 대기열이 가득 차 자동 수정을 만들지 못했습니다.`
   - `invalid`: `[orch] {repo} 작업 #{task}: 요청문이 너무 커서 자동 수정을 만들지 못했습니다.`
   - `failed`: `[orch] {repo} 작업 #{task}: 자동 수정을 만들지 못했습니다(내부 오류). 콘솔에서 확인해 주세요.`
-- **N-D6 보내는 법과 상한.** `openclaw message send --channel discord --target user:000000000000000000 -m "<문구>"`(절대 경로 `/opt/homebrew/bin/openclaw`, launchd의 빈 PATH에 의존하지 않는다). **시간당 최대 6통**: 넘는 후보는 그 실행에서 `[orch] 자동 수정 알림 N건이 더 있습니다. 콘솔을 확인해 주세요.` 한 통으로 묶고(한 시간에 한 번만) 나머지는 본 것으로 기록한다.
+- **N-D6 보내는 법과 상한.** `openclaw message send --channel discord --target user:000000000000000000 -m "<문구>"`(절대 경로 `/opt/homebrew/bin/openclaw`, launchd의 빈 PATH에 의존하지 않는다). **시간당 상한 없음(2026-12-15 사용자 결정으로 제거, 이전: 시간당 6통)**: 넘는 후보는 그 실행에서 `[orch] 자동 수정 알림 N건이 더 있습니다. 콘솔을 확인해 주세요.` 한 통으로 묶고(한 시간에 한 번만) 나머지는 본 것으로 기록한다.
 - **N-D7 장애 때.** 피드를 못 받으면(ssh 실패, JSON이 아님) 로그에 한 줄과 종료 코드 1, 상태는 바꾸지 않는다(다음 실행에서 재시도). **알림 시스템의 장애는 DM으로 알리지 않는다**(알림이 알림을 부르는 루프와 스팸을 피한다). poller의 마지막 성공 시각은 `state.json`에 있어 사람이 확인할 수 있다.
 - **N-D8 하지 않는 것.** orch·orchd·broker 코드나 DB를 바꾸는 것, orch-vm에 토큰·키를 두는 것, 승인 대기 알림(콘솔에 이미 있음), 요청문·실패 정보·경로를 메시지에 넣는 것, 기존 장비 알림 경로를 바꾸는 것, 답장 수신(DM에서 명령 받기).
 

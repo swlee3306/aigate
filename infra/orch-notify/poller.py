@@ -16,7 +16,6 @@ HOST = "ubuntu@192.168.1.200"
 OPENCLAW = "/opt/homebrew/bin/openclaw"
 TARGET = "user:000000000000000000"
 MAX_SEEN = 500
-HOURLY_CAP = 6
 
 TEMPLATES = {
     "accepted": "[orch] {repo} 작업 #{task}이 실패해 자동 수정 작업 #{new_task}을 만들었습니다 (수정 {attempt}/2).",
@@ -139,50 +138,26 @@ def save_state(path, s):
     os.replace(tmp, path)
 
 
-def good_news(ev):
-    """True for the events that need nothing from a person: an automatic merge that went through, a finished plan."""
-    kind, code = ev.get("type", "auto_revise"), ev.get("code")
-    return (kind == "auto_merge" and code == "merged") or (kind == "plan_chain" and code == "done")
-
-
 def process(events, state, send, now, log):
     """Pure core. send(text)->bool. Returns the new state. state None = first run."""
     if state is None:
         seen = [event_key(e) for e in events if render(e)]
         log("first run: recorded %d events, sent nothing" % len(seen))
-        return {"seen": seen[-MAX_SEEN:], "sent": [], "last_ok": now}
+        return {"seen": seen[-MAX_SEEN:], "last_ok": now}
     seen = list(state["seen"])
-    sent = [t for t in state.get("sent", []) if isinstance(t, (int, float)) and now - t < 3600]
-    summary_at = state.get("summary_at", 0)
-    pending = []
     for e in events:
         text = render(e)
         if text is None:
             log("dropped event (code=%r)" % (e.get("code") if isinstance(e, dict) else None))
             continue
         k = event_key(e)
-        if k not in seen:
-            pending.append((k, text, good_news(e)))
-    # only when the hourly cap cannot hold them all: what needs a person goes first, good news ("merged", "all
-    # slices done") last (otherwise the feed order is kept)
-    if len(pending) > HOURLY_CAP - len(sent):
-        pending.sort(key=lambda p: p[2])
-    pending = [(k, text) for k, text, _ in pending]
-    overflow = 0
-    for k, text in pending:
-        if len(sent) < HOURLY_CAP:
-            if send(text):
-                sent.append(now)
-                seen.append(k)
-            else:
-                log("send failed, will retry: %s" % k)
-        else:
-            overflow += 1
+        if k in seen:
+            continue
+        if send(text):
             seen.append(k)
-    if overflow and now - summary_at >= 3600:
-        if send("[orch] 알림 %d건이 더 있습니다. 콘솔을 확인해 주세요." % overflow):
-            summary_at = now
-    return {"seen": seen[-MAX_SEEN:], "sent": sent, "summary_at": summary_at, "last_ok": now}
+        else:
+            log("send failed, will retry: %s" % k)
+    return {"seen": seen[-MAX_SEEN:], "last_ok": now}
 
 
 def fetch_feed():
