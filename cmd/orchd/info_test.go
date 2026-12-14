@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"aigate/internal/orch/policy"
 	"aigate/internal/orch/vm"
 )
 
@@ -60,5 +61,33 @@ func TestCloudSupplierMapsAndHidesText(t *testing.T) {
 		if v.OK || v.Code != want || v.Quota != nil || v.TestVM != nil {
 			t.Errorf("%q -> %+v", in, v)
 		}
+	}
+}
+
+func TestPolicySupplierReportsPlan(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "policy.yml")
+	body := "version: 1\ndefault_level: L0\nclasses:\n  docs: {level: L2}\nallowlist: [push_branch, plan]\n" +
+		"limits: {agent_timeout: 20m, max_concurrent: 2, max_commits: 50, max_fetch_bytes: 1048576}\nrepo_roots: [/srv/repos]\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	live, err := policy.NewLive(path, filepath.Join(dir, "ledger.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := policySupplier(live, false)()
+	if v.PlanAIMode != "api" {
+		t.Errorf("plan_ai_mode = %q, want api", v.PlanAIMode)
+	}
+	found := false
+	for _, k := range v.Allowlist {
+		found = found || k == "plan"
+	}
+	if !found {
+		t.Errorf("allowlist = %v, want plan in it (the screen reads it to know the feature is on)", v.Allowlist)
+	}
+	if z := policySupplier(nil, false)(); z.PlanAIMode != "" {
+		t.Errorf("without a policy file the view is empty: %+v", z)
 	}
 }

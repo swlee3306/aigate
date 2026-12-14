@@ -25,7 +25,7 @@ func policySupplier(live *policy.Live, baseCache bool) func() api.PolicyView {
 		}
 		return api.PolicyView{Hash: p.Hash(), Classes: classes,
 			Allowlist: append([]string(nil), p.Allowlist...), Floor: policy.FloorWords(), BaseCache: baseCache,
-			Reviewers: p.Reviewers()}
+			Reviewers: p.Reviewers(), PlanAIMode: p.PlanAIMode()}
 	}
 }
 

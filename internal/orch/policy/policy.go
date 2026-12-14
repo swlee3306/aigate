@@ -65,7 +65,23 @@ func ParseLevel(s string) (Level, error) {
 // base; it is off unless listed.
 // auto_revise (docs/65) lets orchd retry a task that failed the gate with
 // behavior_failure as a new task from the original base; it is off unless listed.
-var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review", "pr_commands", "pr_revise", "base_repair", "auto_revise"}
+// plan (docs/71) turns on the plan screens and their AI calls; it is off unless listed.
+var KnownKinds = []string{"push_branch", "draft_pr", "notify", "ai_review", "pr_commands", "pr_revise", "base_repair", "auto_revise", "plan"}
+
+// PlanAIModes are the values plan_ai_mode may take. Only the API mode exists in
+// P1 (docs/72); the agent modes (claude, codex) arrive with P3.
+var PlanAIModes = []string{"api"}
+
+// DefaultPlanAIMode is plan_ai_mode when the key is absent.
+const DefaultPlanAIMode = "api"
+
+// PlanAIMode is how the planning AI runs (docs/71 P-D1): the broker API call.
+func (p Policy) PlanAIMode() string {
+	if p.planAIMode == "" {
+		return DefaultPlanAIMode
+	}
+	return p.planAIMode
+}
 
 // KnownReviewers are the names ai_review_reviewers may list (docs/39).
 var KnownReviewers = []string{"openai", "claude", "codex"}
@@ -104,6 +120,7 @@ type Policy struct {
 	// AIReviewReviewers (docs/39 V-D1) are the AI reviewers of the ai_review
 	// action: sorted, unique, 1..3 of KnownReviewers. Default [openai].
 	AIReviewReviewers []string
+	planAIMode        string // plan_ai_mode, "" = default; never part of the hash while only "api" exists
 	path              string
 	hash              string
 }
@@ -140,6 +157,7 @@ type rawPolicy struct {
 	Limits       *rawLimits          `yaml:"limits"`
 	RepoRoots    []string            `yaml:"repo_roots"`
 	Reviewers    []string            `yaml:"ai_review_reviewers"`
+	PlanAIMode   *string             `yaml:"plan_ai_mode"`
 }
 
 type rawClass struct {
@@ -317,6 +335,16 @@ func Parse(b []byte) (Policy, error) {
 		sort.Strings(p.AIReviewReviewers)
 	} else {
 		p.AIReviewReviewers = append([]string(nil), DefaultReviewers...)
+	}
+	if raw.PlanAIMode != nil {
+		ok := false
+		for _, m := range PlanAIModes {
+			ok = ok || m == *raw.PlanAIMode
+		}
+		if !ok {
+			return Policy{}, fmt.Errorf("plan_ai_mode %q is not supported (use one of %v)", *raw.PlanAIMode, PlanAIModes)
+		}
+		p.planAIMode = *raw.PlanAIMode
 	}
 	p.hash = p.canonicalHash()
 	return p, nil

@@ -22,6 +22,8 @@ type PolicyView struct {
 	// Reviewers is the policy's ai_review_reviewers (docs/42, read-only):
 	// the limit of the AI review switches. Null without a policy file.
 	Reviewers []string `json:"ai_review_reviewers"`
+	// PlanAIMode is the policy's plan_ai_mode (docs/71, read-only). Empty without a policy file.
+	PlanAIMode string `json:"plan_ai_mode"`
 }
 
 // RestorePhase is one timed phase of the last test VM restore.
