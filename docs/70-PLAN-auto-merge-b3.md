@@ -150,3 +150,4 @@
 - broker 로그에는 `op=merge_pr ok` 줄만 남고 토큰 문자열·sha는 없다.
 - 확인하지 못한 것: 스위치를 끈 뒤의 거부(`switch_off`, 단위 시험으로만 확인), 하루 상한과 `too_large`(단위 시험), orchd 평가를 포함한 전체 흐름(첫 실제 작업에서 확인), `auto_merge` DM 수신.
 - 정리 필요: 시험 저장소 삭제(gh 토큰에 `delete_repo` 범위가 없어 사용자가 GitHub에서 삭제하거나 `gh auth refresh -s delete_repo` 후 삭제), 콘솔에서 시험 프로젝트 제거.
+- 정리(2026-12-14): 시험 저장소 `swlee3306/orch-merge-test-b3`를 삭제했다(gh에 `delete_repo`를 잠깐 추가해 사용). 콘솔의 시험 프로젝트 제거는 사용자가 한다.
