@@ -33,7 +33,7 @@ const REG = { projects: [
   { id: 'other', path: '/r/legacy-other', kind: 'legacy' },
   { id: 'app', path: '/r/app', kind: 'code' },
 ] };
-const POLICY = { hash: 'x', classes: { toy: 'auto', sample-app: 'auto', registered: 'auto' } };
+const POLICY = { hash: 'x', classes: { toy: 'auto', 'sample-app': 'auto', registered: 'auto' } };
 
 async function mount(over, policy, repos) {
   const ctx = fakeCtx({
