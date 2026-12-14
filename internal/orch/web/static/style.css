@@ -217,6 +217,8 @@ pre.block-pre { font-family: var(--mono); font-size: 13px; background: var(--bg)
 /* AI plan (B6) */
 .plan-item { display: grid; gap: 8px; padding: 16px 16px; margin: 0 0 12px; border-radius: 12px; background: var(--raised); min-width: 0; }
 .plan-item .field { margin: 0; }
+.plan-item > .btn { justify-self: start; }
+.form > .ui-actions { margin-top: var(--sp-4); }
 .plan-item.added { background: var(--raised-2); }
 .plan-check { display: flex; gap: 12px; align-items: center; }
 .plan-check input[type="checkbox"] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
