@@ -1,6 +1,6 @@
 # 계획서 체인 P2 구현 결과 (docs/75)
 
-상태: `impl/plan-chain-p2` 브랜치에 구현·시험 완료. **main에 병합하지 않았고 서버에 반영하지 않았다.** 정책 `plan_chain`도 켜지 않았다. 런북은 docs/10 33장.
+상태: 구현·시험 완료, **main에 병합됨(2026-12-14, fast-forward). 서버에는 반영하지 않았다.** 정책 `plan_chain`도 켜지 않았다. 런북은 docs/10 33장.
 
 ## 구현한 것
 T1 저장소 원자 전이(`StartPlan/ResumePlan/PausePlan/FinishPlan/SetSliceState/SubmitSliceTask`) · T2 broker 읽기 전용 op `pr_state` · T3 순수 결정 함수 `plan.Decide` + `steps.AutoSuccessor` · T4 orchd `chainLoop` 실행기 · T5 시작/일시정지/재개/재시도/건너뛰기 API와 승인 해제 재개 · T6 DM `plan_chain`(poller·feed) · T7 콘솔(진행 칩·단추·5초 갱신·목록 진행·홈 "멈춘 계획서" 카드, 목록 API에 `slices_done/slices_total`) · T8 문서.
@@ -18,3 +18,6 @@ T1 저장소 원자 전이(`StartPlan/ResumePlan/PausePlan/FinishPlan/SetSliceSt
 - 설정 화면에 `plan_chain` 스위치 없음(정책 파일 편집).
 - `internal/orch/web/static/views/new.js:388` 주석에 기존부터 있던 실제 프로젝트 이름이 있다(P2 변경 아님). 공개 게시 때 일반화 절차에서 걸러진다.
 - 금지 이름 점검: P2가 만든·바꾼 파일에서 새 항목 없음.
+
+## 최종 검토(새 맥락 opus reviewer)
+Critical 2건을 먼저 실패하는 시험을 쓴 뒤 고쳤다: ① 승인 해제 시 진행된 조각 행 삭제(`TestUnapproveApprovedKeepsProgressedSlices`), ② 작업 `done` 직후 PR 기록 전의 오탐 `no_pr`(`TestChainWaitsWhilePRIsBeingCreated`, 대기 2분). 수정 뒤 `go test -race ./internal/orch/... ./cmd/...` 24개 패키지 `ok`. 미룬 Minor 8건은 작업 기록(`.superpowers/sdd/75-PLAN-plan-chain-p2/progress.md`)에 있다: 같은 저장소 점유 판단, 일시적 `error`/`needs_approval` DM, `GetTask` 일시 오류, `pr_state` 영구 오류 재시도, 다중 건너뛰기 원자성·수정 시 시도 횟수 초기화, `nothing_merged` 재개 반복, `busy` 재시도 상한, 갱신 poller 정리.
