@@ -162,7 +162,9 @@ var fixedMessages = map[string]string{
 
 // Default per-op processing time limits (decision D1).
 var defaultOpTimeouts = map[string]time.Duration{
-	"refine":    60 * time.Second,
+	"refine": 60 * time.Second,
+	// docs/72: the plan op is one model call like refine, with a longer answer.
+	"plan":      70 * time.Second,
 	"create_mr": 20 * time.Second,
 	// docs/69: live repo and PR reads, one merge and one read to settle it.
 	"merge_pr": 40 * time.Second,
@@ -440,6 +442,7 @@ func New(cfg Config, o Options) (*Server, error) {
 		"status":      s.statusHandler,
 		"tokens":      s.tokensHandler,
 		"refine":      s.refineHandler,
+		"plan":        s.planHandler,
 		"create_mr":   s.createMRHandler,
 		"merge_pr":    s.mergePRHandler,
 		"review_mr":   s.reviewMRHandler,
