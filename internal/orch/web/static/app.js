@@ -8,7 +8,7 @@
 //   ctx.root         the <main> element, already emptied
 //   ctx.params       route parameters (strings, e.g. ['38'])
 //   ctx.session      {principal, kind, expires} of the session (null on login)
-//   ctx.get/post     API helpers from ./api.js (errors are ApiError)
+//   ctx.get/post/put API helpers from ./api.js (errors are ApiError)
 //   ctx.poll(fn, ms) poll() bound to the live pill and pause button; stopped
 //                    automatically when the user leaves the view
 //   ctx.setCrumb(s)  name of the screen, shown in the tab title (the h1 is
@@ -19,7 +19,7 @@
 // A view renders only through el() from ./render.js. Add the file name to
 // VIEW_MODULES below to load it at start.
 
-import { get, post, request, session, logout, onSessionExpired, setCsrf, ApiError } from './api.js';
+import { get, post, put, request, session, logout, onSessionExpired, setCsrf, ApiError } from './api.js';
 import { el, clear, poll, formatLive } from './render.js';
 import { registerView, getView, parseRoute, navItem, shouldRoute, canonicalHash, HOME_HASH } from './router.js';
 import { makeHashGuard } from './guard.js';
@@ -30,7 +30,7 @@ import { mountChat } from './views/chat.js';
 export { registerView };
 
 // Files under /views/ that register views (added by later tasks).
-const VIEW_MODULES = ['tasks', 'task', 'new', 'plan', 'projects', 'project', 'projects-add', 'providers', 'tokens', 'ops', 'diff', 'approvals', 'login'];
+const VIEW_MODULES = ['tasks', 'task', 'new', 'plan', 'plans', 'planview', 'projects', 'project', 'projects-add', 'providers', 'tokens', 'ops', 'diff', 'approvals', 'login'];
 
 const $ = (id) => document.getElementById(id);
 
@@ -146,6 +146,7 @@ function makeCtx(params, authed) {
     session: authed ? state.session : null,
     get,
     post,
+    put,
     poll: bindPoll,
     setCrumb: (s) => { document.title = String(s) + ' · orch 콘솔'; },
     onLeave: (cb) => { if (typeof cb === 'function') state.cleanups.push(cb); },

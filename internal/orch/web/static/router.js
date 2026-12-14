@@ -4,7 +4,7 @@
 // Routes (docs/58 phases 3-4): #/home  #/tasks  #/tasks/ID  #/tasks/new  #/tasks/new/plan  #/projects  #/projects/add
 // #/projects/ID  #/connections/tokens #/connections/tokens/NAME #/connections/providers  #/server  #/approvals  #/approvals/ID  #/diff/ID.
 // Old addresses (ALIASES below, and the old projects queries translated by translateProjectsQuery) still parse.
-// View names: home, tasks, task, new, plan, projects, project, projects-add, providers, tokens, ops, approvals, approval, diff, login (and notfound).
+// View names: home, tasks, task, new, plan, plans, plans-new, plan-doc (#/tasks/plans[/new|/<id>], docs/72), projects, project, projects-add, providers, tokens, ops, approvals, approval, diff, login (and notfound).
 // tokens and providers are the two tabs of the 연결 screen; ops is the 서버·설정 screen.
 
 import { ID_RE } from './render.js';
@@ -16,6 +16,8 @@ const NAME_RE = /^[a-z][a-z-]{0,31}$/;
 export const PROJECT_ID_RE = /^[a-z][a-z0-9-]{0,39}$/;
 // A token's name in an address: the same rule as TOKEN_REF_RE of views/tokens.js (test/ia_nav.test.js pins that they agree).
 export const TOKEN_REF_RE = /^[a-z][a-z0-9-]{0,39}$/;
+// A plan's id in an address: the server's planIDRe (internal/orch/api/plans.go).
+export const PLAN_ID_RE = /^p_[0-9a-f]{16}$/;
 
 // registerView(name, fn): fn(ctx) renders into ctx.root (see app.js for ctx).
 // Registering again replaces the earlier view.
@@ -59,6 +61,13 @@ export function parseRoute(hash) {
       return rest.length === 1 && ID_RE.test(rest[0]) ? { name: 'approval', params: [rest[0]] } : bad;
     case 'tasks':
       if (rest.length === 0) return { name: 'tasks', params: [] };
+      // docs/72: the plan chain screens: the list, the new-plan form, one plan document (p_ + 16 hex)
+      if (rest[0] === 'plans') {
+        if (rest.length === 1) return { name: 'plans', params: [] };
+        if (rest.length !== 2) return bad;
+        if (rest[1] === 'new') return { name: 'plans-new', params: [] };
+        return PLAN_ID_RE.test(rest[1]) ? { name: 'plan-doc', params: [rest[1]] } : bad;
+      }
       if (rest[0] === 'new') {
         if (rest.length === 1) return { name: 'new', params: [] };
         return rest.length === 2 && rest[1] === 'plan' ? { name: 'plan', params: [] } : bad;
@@ -150,7 +159,7 @@ export function translateProjectsQuery(query) {
 // navItem is the main-menu entry a view name highlights.
 export function navItem(name) {
   return {
-    task: 'tasks', diff: 'tasks', new: 'tasks', plan: 'tasks', approval: 'approvals', project: 'projects', 'projects-add': 'projects',
+    task: 'tasks', diff: 'tasks', new: 'tasks', plan: 'tasks', plans: 'tasks', 'plans-new': 'tasks', 'plan-doc': 'tasks', approval: 'approvals', project: 'projects', 'projects-add': 'projects',
     tokens: 'connections', providers: 'connections', ops: 'server',
   }[name] || name;
 }

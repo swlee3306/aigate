@@ -186,6 +186,7 @@ export async function request(method, path, body, opts) {
 
 export const get = (path, opts) => request('GET', path, undefined, opts);
 export const post = (path, body, opts) => request('POST', path, body === undefined ? {} : body, opts);
+export const put = (path, body, opts) => request('PUT', path, body === undefined ? {} : body, opts);
 
 function adopt(s) {
   if (s && typeof s === 'object') setCsrf(s.csrf);

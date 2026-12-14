@@ -129,7 +129,7 @@ test('invalid and hostile ids never reach an href, a route or a button', () => {
   assert.ok(ID_RE.test('38'));
   const root = renderTasks([{ id: '38<img src=x>', state: 'done' }, { id: -5, state: 'done' }, { id: 7, state: 'done' }], {});
   assert.equal(byClass(root, 'rowbtn').length, 1, 'only the valid id gets a button');
-  assert.equal(links(root).filter((a) => a.getAttribute('href') !== '#/tasks/new').length, 0, 'no row link (only the 새 작업 button of the head)');
+  assert.equal(links(root).filter((a) => !['#/tasks/new', '#/tasks/plans'].includes(a.getAttribute('href'))).length, 0, 'no row link (only the 새 작업 and 계획서 links of the head)');
   assert.match(text(root), /#\?/);
   // the click path: an invalid id is never navigated to
   const nav = [];
