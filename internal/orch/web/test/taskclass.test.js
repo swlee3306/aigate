@@ -25,15 +25,15 @@ const pick = async (ctx, file) => {
   await ctx.settle();
 };
 const head = (c) => c.repeat(40);
-const REPOS = ['/r/film-cam', '/r/toy', '/r/sample-app', '/r/misc', '/r/legacy-other', '/r/app'].map((path, i) => ({ path, head: head('abcdef'[i]), branch: 'main', branches: ['main'] }));
+const REPOS = ['/r/film-cam', '/r/toy', '/r/alpha-app', '/r/misc', '/r/legacy-other', '/r/app'].map((path, i) => ({ path, head: head('abcdef'[i]), branch: 'main', branches: ['main'] }));
 const REG = { projects: [
   { id: 'film-cam', path: '/r/film-cam', kind: 'registered' },
   { id: 'toy', path: '/r/toy', kind: 'legacy' },
-  { id: 'sample-app', path: '/r/sample-app', kind: 'legacy' },
+  { id: 'alpha-app', path: '/r/alpha-app', kind: 'legacy' },
   { id: 'other', path: '/r/legacy-other', kind: 'legacy' },
   { id: 'app', path: '/r/app', kind: 'code' },
 ] };
-const POLICY = { hash: 'x', classes: { toy: 'auto', 'sample-app': 'auto', registered: 'auto' } };
+const POLICY = { hash: 'x', classes: { toy: 'auto', 'alpha-app': 'auto', registered: 'auto' } };
 
 async function mount(over, policy, repos) {
   const ctx = fakeCtx({
@@ -61,7 +61,7 @@ test('classForProject: registered, legacy by id, everything else nothing', () =>
 
 test('class: the default is the first option, a registered repository chooses registered and says so', async () => {
   const ctx = await mount({}, null, [REPOS[3], ...REPOS.filter((r) => r !== REPOS[3])]);
-  assert.equal(val(ctx, 'f-class'), 'sample-app', 'unmatched default repository: the alphabetic default stays');
+  assert.equal(val(ctx, 'f-class'), 'alpha-app', 'unmatched default repository: the alphabetic default stays');
   assert.equal(noteShown(ctx), false);
   await pickRepo(ctx, '/r/film-cam');
   assert.equal(val(ctx, 'f-class'), 'registered');
@@ -69,13 +69,13 @@ test('class: the default is the first option, a registered repository chooses re
   assert.equal(CLASS_AUTO_NOTE, '저장소에 맞춰 등급을 정했습니다');
 });
 
-test('class: legacy projects toy and sample-app choose their own class', async () => {
+test('class: legacy projects toy and alpha-app choose their own class', async () => {
   const ctx = await mount({}, null, [REPOS[3], ...REPOS.filter((r) => r !== REPOS[3])]);
   await pickRepo(ctx, '/r/toy');
   assert.equal(val(ctx, 'f-class'), 'toy');
   assert.equal(noteShown(ctx), CLASS_AUTO_NOTE);
-  await pickRepo(ctx, '/r/sample-app');
-  assert.equal(val(ctx, 'f-class'), 'sample-app');
+  await pickRepo(ctx, '/r/alpha-app');
+  assert.equal(val(ctx, 'f-class'), 'alpha-app');
   await pickRepo(ctx, '/r/film-cam');
   assert.equal(val(ctx, 'f-class'), 'registered');
 });
@@ -94,21 +94,21 @@ test('class: unmatched, other-kind and class-less legacy repositories change not
 
 test('class: a failed registry read is silent; nothing is suggested and no error appears', async () => {
   const ctx = await mount({ '/api/v1/projects/registry': () => { throw apiError(503, 'x', 'SERVER-WORDS'); } });
-  assert.equal(val(ctx, 'f-class'), 'sample-app');
+  assert.equal(val(ctx, 'f-class'), 'alpha-app');
   assert.equal(noteShown(ctx), false);
   await pickRepo(ctx, '/r/toy');
-  assert.equal(val(ctx, 'f-class'), 'sample-app');
+  assert.equal(val(ctx, 'f-class'), 'alpha-app');
   assert.equal(regReads(ctx), 1, 'one read per form, a failure is cached');
   assert.ok(!ctx.root.textContent.includes('SERVER-WORDS'));
   assert.equal(byId(ctx.root, 'f-problem').hidden, true);
   // a registry without a list is the same
   const odd = await mount({ '/api/v1/projects/registry': { projects: 'x' } });
-  assert.equal(val(odd, 'f-class'), 'sample-app');
+  assert.equal(val(odd, 'f-class'), 'alpha-app');
 });
 
 test('class: the registry is read once per form, however often the repository changes', async () => {
   const ctx = await mount();
-  for (const p of ['/r/toy', '/r/film-cam', '/r/sample-app', '/r/misc']) await pickRepo(ctx, p);
+  for (const p of ['/r/toy', '/r/film-cam', '/r/alpha-app', '/r/misc']) await pickRepo(ctx, p);
   assert.equal(regReads(ctx), 1);
   assert.deepEqual(ctx.posts.map((p) => p.path).filter((p) => p !== '/api/v1/repos/sync'), []);
 });
@@ -118,14 +118,14 @@ test('class: a class the user chose is never replaced; an automatic choice does 
   assert.equal(val(ctx, 'f-class'), 'registered');
   await pickRepo(ctx, '/r/toy'); // the automatic choice is replaced by the next automatic one: it was never touched
   assert.equal(val(ctx, 'f-class'), 'toy');
-  await pickRepo(ctx, '/r/sample-app');
-  assert.equal(val(ctx, 'f-class'), 'sample-app');
+  await pickRepo(ctx, '/r/alpha-app');
+  assert.equal(val(ctx, 'f-class'), 'alpha-app');
   hand(ctx, 'f-class', 'toy'); // by hand
   assert.equal(noteShown(ctx), false, 'the note is about the automatic choice only');
   await pickRepo(ctx, '/r/film-cam');
   assert.equal(val(ctx, 'f-class'), 'toy', 'the hand choice stays');
   assert.equal(noteShown(ctx), false);
-  await pickRepo(ctx, '/r/sample-app');
+  await pickRepo(ctx, '/r/alpha-app');
   assert.equal(val(ctx, 'f-class'), 'toy');
 });
 
@@ -155,7 +155,7 @@ test('class: an answer for a repository that is no longer selected is dropped', 
   hand(ctx, 'f-repo', '/r/misc'); // unmatched, chosen while the first answer is pending
   go();
   await ctx.settle();
-  assert.equal(val(ctx, 'f-class'), 'sample-app');
+  assert.equal(val(ctx, 'f-class'), 'alpha-app');
   assert.equal(noteShown(ctx), false);
 });
 
@@ -200,12 +200,12 @@ test('class: the submitted body carries the selected class, unchanged shape', as
   assert.equal(posts[0].body.repo, '/r/film-cam');
   // a hand choice goes through exactly the same way
   const c2 = await mount();
-  hand(c2, 'f-class', 'sample-app');
+  hand(c2, 'f-class', 'alpha-app');
   hand(c2, 'f-goal', 'g');
   await c2.settle();
   fire(byId(c2.root, 'f-submit'), 'click');
   await c2.settle();
-  assert.equal(c2.posts.filter((p) => p.path === '/api/v1/tasks')[0].body.class, 'sample-app');
+  assert.equal(c2.posts.filter((p) => p.path === '/api/v1/tasks')[0].body.class, 'alpha-app');
 });
 
 test('class: no request kinds besides the existing ones (registry GET once, sync POST per repository)', async () => {
@@ -232,12 +232,12 @@ test('parser: class in the front matter is raw text like project and agent', () 
 
 test('file: a valid class is applied, reported, and counts as chosen', async () => {
   const ctx = await mount();
-  await pick(ctx, mkFile('---\nclass: sample-app\n---\n# 목표\nA'));
-  assert.equal(val(ctx, 'f-class'), 'sample-app');
+  await pick(ctx, mkFile('---\nclass: alpha-app\n---\n# 목표\nA'));
+  assert.equal(val(ctx, 'f-class'), 'alpha-app');
   assert.equal(byId(ctx.root, 'f-import-status').textContent, '파일에서 1개 항목을 채웠습니다 (등급 적용)');
   assert.equal(noteShown(ctx), false);
   await pickRepo(ctx, '/r/toy'); // a later repository change must not override the file's class
-  assert.equal(val(ctx, 'f-class'), 'sample-app');
+  assert.equal(val(ctx, 'f-class'), 'alpha-app');
 });
 
 test('file: an unknown class is ignored and reported; the automatic choice still works afterwards', async () => {
@@ -263,9 +263,9 @@ test('file: free-text mode accepts a class that fits CLASS_RE and ignores one th
 
 test('file: project and class together: the project picks the repository (and its class), the file class wins', async () => {
   const ctx = await mount();
-  await pick(ctx, mkFile('---\nproject: toy\nclass: sample-app\nagent: codex\n---\n# 목표\nA'));
+  await pick(ctx, mkFile('---\nproject: toy\nclass: alpha-app\nagent: codex\n---\n# 목표\nA'));
   assert.equal(val(ctx, 'f-repo'), '/r/toy');
-  assert.equal(val(ctx, 'f-class'), 'sample-app', 'not toy: the file wins over the repository');
+  assert.equal(val(ctx, 'f-class'), 'alpha-app', 'not toy: the file wins over the repository');
   assert.equal(val(ctx, 'f-agent'), 'codex');
   assert.equal(byId(ctx.root, 'f-import-status').textContent, '파일에서 1개 항목을 채웠습니다 (프로젝트 적용, 에이전트 적용, 등급 적용)');
   assert.equal(noteShown(ctx), false);
