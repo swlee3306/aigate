@@ -356,3 +356,15 @@ func TestMergeKeepsRevivedSlicesWithinLimitsAndDependenciesValid(t *testing.T) {
 		t.Errorf("the user's edited slice must survive: %+v", got.Slices)
 	}
 }
+
+// Found on the real server: the model writes "no dependency" as [""].
+func TestParseDropsEmptyDependencyStrings(t *testing.T) {
+	in := `{"summary":"s","items":[],"questions":[],"out_of_scope":[],"slices":[` + sl("s1", `""`) + `,` + sl("s2", `"","s1"`) + `]}`
+	d, err := ParseAIOutput(raw(in), nil, nil)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	if len(d.Slices[0].DependsOn) != 0 || len(d.Slices[1].DependsOn) != 1 || d.Slices[1].DependsOn[0] != "s1" {
+		t.Errorf("deps: %v %v", d.Slices[0].DependsOn, d.Slices[1].DependsOn)
+	}
+}

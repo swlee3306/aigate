@@ -288,10 +288,15 @@ func ParseAIOutput(rawJSON []byte, prior *Doc, sent map[string]bool) (Doc, error
 			EstFiles: x.EstFiles, EstLines: x.EstLines, Notes: x.Notes})
 	}
 	// dependencies are translated after every slice has its id (a slice may depend on one listed later)
+	// An empty string in depends_on is how a model writes "none" ([""]): it is dropped, not a dependency.
 	for i := range out.Slices {
-		for j, d := range out.Slices[i].DependsOn {
-			out.Slices[i].DependsOn[j] = alloc.dep(d)
+		deps := []string{}
+		for _, d := range out.Slices[i].DependsOn {
+			if d != "" {
+				deps = append(deps, alloc.dep(d))
+			}
 		}
+		out.Slices[i].DependsOn = deps
 	}
 	if err := ValidateDoc(out, sent); err != nil {
 		return Doc{}, err
