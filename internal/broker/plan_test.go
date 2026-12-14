@@ -123,7 +123,7 @@ func TestPlanBadAIOutputIsBadPlan(t *testing.T) {
 		"malformed id":                   pre + slice("x9", "") + `]}`,
 		"dependency on an unnamed slice": pre + slice("", `"s5"`) + `]}`,
 		"not json":                       `plain words`,
-		"file not sent":                  `{"summary":"s","items":[{"id":"","title":"t","description":"","files":["other.go"]}],"questions":[],"out_of_scope":[],"slices":[` + slice("", "") + `]}`,
+		"unsafe file not sent":           `{"summary":"s","items":[{"id":"","title":"t","description":"","files":["../other.go"]}],"questions":[],"out_of_scope":[],"slices":[` + slice("", "") + `]}`,
 	}
 	for name, body := range bodies {
 		fake := newFakeHTTP(t, okHandler(body, 10, 10))

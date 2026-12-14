@@ -245,7 +245,7 @@ func (a *idAllocator) dep(id string) string {
 // ParseAIOutput strictly decodes the model's JSON into a Doc. prior (may be nil)
 // is the document the round started from: ids that exist there are kept, "" ids
 // and other well-formed ids get new numbers (dependencies follow), a malformed id is refused. sent (may be nil to skip the check)
-// is the set of file paths the model was shown: a file outside it is refused.
+// is the set of file paths the model was shown: a file outside it must be a clean relative path (a file the plan adds).
 // New items start Checked. The result has passed every bound and the
 // dependency check (ErrCycle for a cycle).
 func ParseAIOutput(rawJSON []byte, prior *Doc, sent map[string]bool) (Doc, error) {
@@ -310,6 +310,20 @@ var idRE = map[byte]*regexp.Regexp{
 	's': regexp.MustCompile(`^s[0-9]{1,4}$`),
 }
 
+// cleanRelPath reports whether p is a plain relative path inside a repository: no leading slash or dash, no
+// backslash, no empty, "." or ".." segment, no trailing slash, and nothing under .git.
+func cleanRelPath(p string) bool {
+	if p == "" || p[0] == '/' || p[0] == '-' || strings.ContainsAny(p, "\\\x00") {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." || strings.EqualFold(seg, ".git") {
+			return false
+		}
+	}
+	return true
+}
+
 // ValidateDoc checks a whole document against every bound: counts, lengths,
 // characters, well-formed and unique ids, files (when sent is not nil, only
 // paths in it) and the slice dependencies (ErrCycle for a cycle). It is the
@@ -350,8 +364,10 @@ func ValidateDoc(d Doc, sent map[string]bool) error {
 			if err := CheckText(f, MaxFilePath); err != nil || f == "" || strings.ContainsAny(f, "\n\t") {
 				return bad("bad file path")
 			}
-			if sent != nil && !sent[f] {
-				return bad("file %q was not shown to the model", f)
+			// A file the model was not shown is a file the plan adds (it does not exist yet): allowed only as a
+			// clean relative path inside the repository.
+			if sent != nil && !sent[f] && !cleanRelPath(f) {
+				return bad("file %q was not shown to the model and is not a clean relative path", f)
 			}
 		}
 	}

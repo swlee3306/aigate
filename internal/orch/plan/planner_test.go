@@ -69,11 +69,11 @@ func TestAPIPlannerSendsPriorAndAnswersAndRevalidates(t *testing.T) {
 
 	// the same rules apply again to what came back
 	for name, reply := range map[string]string{
-		"file not sent": strings.Replace(goodReply, `"files":["a.go"]`, `"files":["zz.go"]`, 1),
-		"duplicate id":  strings.Replace(goodReply, `"id":"i2"`, `"id":"i1"`, 1),
-		"cycle":         strings.Replace(goodReply, `"depends_on":[]`, `"depends_on":["s1"]`, 1),
-		"unknown field": strings.Replace(goodReply, `"usage"`, `"extra":1,"usage"`, 1),
-		"not an object": `[]`,
+		"unsafe file not sent": strings.Replace(goodReply, `"files":["a.go"]`, `"files":["../zz.go"]`, 1),
+		"duplicate id":         strings.Replace(goodReply, `"id":"i2"`, `"id":"i1"`, 1),
+		"cycle":                strings.Replace(goodReply, `"depends_on":[]`, `"depends_on":["s1"]`, 1),
+		"unknown field":        strings.Replace(goodReply, `"usage"`, `"extra":1,"usage"`, 1),
+		"not an object":        `[]`,
 	} {
 		_, _, err := NewAPIPlanner(&fakeDoer{reply: reply}).Plan(context.Background(), input())
 		if err == nil {

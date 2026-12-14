@@ -118,10 +118,20 @@ func TestParseRejectsDependencyCycleAndMissingDep(t *testing.T) {
 	}
 }
 
-func TestParseRejectsFileNotSent(t *testing.T) {
-	in := `{"summary":"s","items":[{"id":"","title":"t","description":"","files":["secret/other.go"]}],"questions":[],"out_of_scope":[],"slices":[]}`
-	if _, err := ParseAIOutput(raw(in), nil, map[string]bool{"a.go": true}); err == nil {
-		t.Fatal("a file that was never sent to the model was accepted")
+func TestParseRejectsUnsafeFileNotSent(t *testing.T) {
+	for _, f := range []string{"../secret.go", "/etc/passwd", ".git/config", "a/../../b", `a\b.go`, "-rf", "a//b", "./a.go", "a/"} {
+		in := `{"summary":"s","items":[{"id":"","title":"t","description":"","files":["` + strings.ReplaceAll(f, `\`, `\\`) + `"]}],"questions":[],"out_of_scope":[],"slices":[]}`
+		if _, err := ParseAIOutput(raw(in), nil, map[string]bool{"a.go": true}); err == nil {
+			t.Errorf("%q: an unsafe path that was never sent to the model was accepted", f)
+		}
+	}
+}
+
+// A plan that adds files names files that do not exist yet, so they were never shown to the model.
+func TestParseAcceptsNewCleanFile(t *testing.T) {
+	in := `{"summary":"s","items":[{"id":"","title":"t","description":"","files":["trial-a.txt","docs/new.md"]}],"questions":[],"out_of_scope":[],"slices":[]}`
+	if _, err := ParseAIOutput(raw(in), nil, map[string]bool{"a.go": true}); err != nil {
+		t.Fatalf("a new file with a clean relative path was refused: %v", err)
 	}
 }
 
@@ -275,7 +285,7 @@ func TestValidateDocAcceptsParsedOutputAndRefusesTheRest(t *testing.T) {
 		"duplicate item id": func(x *Doc) { x.Items = append(x.Items, x.Items[0]) },
 		"malformed id":      func(x *Doc) { x.Items[0].ID = "x1" },
 		"empty id":          func(x *Doc) { x.Slices[0].ID = "" },
-		"file not sent":     func(x *Doc) { x.Items[0].Files = []string{"zzz.go"} },
+		"unsafe file":       func(x *Doc) { x.Items[0].Files = []string{"../zzz.go"} },
 		"delimiter in text": func(x *Doc) { x.Summary = "a " + DelimOpen },
 		"13 slices": func(x *Doc) {
 			for len(x.Slices) < 13 {
