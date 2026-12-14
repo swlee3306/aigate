@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"regexp"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -132,6 +133,21 @@ func (s *Server) planHandler(ctx context.Context, raw json.RawMessage) (any, *Op
 	}
 	doc, perr := plandoc.ParseAIOutput([]byte(text), prior, seen)
 	if perr != nil || doc.Summary == "" || len(doc.Slices) == 0 {
+		// The reason names a rule, an id or a path (never the document's free text); it is cut to 120 characters so
+		// an operator can tell a model that ignores the format from a rule that is too strict.
+		reason := "empty summary or no slices"
+		if perr != nil {
+			reason = perr.Error()
+		}
+		if r := []rune(reason); len(r) > 120 {
+			reason = string(r[:120])
+		}
+		s.logf("plan rejected: %s", strings.Map(func(r rune) rune {
+			if r < 0x20 || r == 0x7f {
+				return ' '
+			}
+			return r
+		}, reason))
 		return fail("bad_plan")
 	}
 	if a.Selection != "" {
