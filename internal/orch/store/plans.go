@@ -621,3 +621,23 @@ func (s *Store) IdleSlices(ctx context.Context, planID string) ([]PlanSlice, err
 	}
 	return out, rows.Err()
 }
+
+// SliceCounts returns, per plan of the owner, how many slices are done (merged or skipped) and how many there are.
+func (s *Store) SliceCounts(ctx context.Context, owner string) (map[string][2]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT s.plan_id, COUNT(*), COALESCE(SUM(CASE WHEN s.state IN (?, ?) THEN 1 ELSE 0 END), 0)
+		FROM plan_slices s JOIN plans p ON p.id = s.plan_id WHERE p.owner = ? GROUP BY s.plan_id`, SliceMerged, SliceSkipped, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][2]int{}
+	for rows.Next() {
+		var id string
+		var total, done int
+		if err := rows.Scan(&id, &total, &done); err != nil {
+			return nil, err
+		}
+		out[id] = [2]int{done, total}
+	}
+	return out, rows.Err()
+}

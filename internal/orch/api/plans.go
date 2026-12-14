@@ -111,6 +111,9 @@ type planListItem struct {
 	State       string `json:"state"`
 	Round       int    `json:"round"`
 	UpdatedAt   string `json:"updated_at"`
+	// docs/75: slices finished (merged or skipped) out of all; 0 and 0 before approval.
+	SlicesDone  int `json:"slices_done"`
+	SlicesTotal int `json:"slices_total"`
 }
 
 func (h *handler) planEnabled() bool {
@@ -267,13 +270,18 @@ func (h *handler) planList(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	counts, err := h.st.SliceCounts(r.Context(), store.ActorFrom(r.Context()))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 	for _, p := range ps {
 		req := p.Requirement
 		if utf8.RuneCountInString(req) > maxPlanListRequirement {
 			req = string([]rune(req)[:maxPlanListRequirement])
 		}
 		out.Plans = append(out.Plans, planListItem{ID: p.ID, Project: p.Project, Requirement: req, State: p.State, Round: p.Round,
-			UpdatedAt: p.UpdatedAt.Format(time.RFC3339)})
+			UpdatedAt: p.UpdatedAt.Format(time.RFC3339), SlicesDone: counts[p.ID][0], SlicesTotal: counts[p.ID][1]})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

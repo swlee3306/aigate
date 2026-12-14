@@ -178,15 +178,16 @@ func TestSettingsServerSixFeaturesAlways(t *testing.T) {
 	if !strings.Contains(string(b), `"classes":[]`) {
 		t.Fatalf("classes must be [] not null: %s", b)
 	}
-	// every real policy kind but "notify" and "plan" is one of the seven ("plan" has no settings
-	// switch in P1: the plan screens show their own off-note, docs/72 ruling)
+	// every real policy kind but "notify", "plan" and "plan_chain" is one of the seven ("plan" has no settings
+	// switch in P1: the plan screens show their own off-note, docs/72 ruling; "plan_chain" (docs/75) is turned on
+	// by an operator's policy edit as the last rollout step, so it has no switch either)
 	for _, k := range policy.KnownKinds {
 		found := false
 		for _, id := range settingsFeatureIDs {
 			found = found || id == k
 		}
-		if !found && k != "notify" && k != "plan" {
-			t.Fatalf("known kind %q is neither shown nor an excluded kind (notify, plan)", k)
+		if !found && k != "notify" && k != "plan" && k != "plan_chain" {
+			t.Fatalf("known kind %q is neither shown nor an excluded kind (notify, plan, plan_chain)", k)
 		}
 	}
 }

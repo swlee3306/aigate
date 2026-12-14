@@ -138,7 +138,7 @@ test('TestPlanViewApprovedIsReadOnlyUntilUnapprove', async () => {
   assert.equal(btn(ctx.root, '다시 다듬기'), undefined);
   assert.equal(btn(ctx.root, '저장'), undefined);
   assert.match(text(ctx.root), /승인됨/);
-  assert.equal(btn(ctx.root, '시작'), undefined, 'there is no start in P1');
+  assert.ok(btn(ctx.root, '시작'), 'docs/75: an approved plan can be started (nothing runs before the person presses it)');
   click(btn(ctx.root, '승인 해제'));
   await ctx.settle();
   assert.ok(ctx.posts.some((p) => p.path === '/api/v1/plans/' + PID + '/unapprove'));
@@ -200,4 +200,111 @@ test('TestPlanViewDraftFailedAndCancelled', async () => {
   const c = await mount({ state: 'cancelled' });
   assert.match(text(c.ctx.root), /취소됨/);
   assert.equal(btn(c.ctx.root, '승인'), undefined);
+});
+
+// ---- docs/75: the chain ------------------------------------------------------------------------
+
+const sliceRows = (states) => states.map((s, i) => Object.assign({
+  id: 's' + (i + 1), title: 'T' + (i + 1), ord: i + 1, depends_on: i ? ['s' + i] : [], est_files: 1, est_lines: 10, large: false,
+  state: 'waiting', task_id: 0, pr_iid: 0, attempts: 0,
+}, typeof s === 'string' ? { state: s } : s));
+
+test('TestPlanViewStartButtonOnlyWhenApproved', async () => {
+  for (const state of ['reviewing', 'running', 'paused', 'done', 'cancelled']) {
+    const { ctx } = await mount({ state, approved_hash: 'a'.repeat(64), slices: sliceRows(['waiting', 'waiting']), paused_kind: 'user', paused_reason: 'user' });
+    assert.ok(!btn(ctx.root, '시작'), state + ' must not offer 시작');
+    ctx.leave();
+  }
+  const { ctx, state } = await mount({ state: 'approved', approved_hash: 'a'.repeat(64), slices: sliceRows(['waiting', 'waiting']) }, {
+    ['POST /api/v1/plans/' + PID + '/start']: () => { state.plan = viewOf({ state: 'running', approved_hash: 'a'.repeat(64), slices: sliceRows(['waiting', 'waiting']) }); return structuredClone(state.plan); },
+  });
+  assert.ok(btn(ctx.root, '시작'));
+  click(btn(ctx.root, '시작'));
+  await ctx.settle();
+  assert.ok(ctx.posts.some((p) => p.path === '/api/v1/plans/' + PID + '/start'));
+  assert.match(text(ctx.root), /실행 중/);
+  ctx.leave();
+  void state;
+});
+
+test('TestPlanViewShowsProgressChips', async () => {
+  const { ctx } = await mount({ state: 'running', approved_hash: 'a'.repeat(64), slices: sliceRows([{ state: 'merged', pr_iid: 72, task_id: 150 }, { state: 'submitted', task_id: 160 }, 'waiting']) });
+  const chain = byId(ctx.root, 'pv-chain');
+  assert.ok(chain);
+  assert.equal(text(chain), '1 ✔ 병합됨 #72 · 2 ▶ 작업 중 작업 #160 · 3 · 대기');
+  assert.ok(findAll(ctx.root, (e) => e.tagName === 'A' && e.getAttribute('href') === '#/tasks/160').length >= 1);
+  assert.ok(btn(ctx.root, '일시정지'));
+  assert.ok(!btn(ctx.root, '재개'));
+  ctx.leave();
+});
+
+test('TestPlanViewPausedShowsReasonAndRetrySkipEdit', async () => {
+  const slices = sliceRows([{ state: 'merged', pr_iid: 72, task_id: 150, attempts: 1 }, { state: 'failed', task_id: 160, attempts: 1 }, 'waiting']);
+  const { ctx } = await mount({ state: 'paused', approved_hash: 'a'.repeat(64), slices, paused_kind: 'failure', paused_reason: 'failed' }, {
+    ['POST /api/v1/plans/' + PID + '/slices/s2/retry']: () => viewOf({ state: 'running', slices: sliceRows(['merged', 'waiting', 'waiting']) }),
+  });
+  assert.match(text(byId(ctx.root, 'pv-paused')), /멈춤 · 조각 실패 \(failed\)/);
+  assert.ok(dis(btn(ctx.root, '재개')), 'resume waits for the failed slice to be retried or skipped');
+  assert.ok(btn(ctx.root, '수정'));
+  assert.ok(btn(ctx.root, '조각 s2 건너뛰기'));
+  click(btn(ctx.root, '조각 s2 재시도 (1/3)'));
+  await ctx.settle();
+  assert.ok(ctx.posts.some((p) => p.path === '/api/v1/plans/' + PID + '/slices/s2/retry'));
+});
+
+test('TestPlanViewRetryDisabledAfterThreeAttempts', async () => {
+  const { ctx } = await mount({ state: 'paused', approved_hash: 'a'.repeat(64), slices: sliceRows([{ state: 'failed', attempts: 3 }]), paused_kind: 'failure', paused_reason: 'failed' });
+  assert.ok(dis(btn(ctx.root, '조각 s1 재시도 (3/3)')));
+});
+
+test('TestPlanViewSkipAsksConfirmationWhenDependentsExist', async () => {
+  const slices = sliceRows([{ state: 'failed', attempts: 1 }, 'waiting']);
+  const { ctx } = await mount({ state: 'paused', approved_hash: 'a'.repeat(64), slices, paused_kind: 'failure', paused_reason: 'failed' }, {
+    ['POST /api/v1/plans/' + PID + '/slices/s1/skip']: () => viewOf({ state: 'paused', slices: sliceRows(['skipped', 'skipped']), paused_kind: 'failure' }),
+  });
+  click(btn(ctx.root, '조각 s1 건너뛰기'));
+  await ctx.settle();
+  assert.equal(ctx.posts.filter((p) => p.path.endsWith('/skip')).length, 0, 'the first click only asks');
+  const second = btn(ctx.root, '이 조각에 의존하는 조각도 함께 건너뛰기');
+  assert.ok(second);
+  click(second);
+  await ctx.settle();
+  const post = ctx.posts.find((p) => p.path.endsWith('/skip'));
+  assert.deepEqual(post.body, { confirm_dependents: true });
+});
+
+test('TestPlanViewSkipWithoutDependentsPostsAtOnce', async () => {
+  const { ctx } = await mount({ state: 'paused', approved_hash: 'a'.repeat(64), slices: sliceRows([{ state: 'merged' }, { state: 'failed', attempts: 1 }]), paused_kind: 'failure', paused_reason: 'failed' }, {
+    ['POST /api/v1/plans/' + PID + '/slices/s2/skip']: () => viewOf({ state: 'running', slices: sliceRows(['merged', 'skipped']) }),
+  });
+  click(btn(ctx.root, '조각 s2 건너뛰기'));
+  await ctx.settle();
+  assert.deepEqual(ctx.posts.find((p) => p.path.endsWith('/skip')).body, { confirm_dependents: false });
+});
+
+test('TestPlanViewChainTextsAreTextOnly', async () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const { ctx } = await mount({ state: 'paused', approved_hash: 'a'.repeat(64), slices: sliceRows([{ state: 'failed', task_id: 5, attempts: 1 }]), paused_kind: evil, paused_reason: evil });
+  for (const e of allElements(ctx.root)) assert.ok(!BAD_TAGS.includes(e.tagName), e.tagName);
+  assert.match(text(byId(ctx.root, 'pv-paused')), /^멈춤 · 멈춤/, 'an unknown kind shows the fixed word');
+});
+
+test('TestPlanViewPollsWhileRunningAndStopsWhenPaused', async () => {
+  let calls = 0;
+  const running = () => viewOf({ state: 'running', approved_hash: 'a'.repeat(64), slices: sliceRows(['submitted', 'waiting']) });
+  const paused = () => viewOf({ state: 'paused', approved_hash: 'a'.repeat(64), slices: sliceRows(['failed', 'waiting']), paused_kind: 'failure', paused_reason: 'failed' });
+  const ctx = fakeCtx({ ['/api/v1/plans/' + PID]: () => (calls++ === 0 ? running() : paused()) }, { params: [PID] });
+  await V.planDocView(ctx);
+  assert.deepEqual(ctx.pollMs, [5000], 'a running chain refreshes itself every 5 s');
+  await ctx.settle(); // the poll's first read finds the chain paused and redraws
+  assert.match(text(ctx.root), /멈춤 · 조각 실패/);
+  assert.equal(ctx.pollers[0].state, 'stopped', 'no polling once the chain is not running');
+});
+
+test('TestPlanViewDoesNotPollWhenNotRunning', async () => {
+  for (const state of ['approved', 'paused', 'done', 'reviewing']) {
+    const { ctx } = await mount({ state, approved_hash: 'a'.repeat(64), slices: sliceRows(['waiting']), paused_kind: 'user' });
+    assert.deepEqual(ctx.pollMs, [], state);
+    ctx.leave();
+  }
 });

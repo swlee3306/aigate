@@ -21,7 +21,7 @@ import { el, idOf, renderOverview } from '../render.js';
 import { replaceContent } from '../shell.js';
 import { skeleton } from '../ui.js';
 import { expiringRows, WARN_DAYS_DEFAULT } from '../expiry.js';
-import { TOKEN_REF_RE } from '../router.js';
+import { TOKEN_REF_RE, PLAN_ID_RE } from '../router.js';
 import { validOrphan, MAX_ORPHANS } from './projects.js';
 
 export const HOME_POLL_MS = 10000;
@@ -37,6 +37,7 @@ export const HOME_SOURCES = [
   ['tokens', '/api/v1/settings/tokens'],
   ['providers', '/api/v1/providers'],
   ['registry', '/api/v1/projects/registry'],
+  ['plans', '/api/v1/plans'], // docs/75: the 멈춘 계획서 card
 ];
 
 // auto_stop (docs/65): the fixed codes the task list may carry on a FAILED task whose automatic retry stopped
@@ -68,6 +69,7 @@ const SHAPES = {
   tokens: tokensOf,
   providers: providersOf,
   registry: projectsOf,
+  plans: (r) => (isObj(r) && Array.isArray(r.plans) ? r.plans.filter(isObj) : null),
 };
 
 // data: the rows of a source that answered with the right shape, else null
@@ -256,8 +258,15 @@ export function todoCards(src, repairs) {
     const newest = newestId(stopped);
     if (newest !== null) add('autostop', n, '자동 수정이 멈춘 작업 ' + n + '건', '자동 수정이 한도에 닿았거나 새 작업을 만들지 못해 사람이 봐야 하는 실패입니다', '#/tasks/' + newest, '작업 #' + newest + ' 보기', n > 1 ? { href: '#/tasks', go: '작업 목록 보기' } : null);
   }
+  // 멈춘 계획서 (docs/75): plan chains waiting for a person; only the fixed words and the plan's checked id are drawn
+  const plans = data(src, 'plans');
+  if (plans !== null) {
+    const paused = plans.filter((p) => p.state === 'paused' && typeof p.id === 'string' && PLAN_ID_RE.test(p.id));
+    const first = paused.slice().sort((a, b) => (typeof b.updated_at === 'string' ? b.updated_at : '').localeCompare(typeof a.updated_at === 'string' ? a.updated_at : ''))[0];
+    if (first) add('plans', paused.length, '멈춘 계획서 ' + paused.length + '건', '체인이 멈춰 사람의 선택을 기다리는 계획서입니다', '#/tasks/plans/' + first.id, '계획서 보기', paused.length > 1 ? { href: '#/tasks/plans', go: '계획서 목록 보기' } : null);
+  }
   // the cards keep a fixed order whatever answered first
-  const order = ['approvals', 'autostop', 'repair', 'expiry', 'orphans', 'running'];
+  const order = ['approvals', 'autostop', 'plans', 'repair', 'expiry', 'orphans', 'running'];
   cards.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   return { cards, failed, pending };
 }

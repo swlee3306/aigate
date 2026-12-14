@@ -21,6 +21,13 @@ const LARGE_LINES = 150;
 const PREVIEW_TIMEOUT_MS = 25000;
 const ROUND_TIMEOUT_MS = 90000; // the broker's own limit is 70 s
 const DRAFT_POLL_MS = 3000;
+const CHAIN_POLL_MS = 5000; // docs/75: a running chain refreshes itself
+const SLICE_ATTEMPTS_MAX = 3;
+// docs/75: fixed words for a slice's state and for why a chain is paused (the server sends codes, never text we draw)
+const SLICE_STATE_TEXT = { waiting: '대기', submitted: '작업 중', waiting_merge: '병합 대기', merged: '병합됨', skipped: '건너뜀', failed: '멈춤(실패)', cancelled: '취소됨' };
+const SLICE_MARK = { waiting: '·', submitted: '▶', waiting_merge: '⏳', merged: '✔', skipped: '↷', failed: '✖', cancelled: '–' };
+const PAUSED_KIND_TEXT = { human_wait: '사람 확인 대기', cap_wait: '자동 병합 상한 대기', stalled: '24시간 넘게 병합을 기다림', policy_off: '정책이 꺼져 있음', failure: '조각 실패', queue_blocked: '대기열이 가득 참', user: '사용자가 멈춤' };
+const safeInt = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const str = (x) => (typeof x === 'string' ? x : '');
 const arr = (x) => (Array.isArray(x) ? x : []);
@@ -52,6 +59,7 @@ export async function planDocView(ctx) {
     message: null,
     busy: false,
     cancelArmed: false,
+    skipArmed: null,
     opened: new Map(), // slice id -> {text, large} while its final sentence is open
   };
   let h = {};
@@ -139,6 +147,7 @@ export async function planDocView(ctx) {
     S.view = v && typeof v === 'object' ? v : S.view;
     S.opened = new Map();
     S.cancelArmed = false;
+    S.skipArmed = null;
     resetLocal();
     paint();
   }
@@ -185,6 +194,56 @@ export async function planDocView(ctx) {
     const v = await ctx.post(base + '/unapprove', {});
     if (alive()) adopt(v);
   });
+  // ---- the chain (docs/75) ---------------------------------------------------
+  const chainCall = (label, path, body) => run(label, async () => {
+    const v = await ctx.post(base + path, body || {});
+    if (alive()) adopt(v);
+  });
+  const onStart = () => chainCall('시작하는 중…', '/start');
+  const onPause = () => chainCall('일시정지하는 중…', '/pause');
+  const onResume = () => chainCall('다시 시작하는 중…', '/resume');
+  const onRetry = (sid) => chainCall('조각을 다시 시도하는 중…', '/slices/' + sid + '/retry');
+  const hasDependents = (sid) => arr(S.view.slices).some((x) => x && ITEM_ID.test(str(x.id)) && arr(x.depends_on).includes(sid) && (x.state === 'waiting' || x.state === 'failed'));
+  const onSkip = (sid, button) => {
+    if (hasDependents(sid) && S.skipArmed !== sid) {
+      S.skipArmed = sid;
+      clear(button);
+      button.appendChild(globalThis.document.createTextNode('이 조각에 의존하는 조각도 함께 건너뛰기'));
+      return;
+    }
+    const confirm = hasDependents(sid);
+    S.skipArmed = null;
+    chainCall('건너뛰는 중…', '/slices/' + sid + '/skip', { confirm_dependents: confirm });
+  };
+  function chainBlock(v) {
+    const rows = arr(v.slices).filter((x) => x && ITEM_ID.test(str(x.id)));
+    if (rows.length === 0) return [];
+    const chips = rows.map((x, i) => {
+      const st = has(SLICE_STATE_TEXT, x.state) ? x.state : 'waiting';
+      const task = safeInt(x.task_id);
+      const pr = safeInt(x.pr_iid);
+      return (i + 1) + ' ' + SLICE_MARK[st] + ' ' + SLICE_STATE_TEXT[st] + (pr ? ' #' + pr : '') + (task && st === 'submitted' ? ' 작업 #' + task : '');
+    });
+    const out = [el('h2', {}, '진행'), el('p', { class: 'lead', role: 'status', id: 'pv-chain' }, chips.join(' · '))];
+    const taskLinks = rows.filter((x) => safeInt(x.task_id) > 0 && x.state !== 'waiting');
+    if (taskLinks.length) {
+      out.push(el('p', { class: 'ui-sub' }, taskLinks.map((x) => el('a', { href: '#/tasks/' + safeInt(x.task_id), class: 'btn' }, '조각 ' + str(x.id) + ' 작업 #' + safeInt(x.task_id)))));
+    }
+    if (v.state === 'paused') {
+      const kind = has(PAUSED_KIND_TEXT, v.paused_kind) ? PAUSED_KIND_TEXT[v.paused_kind] : '멈춤';
+      out.push(el('p', { class: 'lead', role: 'alert', id: 'pv-paused' }, '멈춤 · ' + kind + (str(v.paused_reason) ? ' (' + inline(v.paused_reason, 32) + ')' : '')));
+      for (const x of rows.filter((y) => y.state === 'failed')) {
+        const exhausted = Number.isSafeInteger(x.attempts) && x.attempts >= SLICE_ATTEMPTS_MAX;
+        const retry = el('button', { type: 'button', class: 'btn', 'data-focus-key': 'pv-retry-' + x.id, on: { click: () => onRetry(x.id) } }, '조각 ' + str(x.id) + ' 재시도 (' + (Number.isSafeInteger(x.attempts) ? x.attempts : 0) + '/' + SLICE_ATTEMPTS_MAX + ')');
+        if (exhausted) retry.setAttribute('disabled', '');
+        const skip = el('button', { type: 'button', class: 'btn', 'data-focus-key': 'pv-skip-' + x.id }, '조각 ' + str(x.id) + ' 건너뛰기');
+        skip.addEventListener('click', () => onSkip(x.id, skip));
+        out.push(el('div', { class: 'ui-actions' }, [retry, skip]));
+      }
+    }
+    return out;
+  }
+
   const onCancel = () => {
     if (!S.cancelArmed) { S.cancelArmed = true; if (h.cancel) { clear(h.cancel); h.cancel.appendChild(globalThis.document.createTextNode('정말 취소하기')); } return; }
     run('취소하는 중…', async () => {
@@ -356,6 +415,7 @@ export async function planDocView(ctx) {
         body.push(el('h2', {}, '다음 다듬기에 전하는 말'), field('pv-note', '선택 사항', h.noteArea));
       } else {
         if (oos.length) body.push(el('h2', {}, '이번에 하지 않을 것'), el('ul', {}, oos.map((o) => el('li', {}, show(o, 200)))));
+        if (['approved', 'running', 'paused', 'done', 'cancelled'].includes(state)) body.push(...chainBlock(v));
         body.push(...readOnlyBlocks(v));
       }
     }
@@ -374,10 +434,21 @@ export async function planDocView(ctx) {
       if (atLimit) body.push(el('p', { class: 'lead', role: 'status' }, '다듬기를 ' + max + '번 모두 썼습니다. 더 다듬을 수 없습니다. 직접 고쳐서 승인하세요.'));
     }
     if (state === 'approved') {
-      body.push(el('p', { class: 'lead', role: 'status' }, '승인됨 · 지문 ' + inline(str(v.approved_hash).slice(0, 12), 12) + ' — 이 문서는 고정되었습니다. 고치려면 승인을 해제하세요. (실행 단계는 아직 없습니다.)'));
+      body.push(el('p', { class: 'lead', role: 'status' }, '승인됨 · 지문 ' + inline(str(v.approved_hash).slice(0, 12), 12) + ' — 이 문서는 고정되었습니다. 「시작」을 눌러야 조각이 한 번에 하나씩 제출됩니다. 고치려면 승인을 해제하세요.'));
+      bar.push(el('button', { type: 'button', class: ['btn', 'primary'], id: 'pv-start', 'data-focus-key': 'pv-start', on: { click: onStart } }, '시작'));
       bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-unapprove', 'data-focus-key': 'pv-unapprove', on: { click: onUnapprove } }, '승인 해제'));
     }
-    if (state === 'reviewing' || state === 'approved' || state === 'drafting') {
+    if (state === 'running') {
+      bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-pause', 'data-focus-key': 'pv-pause', on: { click: onPause } }, '일시정지'));
+    }
+    if (state === 'paused') {
+      const failed = arr(v.slices).some((x) => x && x.state === 'failed');
+      const resume = el('button', { type: 'button', class: ['btn', 'primary'], id: 'pv-resume', 'data-focus-key': 'pv-resume', on: { click: onResume } }, '재개');
+      if (failed) resume.setAttribute('disabled', '');
+      bar.push(resume);
+      bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-edit', 'data-focus-key': 'pv-edit', on: { click: onUnapprove } }, '수정'));
+    }
+    if (state === 'reviewing' || state === 'approved' || state === 'drafting' || state === 'running' || state === 'paused') {
       h.cancel = el('button', { type: 'button', class: 'btn', id: 'pv-cancel', 'data-focus-key': 'pv-cancel', on: { click: onCancel } }, '계획서 취소');
       bar.push(h.cancel);
     }
@@ -394,6 +465,16 @@ export async function planDocView(ctx) {
     replaceContent(ctx.root, buildContent());
     if (S.message) say(S.message.text, S.message.kind);
     refresh();
+    // a running chain refreshes itself; the screen is redrawn only when something changed
+    if (S.view.state === 'running' && !poller) {
+      poller = ctx.poll(async () => {
+        const v = await ctx.get(base);
+        if (!alive() || S.busy) return;
+        const same = JSON.stringify([obj(v).state, obj(v).slices, obj(v).paused_reason]) === JSON.stringify([S.view.state, S.view.slices, S.view.paused_reason]);
+        if (same) return;
+        if (obj(v).state !== 'running') { if (poller) { poller.stop(); poller = null; } adopt(v); } else { adopt(v); }
+      }, CHAIN_POLL_MS);
+    }
     // a plan being drafted refreshes itself until the AI is done
     if (S.view.state === 'drafting' && !poller) {
       poller = ctx.poll(async () => {

@@ -37,6 +37,7 @@ function routes(over) {
     '/api/v1/settings/tokens': TOKENS,
     '/api/v1/providers': PROVIDERS,
     '/api/v1/projects/registry': REGISTRY,
+    '/api/v1/plans': { enabled: true, plans: [] },
     '/api/v1/tasks/51/repair': { available: true, code: '' },
     '/api/v1/tasks/50/repair': { available: false, code: 'not_failed_base' },
     ...(over || {}),
@@ -363,7 +364,7 @@ test('TestEverySourceMayFailAlone', async () => {
         assert.ok(byCls(ctx.root, 'insp').length === 1 && s.includes('상태별 건수'), path);
       }
       if (path !== '/api/v1/overview' && path !== '/api/v1/providers') {
-        assert.equal(byData(ctx.root, 'failed', 'todo').length, path === '/api/v1/approvals' ? 0 : 1, path + ': the cards that could not be checked are named');
+        assert.equal(byData(ctx.root, 'failed', 'todo').length, path === '/api/v1/approvals' || path === '/api/v1/plans' ? 0 : 1, path + ': the cards that could not be checked are named (the plans card is optional and says nothing when its read fails)');
       }
       ctx.leave();
     }
@@ -587,4 +588,31 @@ test('TestHomeAutoStopCodesAreTheServers', () => {
     assert.ok(lit && go.includes(lit + ': true'), code + ' is an accepted stop code on the server');
   }
   assert.equal(H.AUTO_STOP_CODES.length, 6);
+});
+
+// ---- docs/75: the 멈춘 계획서 card ----------------------------------------------------------------
+
+const PLAN = (id, state, at) => ({ id, project: '/srv/b', requirement: HOSTILE, state, round: 1, updated_at: at, slices_done: 1, slices_total: 3 });
+
+test('TestHomeCardListsPausedPlansOnly', async () => {
+  const ctx = await mount({ '/api/v1/plans': { enabled: true, plans: [
+    PLAN('p_0123456789abcdef', 'paused', '2026-12-14T10:00:00Z'),
+    PLAN('p_0123456789abcde0', 'paused', '2026-12-14T11:00:00Z'),
+    PLAN('p_0123456789abcde1', 'running', '2026-12-14T12:00:00Z'),
+    PLAN('bad id', 'paused', '2026-12-14T13:00:00Z'),
+  ] } });
+  const c = card(ctx.root, 'plans');
+  assert.ok(c, 'a card for the paused plans');
+  assert.equal(text(byCls(c, 'ui-home-card-title')[0]), '멈춘 계획서 2건', 'running plans and a malformed id are not counted');
+  const hrefs = findAll(c, (e) => e.tagName === 'A').map((a) => a.getAttribute('href'));
+  assert.ok(hrefs.includes('#/tasks/plans/p_0123456789abcde0'), 'the most recently changed paused plan');
+  assert.ok(hrefs.includes('#/tasks/plans'));
+  assert.ok(!text(c).includes('onerror'), 'no plan text is drawn on the card');
+  ctx.leave();
+});
+
+test('TestHomeCardAbsentWithoutPausedPlans', async () => {
+  const ctx = await mount({ '/api/v1/plans': { enabled: true, plans: [PLAN('p_0123456789abcdef', 'running', '2026-12-14T10:00:00Z')] } });
+  assert.equal(card(ctx.root, 'plans'), undefined);
+  ctx.leave();
 });

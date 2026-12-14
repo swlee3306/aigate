@@ -355,3 +355,26 @@ func TestPlanViewShowsChainProgress(t *testing.T) {
 		t.Fatalf("paused view = %+v", v)
 	}
 }
+
+func TestPlanListShowsSliceProgress(t *testing.T) {
+	e := newChainEnv(t)
+	e.startPlan(t, "p_0000000000000001", 3)
+	e.tick()
+	e.finishTask(t, e.taskOf(t, "p_0000000000000001", "s1"), store.StateDone, 71)
+	e.tick()
+	e.mu.Lock()
+	e.pr[71] = "merged"
+	e.mu.Unlock()
+	e.clk.set(2 * 60 * 1e9)
+	e.tick()
+	c, b := e.do(t, "alice", "GET", "/api/v1/plans", nil)
+	var list struct {
+		Plans []planListItem `json:"plans"`
+	}
+	if c != 200 || json.Unmarshal(b, &list) != nil || len(list.Plans) != 1 {
+		t.Fatalf("list = %d %s", c, b)
+	}
+	if got := list.Plans[0]; got.SlicesDone != 1 || got.SlicesTotal != 3 {
+		t.Fatalf("progress = %d/%d, want 1/3", got.SlicesDone, got.SlicesTotal)
+	}
+}

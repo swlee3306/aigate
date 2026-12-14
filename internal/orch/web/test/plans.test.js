@@ -156,3 +156,16 @@ test('TestTaskListLinksToPlans', async () => {
   assert.equal(a.length, 1);
   assert.equal(text(a[0]), '계획서');
 });
+
+test('TestPlansListShowsProgress', async () => {
+  const ctx = fakeCtx({ '/api/v1/plans': () => ({ enabled: true, plans: [
+    { id: 'p_0123456789abcdef', project: '/srv/repos/calc', requirement: 'r', state: 'running', round: 1, updated_at: '2026-12-14T10:00:00Z', slices_done: 1, slices_total: 3 },
+    { id: 'p_0123456789abcde0', project: '/srv/repos/calc', requirement: 's', state: 'reviewing', round: 1, updated_at: '2026-12-14T10:00:00Z', slices_done: 0, slices_total: 0 },
+    { id: 'p_0123456789abcde1', project: '/srv/repos/calc', requirement: 't', state: 'running', round: 1, updated_at: '2026-12-14T10:00:00Z', slices_done: 9, slices_total: 3 },
+  ] }) });
+  await P.plansView(ctx);
+  await ctx.settle();
+  const t = ctx.root.textContent.replace(/\s+/g, ' ');
+  assert.match(t, /실행 중 · 다듬기 1\/6 · 진행 1\/3/);
+  assert.equal((t.match(/진행 \d+\/\d+/g) || []).length, 1, 'no progress for an unapproved plan or an impossible count');
+});

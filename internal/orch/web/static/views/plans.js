@@ -22,6 +22,9 @@ export const PLAN_STATE_LABEL = {
   draft_failed: '초안 만들기에 실패',
 };
 export const PLAN_MAX_ROUNDS = 6;
+// docs/75: finished slices out of all (only after approval)
+const progress = (p) => (Number.isSafeInteger(p.slices_total) && p.slices_total > 0 && Number.isSafeInteger(p.slices_done) && p.slices_done >= 0 && p.slices_done <= p.slices_total
+  ? ' · 진행 ' + p.slices_done + '/' + p.slices_total : '');
 export const planStateText = (s) => (Object.prototype.hasOwnProperty.call(PLAN_STATE_LABEL, s) ? PLAN_STATE_LABEL[s] : '알 수 없음');
 
 const REQUIREMENT_MAX = 2000; // code points, like the single-task plan
@@ -83,7 +86,7 @@ function buildList(data, reload) {
         return el('tr', {}, [
           el('td', {}, id ? el('a', { href: '#/tasks/plans/' + id }, req) : req),
           el('td', {}, repoLabel(typeof p.project === 'string' ? p.project : '')),
-          el('td', {}, planStateText(p.state) + round),
+          el('td', {}, planStateText(p.state) + round + progress(p)),
           el('td', {}, when(p.updated_at)),
         ]);
       })),
