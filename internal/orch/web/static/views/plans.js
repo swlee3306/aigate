@@ -77,7 +77,7 @@ function buildList(data, reload) {
   } else if (plans.length === 0) {
     body.push(el('p', { class: 'lead', role: 'status' }, '아직 계획서가 없습니다. 「새 계획서」로 시작하세요.'));
   } else {
-    body.push(el('table', { class: 'ui-table' }, [
+    body.push(el('table', { class: ['ui-table', 'ui-plans-table'] }, [
       el('thead', {}, el('tr', {}, ['요구', '저장소', '상태', '수정'].map((h) => el('th', { scope: 'col' }, h)))),
       el('tbody', {}, plans.map((p) => {
         const id = typeof p.id === 'string' && PLAN_ID_RE.test(p.id) ? p.id : null;
@@ -92,7 +92,7 @@ function buildList(data, reload) {
       })),
     ]));
   }
-  body.push(el('button', { type: 'button', class: 'btn', 'data-focus-key': 'plans-reload', on: { click: reload } }, '새로 고침'));
+  body.push(el('div', { class: ['ui-actions', 'ui-foot'] }, [el('button', { type: 'button', class: 'btn', 'data-focus-key': 'plans-reload', on: { click: reload } }, '새로 고침')]));
   return el('div', { class: ['panel', 'canvas'] }, body);
 }
 

@@ -233,7 +233,7 @@ test('TestPlanViewShowsProgressChips', async () => {
   assert.ok(chain);
   assert.equal(text(chain), '1 ✔ 병합됨 #72 · 2 ▶ 작업 중 작업 #160 · 3 · 대기');
   assert.ok(findAll(ctx.root, (e) => e.tagName === 'A' && e.getAttribute('href') === '#/tasks/160').length >= 1);
-  assert.ok(btn(ctx.root, '일시정지'));
+  assert.ok(btn(ctx.root, '계획서 일시정지'), 'the chain pause says what it pauses (the top bar has its own 일시정지)');
   assert.ok(!btn(ctx.root, '재개'));
   ctx.leave();
 });
@@ -313,4 +313,15 @@ test('TestPlanViewEditFormUsesTheSharedFormStyle', async () => {
   const { ctx } = await mount();
   const root = findAll(ctx.root, (e) => e.className.split(/\s+/).includes('canvas'))[0];
   assert.ok(root && root.className.split(/\s+/).includes('form'), 'the plan document screen carries the form class');
+});
+
+test('TestPlanViewFoldsALongOutOfScopeList', async () => {
+  const d = docOf();
+  d.out_of_scope = Array.from({ length: 9 }, (_, i) => '하지 않을 일 ' + (i + 1));
+  const { ctx } = await mount({ state: 'approved', approved_hash: 'a'.repeat(64), slices: sliceRows(['waiting', 'waiting']), doc: d });
+  const det = findAll(ctx.root, (e) => e.tagName === 'DETAILS').find((e) => /9개 보기/.test(text(e)));
+  assert.ok(det, 'nine items are folded behind a summary that says how many');
+  const short = docOf(); // one item stays open
+  const m2 = await mount({ state: 'approved', approved_hash: 'a'.repeat(64), slices: sliceRows(['waiting']), doc: short });
+  assert.ok(!findAll(m2.ctx.root, (e) => e.tagName === 'DETAILS').some((e) => /개 보기/.test(text(e))));
 });

@@ -219,6 +219,8 @@ pre.block-pre { font-family: var(--mono); font-size: 13px; background: var(--bg)
 .plan-item .field { margin: 0; }
 .plan-item > .btn { justify-self: start; }
 .plan-item > p { margin: 0; }
+.plan-item > div:empty { display: none; }
+.form details { margin-top: var(--sp-4); }
 .plan-item.added { background: var(--raised-2); }
 .plan-check { display: flex; gap: 12px; align-items: center; }
 .plan-check input[type="checkbox"] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
@@ -471,6 +473,9 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .ui-actions > .ui-danger, .ui-actions > .ui-end { margin-left: auto; }
 .form > .ui-actions { margin-top: var(--sp-4); }
+.ui-foot { margin-top: var(--sp-4); }
+.ui-plans-table td:first-child { width: 44%; }
+.ui-plans-table td:last-child { white-space: nowrap; }
 .btn.ui-danger { color: var(--red); }
 .ui-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .ui-table th, .ui-table td { padding: var(--sp-3) var(--sp-4); text-align: left; vertical-align: middle; min-width: 0; overflow-wrap: break-word; }

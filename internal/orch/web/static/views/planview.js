@@ -21,6 +21,7 @@ const LARGE_LINES = 150;
 const PREVIEW_TIMEOUT_MS = 25000;
 const ROUND_TIMEOUT_MS = 90000; // the broker's own limit is 70 s
 const DRAFT_POLL_MS = 3000;
+const OOS_OPEN_MAX = 5; // more items than this are folded
 const CHAIN_POLL_MS = 5000; // docs/75: a running chain refreshes itself
 const SLICE_ATTEMPTS_MAX = 3;
 // docs/75: fixed words for a slice's state and for why a chain is paused (the server sends codes, never text we draw)
@@ -284,6 +285,12 @@ export async function planDocView(ctx) {
   const sizeText = (z) => '파일 약 ' + z.f + '개 · 약 ' + z.l + '줄';
   const hint = (t) => el('p', { class: 'ui-sub' }, t);
 
+  // "이번에 하지 않을 것": a long list is folded so it does not push the working parts of the screen down
+  function oosBlock(oos) {
+    const ul = el('ul', { class: 'plan-oos' }, oos.map((o) => el('li', {}, show(o, 200))));
+    if (oos.length <= OOS_OPEN_MAX) return section('이번에 하지 않을 것', [ul]);
+    return section('이번에 하지 않을 것', [el('details', {}, [el('summary', {}, oos.length + '개 보기'), ul])]);
+  }
   function section(title, children) {
     return el('div', { class: 'ui-section' }, [el('h2', {}, title), ...children]);
   }
@@ -412,13 +419,13 @@ export async function planDocView(ctx) {
       const oos = arr(d.out_of_scope).slice(0, 15);
       if (state === 'reviewing') {
         body.push(...itemsBlock(), ...questionsBlock());
-        if (oos.length) body.push(section('이번에 하지 않을 것', [el('ul', { class: 'plan-oos' }, oos.map((o) => el('li', {}, show(o, 200))))]));
+        if (oos.length) body.push(oosBlock(oos));
         body.push(...slicesBlock());
         h.noteArea = area('pv-note', S.note, L.note, (x) => { S.note = x; });
         body.push(section('다음 다듬기에 전하는 말', [field('pv-note', '선택 사항', h.noteArea)]));
       } else {
         if (['approved', 'running', 'paused', 'done', 'cancelled'].includes(state)) body.push(...chainBlock(v));
-        if (oos.length) body.push(section('이번에 하지 않을 것', [el('ul', { class: 'plan-oos' }, oos.map((o) => el('li', {}, show(o, 200))))]));
+        if (oos.length) body.push(oosBlock(oos));
         body.push(...readOnlyBlocks(v));
       }
     }
@@ -442,7 +449,7 @@ export async function planDocView(ctx) {
       bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-unapprove', 'data-focus-key': 'pv-unapprove', on: { click: onUnapprove } }, '승인 해제'));
     }
     if (state === 'running') {
-      bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-pause', 'data-focus-key': 'pv-pause', on: { click: onPause } }, '일시정지'));
+      bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-pause', 'data-focus-key': 'pv-pause', on: { click: onPause } }, '계획서 일시정지'));
     }
     if (state === 'paused') {
       const failed = arr(v.slices).some((x) => x && x.state === 'failed');
