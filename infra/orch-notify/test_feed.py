@@ -38,6 +38,33 @@ class FeedTest(unittest.TestCase):
             {"ts": "2026-12-13T01:03:03Z", "type": "auto_merge", "task": 149, "code": "review_warn", "repo": "film-cam"}])
         self.assertNotIn("LEAK", json.dumps(out))
 
+    def plan_ev(self, code, ts="2026-12-14T10:00:00Z", **kw):
+        p = {"plan": "p_0123456789abcdef", "code": code, "repo": "film-cam", **kw}
+        return {"ts": ts, "type": "plan_chain", "payload": p}
+
+    def test_plan_chain_only_stopped_or_finished_with_fixed_fields(self):
+        self.write([self.plan_ev("submitted", slice="s1", task=5),
+                    self.plan_ev("waiting_merge", slice="s1"),
+                    self.plan_ev("paused", reason="pr_closed", slice="s1", detail="LEAK /secret title"),
+                    self.plan_ev("done", ts="2026-12-14T11:00:00Z")])
+        out = feed.collect(self.led, self.db)
+        self.assertEqual(out, [
+            {"ts": "2026-12-14T10:00:00Z", "type": "plan_chain", "plan": "p_0123456789abcdef", "code": "paused", "repo": "film-cam", "reason": "pr_closed"},
+            {"ts": "2026-12-14T11:00:00Z", "type": "plan_chain", "plan": "p_0123456789abcdef", "code": "done", "repo": "film-cam"}])
+        self.assertNotIn("LEAK", json.dumps(out))
+
+    def test_plan_chain_users_own_pause_and_bad_fields_are_dropped(self):
+        bad = self.plan_ev("paused", reason="user")
+        self.write([bad,
+                    {"ts": "2026-12-14T10:00:00Z", "type": "plan_chain", "payload": {"plan": "../etc", "code": "done", "repo": "x"}},
+                    self.plan_ev("paused", reason="X; rm -rf /"),
+                    {"ts": "bad", "type": "plan_chain", "payload": {"plan": "p_0123456789abcdef", "code": "done"}}])
+        self.assertEqual(feed.collect(self.led, self.db), [])
+
+    def test_plan_chain_bad_repo_name_is_question_mark(self):
+        self.write([self.plan_ev("done", repo="/etc/passwd")])
+        self.assertEqual(feed.collect(self.led, self.db)[0]["repo"], "?")
+
     def test_bad_repo_name_is_question_mark(self):
         self.write([self.ev(7), self.ev(999)])
         self.assertEqual([e["repo"] for e in feed.collect(self.led, self.db)], ["?", "?"])

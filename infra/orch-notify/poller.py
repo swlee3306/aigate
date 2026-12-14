@@ -39,6 +39,15 @@ MERGE_CODES = frozenset([
     "sha_mismatch", "not_mergeable", "forbidden", "api_error", "unknown", "bad_request", "registry_unavailable",
     "broker_unavailable",
 ])
+# docs/75: a plan chain that stopped or finished. Only these reason codes are ever rendered.
+PLAN_PAUSED = "[orch] {repo} 계획서 {plan}: 체인이 멈췄습니다(사유 코드 {reason}). 콘솔에서 확인해 주세요."
+PLAN_DONE = "[orch] {repo} 계획서 {plan}: 모든 조각이 끝났습니다."
+PLAN_REASONS = frozenset([
+    "failed", "needs_approval", "cancelled", "error", "pr_closed", "stalled", "policy_off", "queue_blocked",
+    "no_pr", "task_missing", "blocked_dependency", "nothing_merged", "submit_invalid", "bad_instruction",
+    "sync_diverged", "sync_dirty", "sync_failed", "sync_ahead", "sync_detached", "sync_unsupported",
+])
+_PLAN_RE = re.compile(r"^p_[0-9a-f]{16}$")
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 _TS_RE = re.compile(r"^[0-9T:.+\-Z]{10,40}$")
 
@@ -49,6 +58,8 @@ def _int(v):
 
 def event_key(ev):
     t = ev.get("type", "auto_revise")
+    if t == "plan_chain":
+        return "%s|%s|%s|%s|%s" % (t, ev.get("ts"), ev.get("plan"), ev.get("code"), ev.get("reason", ""))
     if t == "auto_revise":  # the key of the first version: state files stay valid
         return "%s|%s|%s" % (ev["ts"], ev["task"], ev["code"])
     return "%s|%s|%s|%s" % (t, ev["ts"], ev["task"], ev["code"])
@@ -60,6 +71,8 @@ def render(ev):
         return None
     code = ev.get("code")
     kind = ev.get("type", "auto_revise")
+    if kind == "plan_chain":
+        return render_plan(ev)
     if kind == "auto_merge":
         tpl = (MERGE_OK if code == "merged" else MERGE_NOTHING if code == "nothing_to_review"
                else MERGE_NOT if code in MERGE_CODES else None)
@@ -78,6 +91,19 @@ def render(ev):
     if code == "accepted" and (new_task is None or attempt is None or attempt > 9):
         return None
     return tpl.format(repo=repo, task=task, new_task=new_task, attempt=attempt, code=code)
+
+
+def render_plan(ev):
+    code, reason, plan, repo, ts = ev.get("code"), ev.get("reason", ""), ev.get("plan"), ev.get("repo"), ev.get("ts")
+    if not isinstance(ts, str) or not _TS_RE.match(ts) or not isinstance(plan, str) or not _PLAN_RE.match(plan):
+        return None
+    if not isinstance(repo, str) or not (_REPO_RE.match(repo) or repo == "?"):
+        return None
+    if code == "done":
+        return PLAN_DONE.format(repo=repo, plan=plan)
+    if code == "paused" and reason in PLAN_REASONS:
+        return PLAN_PAUSED.format(repo=repo, plan=plan, reason=reason)
+    return None
 
 
 def parse_feed(text):

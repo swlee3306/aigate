@@ -57,6 +57,28 @@ class PollerTest(unittest.TestCase):
         # an event of the first feed version (no type) is still a revise event with the old key
         self.assertEqual(poller.event_key({**base, "code": "accepted"}), "2026-12-13T01:02:03Z|149|accepted")
 
+    def test_plan_chain_sentences_and_keys(self):
+        def p(code, ts="2026-12-14T10:00:00Z", **kw):
+            return {"ts": ts, "type": "plan_chain", "plan": "p_0123456789abcdef", "code": code, "repo": "film-cam", **kw}
+        s = Sender(); st = {"seen": [], "sent": []}
+        poller.process([p("paused", reason="pr_closed"), p("done", ts="2026-12-14T11:00:00Z")], st, s, 1, NOLOG)
+        self.assertEqual(s.texts, [
+            "[orch] film-cam 계획서 p_0123456789abcdef: 체인이 멈췄습니다(사유 코드 pr_closed). 콘솔에서 확인해 주세요.",
+            "[orch] film-cam 계획서 p_0123456789abcdef: 모든 조각이 끝났습니다."])
+        self.assertNotEqual(poller.event_key(p("paused", reason="failed")), poller.event_key(p("paused", reason="pr_closed")))
+
+    def test_plan_chain_unknown_reason_or_plan_id_dropped(self):
+        base = {"ts": "2026-12-14T10:00:00Z", "type": "plan_chain", "repo": "film-cam"}
+        self.assertIsNone(poller.render({**base, "plan": "p_0123456789abcdef", "code": "paused", "reason": "user"}))
+        self.assertIsNone(poller.render({**base, "plan": "p_0123456789abcdef", "code": "paused", "reason": "x; rm"}))
+        self.assertIsNone(poller.render({**base, "plan": "p_0123456789abcdef", "code": "submitted"}))
+        self.assertIsNone(poller.render({**base, "plan": "p_1", "code": "done"}))
+        self.assertIsNone(poller.render({**base, "plan": "p_0123456789abcdef", "code": "done", "repo": "bad name!"}))
+
+    def test_a_poller_without_plan_support_does_not_die_on_plan_events(self):
+        # the old render() path: an unknown type is dropped (None), never an exception
+        self.assertIsNone(poller.render({"ts": "2026-12-14T10:00:00Z", "type": "something_new", "task": 1, "code": "x", "repo": "r"}))
+
     def test_failed_send_retried_next_run(self):
         bad = Sender(ok=False); st = {"seen": [], "sent": []}
         st = poller.process([ev(149)], st, bad, 1000, NOLOG)

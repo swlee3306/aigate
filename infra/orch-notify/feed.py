@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""orch-notify-feed: read-only feed of auto_revise and auto_merge events (docs/68 N-D1, docs/69).
+"""orch-notify-feed: read-only feed of auto_revise, auto_merge and plan_chain events (docs/68 N-D1, docs/69, docs/75).
 
 Runs on orch-vm as user orch via a forced SSH command. Prints at most the last
 50 such ledger events, one JSON object per line, with only: ts, type, task,
@@ -14,7 +14,9 @@ import sys
 LEDGER = "/home/orch/orchd/gate-home/.aigate/ledger/orchd.jsonl"
 DB = "/home/orch/orchd/state/orchd.db"
 MAX_EVENTS = 50
-TYPES = ("auto_revise", "auto_merge")
+TYPES = ("auto_revise", "auto_merge", "plan_chain")
+_PLAN_RE = re.compile(r"^p_[0-9a-f]{16}$")
+_REASON_RE = re.compile(r"^[a-z_]{1,32}$")
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 
 
@@ -37,6 +39,23 @@ def _int(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10**9 else None
 
 
+def plan_event(ts, p):
+    """docs/75: only a chain that stopped or finished (never the person's own pause), with fixed fields."""
+    code, reason, plan, repo = p.get("code"), p.get("reason", ""), p.get("plan"), p.get("repo")
+    if code not in ("paused", "done") or not isinstance(plan, str) or not _PLAN_RE.match(plan):
+        return None
+    if not isinstance(ts, str) or not re.match(r"^[0-9T:.+\-Z]{10,40}$", ts):
+        return None
+    if code == "paused" and (not isinstance(reason, str) or not _REASON_RE.match(reason) or reason == "user"):
+        return None
+    if not isinstance(repo, str) or not _REPO_RE.match(repo):
+        repo = "?"
+    ev = {"ts": ts, "type": "plan_chain", "plan": plan, "code": code, "repo": repo}
+    if code == "paused":
+        ev["reason"] = reason
+    return ev
+
+
 def collect(ledger_path, db_path):
     try:
         with open(ledger_path, "r", encoding="utf-8", errors="replace") as f:
@@ -55,6 +74,11 @@ def collect(ledger_path, db_path):
             continue
         p = d.get("payload")
         if not isinstance(p, dict):
+            continue
+        if d["type"] == "plan_chain":
+            ev = plan_event(d.get("ts"), p)
+            if ev:
+                events.append(ev)
             continue
         task, code = _int(p.get("task")), p.get("code")
         if task is None or not isinstance(code, str) or not re.match(r"^[a-z_]{1,32}$", code):
