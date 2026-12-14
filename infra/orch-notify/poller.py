@@ -139,6 +139,12 @@ def save_state(path, s):
     os.replace(tmp, path)
 
 
+def good_news(ev):
+    """True for the events that need nothing from a person: an automatic merge that went through, a finished plan."""
+    kind, code = ev.get("type", "auto_revise"), ev.get("code")
+    return (kind == "auto_merge" and code == "merged") or (kind == "plan_chain" and code == "done")
+
+
 def process(events, state, send, now, log):
     """Pure core. send(text)->bool. Returns the new state. state None = first run."""
     if state is None:
@@ -156,7 +162,12 @@ def process(events, state, send, now, log):
             continue
         k = event_key(e)
         if k not in seen:
-            pending.append((k, text))
+            pending.append((k, text, good_news(e)))
+    # only when the hourly cap cannot hold them all: what needs a person goes first, good news ("merged", "all
+    # slices done") last (otherwise the feed order is kept)
+    if len(pending) > HOURLY_CAP - len(sent):
+        pending.sort(key=lambda p: p[2])
+    pending = [(k, text) for k, text, _ in pending]
     overflow = 0
     for k, text in pending:
         if len(sent) < HOURLY_CAP:
@@ -169,7 +180,7 @@ def process(events, state, send, now, log):
             overflow += 1
             seen.append(k)
     if overflow and now - summary_at >= 3600:
-        if send("[orch] 자동 수정·병합 알림 %d건이 더 있습니다. 콘솔을 확인해 주세요." % overflow):
+        if send("[orch] 알림 %d건이 더 있습니다. 콘솔을 확인해 주세요." % overflow):
             summary_at = now
     return {"seen": seen[-MAX_SEEN:], "sent": sent, "summary_at": summary_at, "last_ok": now}
 

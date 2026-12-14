@@ -97,12 +97,20 @@ class PollerTest(unittest.TestCase):
         T = 1_700_000_000
         st = poller.process(events, {"seen": [], "sent": []}, s, T, NOLOG)
         self.assertEqual(len(s.texts), 7)  # 6 + one summary
-        self.assertIn("4건이 더 있습니다", s.texts[-1])
+        self.assertIn("알림 4건이 더 있습니다", s.texts[-1])
         self.assertEqual(len(st["seen"]), 10)
         s2 = Sender(); more = [ev(20 + i, ts="2026-12-12T09:%02d:00Z" % i) for i in range(3)]
         st = poller.process(events + more, st, s2, T + 500, NOLOG)
         self.assertEqual(s2.texts, [])  # cap still full, summary only hourly
         self.assertEqual(len(st["seen"]), 13)
+
+    def test_events_that_need_a_person_go_before_good_news_under_the_cap(self):
+        # a plan chain that stopped must not be the one folded into the summary because six "merged" notices came first
+        good = [{"ts": "2026-12-14T13:%02d:00Z" % i, "type": "auto_merge", "task": 100 + i, "code": "merged", "repo": "film-cam"} for i in range(8)]
+        stop = {"ts": "2026-12-14T13:59:00Z", "type": "plan_chain", "plan": "p_0123456789abcdef", "code": "paused", "reason": "cancelled", "repo": "film-cam"}
+        s = Sender()
+        poller.process(good + [stop], {"seen": [], "sent": []}, s, 1_700_000_000, NOLOG)
+        self.assertTrue(any("체인이 멈췄습니다" in t for t in s.texts), s.texts)
 
     def test_feed_parse_failure(self):
         with self.assertRaises(ValueError): poller.parse_feed("not json\n")
