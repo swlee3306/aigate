@@ -14,9 +14,13 @@
 
 `GET /tasks/{id}`(상세)에만 `auto_merge`를 싣는다(목록에는 없음, 모양 검사는 같다). 작업 상세에 "자동 병합" 구역을 더해, `merged`면 "자동으로 병합되었습니다", 나머지는 계획서 화면과 같은 사유 문장을 보여 준다. 문장 표는 `static/automerge.js`로 빼서 계획서 화면과 작업 화면이 함께 쓴다. 기록이 없거나 코드 모양이 틀리면 구역을 그리지 않는다.
 
+## 알림(DM) (같은 날 후속, 브랜치 `impl/dm-automerge`)
+
+원장의 `auto_merge` 이벤트로 이미 나가던 DM은 "사유 코드 X"만 알려 줬다. 흔한 코드 18종에 고정된 한 문장(화면과 같은 말)을 붙였다: "자동 병합을 하지 않았습니다. 하루 자동 병합 상한에 걸렸습니다. 직접 확인해 주세요(사유 코드 cap_reached)." 문장이 없는 코드(`switch_off`, `bad_request`, `registry_unavailable`, `broker_unavailable`)는 이전 문장 그대로다. `merged`와 `nothing_to_review` 문장도 그대로다. 서버(orchd) 변경은 없고 Mac mini `poller.py` 교체만 필요하다. 시험: `test_auto_merge_not_merged_says_why_and_what_to_do`.
+
 ## 범위 밖
 
-알림(DM)에는 넣지 않았다. 과거 작업은 기록이 없어 일반 안내가 나오거나 구역이 없다.
+과거 작업은 기록이 없어 일반 안내가 나오거나 구역이 없다.
 
 ## 시험
 

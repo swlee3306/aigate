@@ -39,7 +39,25 @@ class PollerTest(unittest.TestCase):
         poller.process([m("merged"), m("review_warn", 150)], st, s, 1, NOLOG)
         self.assertEqual(s.texts, [
             "[orch] film-cam 작업 #149이 자동 병합되었습니다.",
-            "[orch] film-cam 작업 #150: 자동 병합을 하지 않았습니다(사유 코드 review_warn). 직접 확인해 주세요."])
+            "[orch] film-cam 작업 #150: 자동 병합을 하지 않았습니다. 자동 리뷰에 경고가 있습니다. 직접 확인해 주세요(사유 코드 review_warn)."])
+
+    def test_auto_merge_not_merged_says_why_and_what_to_do(self):
+        def r(code):
+            return poller.render({"ts": "2026-12-15T01:02:03Z", "type": "auto_merge", "task": 160, "code": code, "repo": "film-cam"})
+        self.assertEqual(r("cap_reached"), "[orch] film-cam 작업 #160: 자동 병합을 하지 않았습니다. 하루 자동 병합 상한에 걸렸습니다. 직접 확인해 주세요(사유 코드 cap_reached).")
+        self.assertIn("변경이 너무 커서", r("too_large"))
+        self.assertIn("병합할 수 없는 상태", r("not_mergeable"))
+        for code in poller.MERGE_WHY:
+            self.assertIn("사유 코드 " + code, r(code))
+            self.assertIn("직접 확인해 주세요", r(code))
+        # a code with no clause keeps the plain sentence; the merged and nothing-to-review sentences are untouched
+        self.assertEqual(r("switch_off"), "[orch] film-cam 작업 #160: 자동 병합을 하지 않았습니다(사유 코드 switch_off). 직접 확인해 주세요.")
+        self.assertEqual(r("merged"), "[orch] film-cam 작업 #160이 자동 병합되었습니다.")
+        self.assertIn("리뷰할 변경이 없어", r("nothing_to_review"))
+        # every clause belongs to a known merge code, and no clause can carry text the repo or code did not
+        self.assertTrue(set(poller.MERGE_WHY) <= poller.MERGE_CODES)
+        for why in poller.MERGE_WHY.values():
+            self.assertNotIn("{", why)
 
     def test_auto_merge_nothing_to_review_has_its_own_sentence(self):
         s = Sender(); st = {"seen": [], "sent": []}

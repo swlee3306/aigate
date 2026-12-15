@@ -30,6 +30,28 @@ TEMPLATES = {
 # fixed sentence naming the code (only these codes are ever rendered).
 MERGE_OK = "[orch] {repo} 작업 #{task}이 자동 병합되었습니다."
 MERGE_NOT = "[orch] {repo} 작업 #{task}: 자동 병합을 하지 않았습니다(사유 코드 {code}). 직접 확인해 주세요."
+# docs/79: the common "not merged" codes say why in one fixed clause (the same words as the console), then the code.
+MERGE_WHY = {
+    "cap_reached": "하루 자동 병합 상한에 걸렸습니다.",
+    "review_warn": "자동 리뷰에 경고가 있습니다.",
+    "too_large": "변경이 너무 커서(파일 5개·150줄 초과) 자동 병합할 수 없었습니다.",
+    "review_incomplete": "자동 리뷰가 끝나지 않았습니다.",
+    "approval_history": "승인이 필요했던 작업입니다.",
+    "linked_task": "수정·복구 작업입니다.",
+    "not_ok": "검사 결과가 통과가 아닙니다.",
+    "size_unknown": "변경 크기를 읽지 못했습니다.",
+    "check_failed": "검사를 끝내지 못했습니다.",
+    "unsupported": "자동 병합 기능이 연결되어 있지 않습니다.",
+    "not_open": "병합 요청이 열려 있지 않습니다.",
+    "draft": "병합 요청이 초안 상태입니다.",
+    "sha_mismatch": "검사한 뒤 내용이 바뀌었습니다.",
+    "not_mergeable": "병합할 수 없는 상태(충돌 등)입니다.",
+    "forbidden": "병합 권한이 없습니다.",
+    "api_error": "서버가 오류를 돌려줬습니다.",
+    "unknown": "병합되었는지 확인하지 못했습니다.",
+    "internal_error": "내부 오류가 났습니다.",
+}
+MERGE_NOT_WHY = "[orch] {repo} 작업 #{task}: 자동 병합을 하지 않았습니다. {why} 직접 확인해 주세요(사유 코드 {code})."
 MERGE_NOTHING = "[orch] {repo} 작업 #{task}: 리뷰할 변경이 없어(삭제·이름 변경 등) 자동 병합을 하지 않았습니다. 직접 확인해 주세요."
 MERGE_CODES = frozenset([
     "nothing_to_review",
@@ -74,7 +96,7 @@ def render(ev):
         return render_plan(ev)
     if kind == "auto_merge":
         tpl = (MERGE_OK if code == "merged" else MERGE_NOTHING if code == "nothing_to_review"
-               else MERGE_NOT if code in MERGE_CODES else None)
+               else MERGE_NOT_WHY if code in MERGE_WHY else MERGE_NOT if code in MERGE_CODES else None)
     elif kind == "auto_revise":
         tpl = TEMPLATES.get(code) if isinstance(code, str) else None
     else:
@@ -89,7 +111,7 @@ def render(ev):
         return None
     if code == "accepted" and (new_task is None or attempt is None or attempt > 9):
         return None
-    return tpl.format(repo=repo, task=task, new_task=new_task, attempt=attempt, code=code)
+    return tpl.format(repo=repo, task=task, new_task=new_task, attempt=attempt, code=code, why=MERGE_WHY.get(code, ""))
 
 
 def render_plan(ev):
