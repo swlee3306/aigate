@@ -328,6 +328,8 @@ type handler struct {
 	// and the per-actor bucket of the plan writes that cost no AI call.
 	planner        plan.Planner
 	planWriteLimit *actorLimiter
+	// docs/77: the passkey signers a plan can be shared with (nil: the signers registry); tests set it.
+	passkeySigners func() ([]signerView, error)
 	// docs/75: the plan chain executor (chain.go).
 	chain chainState
 }

@@ -115,6 +115,10 @@ func (h *handler) mountV1(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/unapprove", h.requireWrite(h.planUnapprove))
 	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/cancel", h.requireWrite(h.planCancel))
 	mux.HandleFunc("GET "+v1Prefix+"/plans/{id}/slices/{sid}/instruction", h.planInstruction)
+	// docs/77: sharing (owner only).
+	mux.HandleFunc("GET "+v1Prefix+"/plans/{id}/shares", h.planSharesGet)
+	mux.HandleFunc("PUT "+v1Prefix+"/plans/{id}/shares", h.requireWrite(h.planSharePut))
+	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/shares/remove", h.requireWrite(h.planShareRemove))
 	// docs/75: the chain's controls.
 	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/start", h.requireWrite(h.planStart))
 	mux.HandleFunc("POST "+v1Prefix+"/plans/{id}/pause", h.requireWrite(h.planPause))

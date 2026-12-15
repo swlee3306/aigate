@@ -347,7 +347,7 @@ func TestPlanViewShowsChainProgress(t *testing.T) {
 	e.clk.set(25 * 60 * 60 * 1e9)
 	e.tick()
 	pp, ss := e.plan(t, "p_0000000000000001") // the session itself expires on this clock: read the row
-	v, err := e.h.viewOf(context.Background(), pp, ss)
+	v, err := e.h.viewOf(context.Background(), pp, ss, store.RoleOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

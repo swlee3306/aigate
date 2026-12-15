@@ -102,9 +102,24 @@ type planView struct {
 	Events         []planEventView `json:"events"`
 	CreatedAt      string          `json:"created_at"`
 	UpdatedAt      string          `json:"updated_at"`
+	// docs/77: the creator, the caller's role, and (owner only) who it is shared with.
+	Owner  string          `json:"owner"`
+	MyRole string          `json:"my_role"`
+	Shares []planShareView `json:"shares,omitempty"`
+}
+
+// planShareView is one share as the owner sees it.
+type planShareView struct {
+	Principal string `json:"principal"`
+	Role      string `json:"role"`
+	GrantedBy string `json:"granted_by"`
+	At        string `json:"at"`
 }
 
 type planListItem struct {
+	// docs/77: who made it and what the caller may do with it (owner, editor, viewer).
+	Owner       string `json:"owner"`
+	Role        string `json:"role"`
 	ID          string `json:"id"`
 	Project     string `json:"project"`
 	Requirement string `json:"requirement"`
@@ -164,7 +179,7 @@ func encodeDoc(d plandoc.Doc) (string, error) {
 	return string(b), err
 }
 
-func (h *handler) viewOf(ctx context.Context, p store.Plan, sl []store.PlanSlice) (planView, error) {
+func (h *handler) viewOf(ctx context.Context, p store.Plan, sl []store.PlanSlice, role string) (planView, error) {
 	doc, err := decodeDoc(p)
 	if err != nil {
 		return planView{}, err
@@ -172,7 +187,7 @@ func (h *handler) viewOf(ctx context.Context, p store.Plan, sl []store.PlanSlice
 	v := planView{ID: p.ID, Project: p.Project, Branch: p.Branch, Class: p.Class, Agent: p.Agent, Requirement: p.Requirement,
 		State: p.State, AIMode: p.AIMode, Round: p.Round, MaxRounds: plandoc.MaxRounds, Doc: doc, ApprovedHash: p.ApprovedHash,
 		Slices: []planSliceView{}, Events: []planEventView{},
-		CreatedAt: p.CreatedAt.Format(time.RFC3339), UpdatedAt: p.UpdatedAt.Format(time.RFC3339)}
+		CreatedAt: p.CreatedAt.Format(time.RFC3339), UpdatedAt: p.UpdatedAt.Format(time.RFC3339), Owner: p.Owner, MyRole: role}
 	v.PausedReason, v.PausedKind = p.PausedReason, p.PausedKind
 	if !p.MergeWaitSince.IsZero() {
 		v.MergeWaitSince = p.MergeWaitSince.Format(time.RFC3339)
@@ -197,45 +212,87 @@ func (h *handler) viewOf(ctx context.Context, p store.Plan, sl []store.PlanSlice
 	for _, e := range evs {
 		v.Events = append(v.Events, planEventView{At: e.At.Format(time.RFC3339), Kind: e.Kind, Actor: e.Actor, Detail: e.Detail})
 	}
+	if role == store.RoleOwner {
+		shares, err := h.st.ListShares(ctx, p.Owner, p.ID)
+		if err != nil {
+			return planView{}, err
+		}
+		for _, x := range shares {
+			v.Shares = append(v.Shares, planShareView{Principal: x.Principal, Role: x.Role, GrantedBy: x.GrantedBy, At: x.At.Format(time.RFC3339)})
+		}
+	}
 	return v, nil
 }
 
-// loadPlan is the front of every per-plan endpoint: the feature is on, the id
-// is well formed, stale drafting plans are settled, and the plan is the
-// caller's (anything else is the same 404).
-func (h *handler) loadPlan(w http.ResponseWriter, r *http.Request) (store.Plan, []store.PlanSlice, string, bool) {
+// planNeed is the least role an endpoint accepts: viewer reads, editor also edits, owner does everything.
+type planNeed int
+
+const (
+	needViewer planNeed = iota
+	needEditor
+	needOwner
+)
+
+var errPlanForbidden = apiErr(http.StatusForbidden, "plan_forbidden", "이 계획서에서는 할 수 없는 동작입니다. 만든 사람이 권한을 바꿔야 합니다")
+
+func roleAllows(role string, need planNeed) bool {
+	switch need {
+	case needViewer:
+		return true
+	case needEditor:
+		return role == store.RoleOwner || role == store.ShareEditor
+	}
+	return role == store.RoleOwner
+}
+
+// loadPlanAccess is the front of every per-plan endpoint: the feature is on, the id is well formed, stale drafting
+// plans are settled, and the plan is the caller's or shared with the caller (anything else is the same 404). A
+// caller whose role is below need gets 403 plan_forbidden. It returns the plan, its slices, the caller's actor
+// and the caller's role.
+func (h *handler) loadPlanAccess(w http.ResponseWriter, r *http.Request, need planNeed) (store.Plan, []store.PlanSlice, string, string, bool) {
 	if !h.planEnabled() {
 		writeErr(w, errPlanDisabled)
-		return store.Plan{}, nil, "", false
+		return store.Plan{}, nil, "", "", false
 	}
-	owner := store.ActorFrom(r.Context())
+	actor := store.ActorFrom(r.Context())
 	id := r.PathValue("id")
 	if !planIDRe.MatchString(id) {
 		writeErr(w, errPlanNotFound)
-		return store.Plan{}, nil, "", false
+		return store.Plan{}, nil, "", "", false
 	}
 	if _, err := h.st.SweepStaleDrafting(r.Context(), planStaleDrafting); err != nil {
 		log.Printf("orchd: plan sweep failed")
 	}
-	p, sl, err := h.st.GetPlan(r.Context(), owner, id)
+	p, sl, role, err := h.st.PlanAccess(r.Context(), id, actor)
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, errPlanNotFound)
-		return store.Plan{}, nil, "", false
+		return store.Plan{}, nil, "", "", false
 	}
 	if err != nil {
 		writeErr(w, err)
-		return store.Plan{}, nil, "", false
+		return store.Plan{}, nil, "", "", false
 	}
-	return p, sl, owner, true
+	if !roleAllows(role, need) {
+		writeErr(w, errPlanForbidden)
+		return store.Plan{}, nil, "", "", false
+	}
+	return p, sl, actor, role, true
 }
 
-func (h *handler) writeView(w http.ResponseWriter, ctx context.Context, owner, id string) {
-	p, sl, err := h.st.GetPlan(ctx, owner, id)
+// loadPlan is loadPlanAccess for the endpoints only the owner may call; the returned string is the owner.
+func (h *handler) loadPlan(w http.ResponseWriter, r *http.Request) (store.Plan, []store.PlanSlice, string, bool) {
+	p, sl, actor, _, ok := h.loadPlanAccess(w, r, needOwner)
+	return p, sl, actor, ok
+}
+
+// writeView writes the plan as the actor sees it (the actor's role decides what the view carries).
+func (h *handler) writeView(w http.ResponseWriter, ctx context.Context, actor, id string) {
+	p, sl, role, err := h.st.PlanAccess(ctx, id, actor)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	v, err := h.viewOf(ctx, p, sl)
+	v, err := h.viewOf(ctx, p, sl, role)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -265,12 +322,12 @@ func (h *handler) planList(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.st.SweepStaleDrafting(r.Context(), planStaleDrafting); err != nil {
 		log.Printf("orchd: plan sweep failed")
 	}
-	ps, err := h.st.ListPlans(r.Context(), store.ActorFrom(r.Context()))
+	ps, err := h.st.ListVisiblePlans(r.Context(), store.ActorFrom(r.Context()))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	counts, err := h.st.SliceCounts(r.Context(), store.ActorFrom(r.Context()))
+	counts, err := h.st.SliceCountsVisible(r.Context(), store.ActorFrom(r.Context()))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -280,18 +337,18 @@ func (h *handler) planList(w http.ResponseWriter, r *http.Request) {
 		if utf8.RuneCountInString(req) > maxPlanListRequirement {
 			req = string([]rune(req)[:maxPlanListRequirement])
 		}
-		out.Plans = append(out.Plans, planListItem{ID: p.ID, Project: p.Project, Requirement: req, State: p.State, Round: p.Round,
+		out.Plans = append(out.Plans, planListItem{Owner: p.Owner, Role: p.Role, ID: p.ID, Project: p.Project, Requirement: req, State: p.State, Round: p.Round,
 			UpdatedAt: p.UpdatedAt.Format(time.RFC3339), SlicesDone: counts[p.ID][0], SlicesTotal: counts[p.ID][1]})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (h *handler) planGet(w http.ResponseWriter, r *http.Request) {
-	p, sl, _, ok := h.loadPlan(w, r)
+	p, sl, _, role, ok := h.loadPlanAccess(w, r, needViewer)
 	if !ok {
 		return
 	}
-	v, err := h.viewOf(r.Context(), p, sl)
+	v, err := h.viewOf(r.Context(), p, sl, role)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -559,7 +616,7 @@ type planRoundRequest struct {
 // over the rewrite. Moving to drafting is the lock: a second request for the
 // same plan is refused before it can start another paid call.
 func (h *handler) planRound(w http.ResponseWriter, r *http.Request) {
-	p, _, owner, ok := h.loadPlan(w, r)
+	p, _, actor, _, ok := h.loadPlanAccess(w, r, needEditor)
 	if !ok {
 		return
 	}
@@ -595,29 +652,29 @@ func (h *handler) planRound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	sel, _, _, err := h.heldSelection(ctx, owner, p.Project, req.SelectionID, p.Requirement)
+	sel, _, _, err := h.heldSelection(ctx, actor, p.Project, req.SelectionID, p.Requirement)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	slotAt := h.clock()
-	if !h.refineLimit.take(owner, slotAt) {
+	if !h.refineLimit.take(actor, slotAt) {
 		writeErr(w, errRefineRateLimited)
 		return
 	}
 	saved, err := encodeDoc(*doc)
 	if err != nil {
-		h.refineLimit.refund(owner, slotAt)
+		h.refineLimit.refund(actor, slotAt)
 		writeErr(w, err)
 		return
 	}
-	switch err := h.st.TransitionPlanIfDoc(ctx, owner, p.ID, store.PlanReviewing, store.PlanDrafting, p.Doc, func(x *store.Plan) { x.Doc = saved }); {
+	switch err := h.st.TransitionPlanIfDoc(ctx, p.Owner, p.ID, store.PlanReviewing, store.PlanDrafting, p.Doc, func(x *store.Plan) { x.Doc = saved }); {
 	case errors.Is(err, store.ErrPlanState):
-		h.refineLimit.refund(owner, slotAt) // another request got there first: no call, no cost
+		h.refineLimit.refund(actor, slotAt) // another request got there first: no call, no cost
 		writeErr(w, errPlanState)
 		return
 	case err != nil:
-		h.refineLimit.refund(owner, slotAt)
+		h.refineLimit.refund(actor, slotAt)
 		writeErr(w, err)
 		return
 	}
@@ -642,12 +699,12 @@ func (h *handler) planRound(w http.ResponseWriter, r *http.Request) {
 			perr = eerr
 		} else {
 			round := p.Round + 1
-			if terr := h.st.TransitionPlan(ctx, owner, p.ID, store.PlanDrafting, store.PlanReviewing, func(x *store.Plan) { x.Doc, x.Round = enc, round }); terr != nil {
+			if terr := h.st.TransitionPlan(ctx, p.Owner, p.ID, store.PlanDrafting, store.PlanReviewing, func(x *store.Plan) { x.Doc, x.Round = enc, round }); terr != nil {
 				perr = terr
 			} else {
-				h.planEvent(ctx, owner, p.ID, "round", "drafting->reviewing")
-				h.recordPlan(owner, p.ID, store.PlanDrafting, store.PlanReviewing, round, usage, true)
-				h.writeView(w, ctx, owner, p.ID)
+				h.planEvent(ctx, actor, p.ID, "round", "drafting->reviewing")
+				h.recordPlan(actor, p.ID, store.PlanDrafting, store.PlanReviewing, round, usage, true)
+				h.writeView(w, ctx, actor, p.ID)
 				return
 			}
 		}
@@ -655,11 +712,11 @@ func (h *handler) planRound(w http.ResponseWriter, r *http.Request) {
 	// A failed round does not use up a round: the plan goes back to reviewing with the user's edits kept.
 	var oe *broker.OpError
 	if errors.As(perr, &oe) && slotRefundable(oe) {
-		h.refineLimit.refund(owner, slotAt)
+		h.refineLimit.refund(actor, slotAt)
 	}
-	_ = h.st.TransitionPlan(ctx, owner, p.ID, store.PlanDrafting, store.PlanReviewing, nil)
-	h.planEvent(ctx, owner, p.ID, "round", "drafting->reviewing (failed)")
-	h.recordPlan(owner, p.ID, store.PlanDrafting, store.PlanReviewing, p.Round, usage, false)
+	_ = h.st.TransitionPlan(ctx, p.Owner, p.ID, store.PlanDrafting, store.PlanReviewing, nil)
+	h.planEvent(ctx, actor, p.ID, "round", "drafting->reviewing (failed)")
+	h.recordPlan(actor, p.ID, store.PlanDrafting, store.PlanReviewing, p.Round, usage, false)
 	writeErr(w, planErr(perr))
 }
 
@@ -669,7 +726,7 @@ type planEditRequest struct {
 
 // planEdit is PUT /api/v1/plans/{id}/doc: the user's edits without an AI call.
 func (h *handler) planEdit(w http.ResponseWriter, r *http.Request) {
-	p, _, owner, ok := h.loadPlan(w, r)
+	p, _, actor, _, ok := h.loadPlanAccess(w, r, needEditor)
 	if !ok {
 		return
 	}
@@ -678,7 +735,7 @@ func (h *handler) planEdit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if !h.planWriteSlot(w, owner) {
+	if !h.planWriteSlot(w, actor) {
 		return
 	}
 	if p.State != store.PlanReviewing {
@@ -700,7 +757,7 @@ func (h *handler) planEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// an edit, not a state change: from and to are the same state
-	switch err := h.st.TransitionPlanIfDoc(r.Context(), owner, p.ID, store.PlanReviewing, store.PlanReviewing, p.Doc, func(x *store.Plan) { x.Doc = enc }); {
+	switch err := h.st.TransitionPlanIfDoc(r.Context(), p.Owner, p.ID, store.PlanReviewing, store.PlanReviewing, p.Doc, func(x *store.Plan) { x.Doc = enc }); {
 	case errors.Is(err, store.ErrPlanState):
 		writeErr(w, errPlanState)
 		return
@@ -708,8 +765,8 @@ func (h *handler) planEdit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	h.planEvent(r.Context(), owner, p.ID, "edit", "reviewing")
-	h.writeView(w, r.Context(), owner, p.ID)
+	h.planEvent(r.Context(), actor, p.ID, "edit", "reviewing")
+	h.writeView(w, r.Context(), actor, p.ID)
 }
 
 func hashText(s string) string {
@@ -862,7 +919,7 @@ func (h *handler) planCancel(w http.ResponseWriter, r *http.Request) {
 // planInstruction is GET /api/v1/plans/{id}/slices/{sid}/instruction: the final
 // sentence that would be submitted for one slice, read-only.
 func (h *handler) planInstruction(w http.ResponseWriter, r *http.Request) {
-	p, _, _, ok := h.loadPlan(w, r)
+	p, _, _, _, ok := h.loadPlanAccess(w, r, needViewer)
 	if !ok {
 		return
 	}
