@@ -27,6 +27,13 @@ const progress = (p) => (Number.isSafeInteger(p.slices_total) && p.slices_total 
   ? ' · 진행 ' + p.slices_done + '/' + p.slices_total : '');
 export const planStateText = (s) => (Object.prototype.hasOwnProperty.call(PLAN_STATE_LABEL, s) ? PLAN_STATE_LABEL[s] : '알 수 없음');
 
+// docs/77: who made the plan, and for a plan shared with the caller, what the caller may do with it
+const SHARED_ROLE_TEXT = { viewer: '공유받음 (조회만)', editor: '공유받음 (수정 가능)' };
+function creatorText(p) {
+  const name = inline(String(typeof p.owner === 'string' ? p.owner : '').replace(/^(session|token|socket):/, ''), 64) || '알 수 없음';
+  return Object.prototype.hasOwnProperty.call(SHARED_ROLE_TEXT, p.role) ? name + ' · ' + SHARED_ROLE_TEXT[p.role] : name;
+}
+
 const REQUIREMENT_MAX = 2000; // code points, like the single-task plan
 const PREVIEW_TIMEOUT_MS = 25000;
 const CREATE_TIMEOUT_MS = 90000; // the broker's own limit is 70 s
@@ -78,7 +85,7 @@ function buildList(data, reload) {
     body.push(el('p', { class: 'lead', role: 'status' }, '아직 계획서가 없습니다. 「새 계획서」로 시작하세요.'));
   } else {
     body.push(el('table', { class: ['ui-table', 'ui-plans-table'] }, [
-      el('thead', {}, el('tr', {}, ['요구', '저장소', '상태', '수정'].map((h) => el('th', { scope: 'col' }, h)))),
+      el('thead', {}, el('tr', {}, ['요구', '저장소', '만든 사람', '상태', '수정'].map((h) => el('th', { scope: 'col' }, h)))),
       el('tbody', {}, plans.map((p) => {
         const id = typeof p.id === 'string' && PLAN_ID_RE.test(p.id) ? p.id : null;
         const req = inline(p.requirement, 100) || '(요구 없음)';
@@ -86,6 +93,7 @@ function buildList(data, reload) {
         return el('tr', {}, [
           el('td', {}, id ? el('a', { href: '#/tasks/plans/' + id }, req) : req),
           el('td', {}, repoLabel(typeof p.project === 'string' ? p.project : '')),
+          el('td', {}, creatorText(p)),
           el('td', {}, planStateText(p.state) + round + progress(p)),
           el('td', {}, when(p.updated_at)),
         ]);

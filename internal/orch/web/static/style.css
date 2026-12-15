@@ -220,6 +220,13 @@ pre.block-pre { font-family: var(--mono); font-size: 13px; background: var(--bg)
 .plan-item > .btn { justify-self: start; }
 .plan-item > p { margin: 0; }
 .plan-item > div:empty { display: none; }
+/* docs/77: the share panel (owner only) */
+.plan-share { margin-top: 24px; padding: 16px; border-radius: 12px; background: var(--raised); }
+.plan-share > summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+.plan-share[open] > summary { margin-bottom: 12px; }
+.plan-share-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.plan-share-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.plan-share-row > span { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .form details { margin-top: var(--sp-4); }
 .plan-item.added { background: var(--raised-2); }
 .plan-check { display: flex; gap: 12px; align-items: center; }
@@ -473,6 +480,8 @@ p .mono, li .mono, .note .mono, dd .mono { overflow-wrap: anywhere; }
 .ui-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .ui-actions > .ui-danger, .ui-actions > .ui-end { margin-left: auto; }
 .form > .ui-actions { margin-top: var(--sp-4); }
+.plan-share > .ui-actions { margin-bottom: var(--sp-2); }
+.plan-share > .ui-sub { margin: var(--sp-2) 0 0; }
 .ui-foot { margin-top: var(--sp-4); }
 .ui-plans-table td:first-child { width: 44%; }
 .ui-plans-table td:last-child { white-space: nowrap; }

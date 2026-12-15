@@ -178,3 +178,28 @@ test('TestPlansNewFormUsesTheSharedFormStyle', async () => {
   const root = findAll(ctx.root, (e) => e.className.split(/\s+/).includes('canvas'))[0];
   assert.ok(root && root.className.split(/\s+/).includes('form'), 'the new-plan screen carries the form class');
 });
+
+test('TestPlansListShowsTheCreatorAndSharedRole', async () => {
+  const evil = 'session:<img src=x onerror=alert(1)>';
+  const ctx = fakeCtx({
+    '/api/v1/plans': {
+      enabled: true,
+      plans: [
+        { id: PID, owner: 'session:mac-passkey', role: 'owner', project: '/srv/repos/calc', requirement: '내 계획서', state: 'reviewing', round: 0, updated_at: '2026-12-14T10:00:00Z' },
+        { id: 'p_fedcba9876543210', owner: 'session:home-passkey', role: 'viewer', project: '/srv/repos/calc', requirement: '받은 계획서', state: 'approved', round: 0, updated_at: '2026-12-13T10:00:00Z' },
+        { id: 'p_aaaaaaaaaaaaaaaa', owner: evil, role: 'editor', project: '/srv/repos/calc', requirement: '수정 가능', state: 'reviewing', round: 0, updated_at: '2026-12-13T09:00:00Z' },
+      ],
+    },
+  });
+  await P.plansView(ctx);
+  await ctx.settle();
+  const heads = findAll(ctx.root, (e) => e.tagName === 'TH').map(text);
+  assert.deepEqual(heads, ['요구', '저장소', '만든 사람', '상태', '수정']);
+  const rows = findAll(ctx.root, (e) => e.tagName === 'TR').slice(1).map(text);
+  assert.match(rows[0], /mac-passkey/);
+  assert.doesNotMatch(rows[0], /공유받음/);
+  assert.match(rows[1], /home-passkey/);
+  assert.match(rows[1], /공유받음 \(조회만\)/);
+  assert.match(rows[2], /공유받음 \(수정 가능\)/);
+  for (const e of allElements(ctx.root)) assert.ok(!BAD_TAGS.includes(e.tagName), e.tagName);
+});

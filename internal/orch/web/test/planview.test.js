@@ -325,3 +325,94 @@ test('TestPlanViewFoldsALongOutOfScopeList', async () => {
   const m2 = await mount({ state: 'approved', approved_hash: 'a'.repeat(64), slices: sliceRows(['waiting']), doc: short });
   assert.ok(!findAll(m2.ctx.root, (e) => e.tagName === 'DETAILS').some((e) => /개 보기/.test(text(e))));
 });
+
+// ---- docs/77: who made it, who may do what, sharing ---------------------------------------------------------------
+const shared = (role, over) => Object.assign({ owner: 'session:home-passkey', my_role: role, shares: undefined }, over || {});
+const barLabels = (root) => {
+  const bar = findAll(root, (e) => e.tagName === 'DIV' && (e.getAttribute('class') || '').includes('ui-actions') && findAll(e, (x) => x.tagName === 'BUTTON').length > 0)[0];
+  return bar ? Array.from(bar.children || []).map((c) => text(c)) : [];
+};
+
+test('TestPlanViewOwnerButtonOrderPutsApproveFirstAndCancelAtTheEnd', async () => {
+  const { ctx } = await mount(shared('owner'));
+  assert.deepEqual(barLabels(ctx.root), ['승인', '저장', '다시 다듬기', '계획서 취소'], 'the main action first, the destructive one last');
+  assert.ok((btn(ctx.root, '계획서 취소').getAttribute('class') || '').includes('ui-danger'), 'cancel is pushed to the far end');
+  assert.ok(findAll(ctx.root, (e) => e.tagName === 'A' && text(e) === '← 계획서 목록').length === 1, 'the way back is still there');
+});
+
+test('TestPlanViewShowsTheCreatorAndTheCallersRole', async () => {
+  for (const [role, want] of [['owner', /만든 사람 home-passkey · 내 계획서/], ['editor', /만든 사람 home-passkey · 공유받음 \(수정 가능\)/], ['viewer', /만든 사람 home-passkey · 공유받음 \(조회만\)/]]) {
+    const { ctx } = await mount(shared(role));
+    assert.match(text(ctx.root), want, role);
+  }
+});
+
+test('TestPlanViewViewerSeesTheDocumentButHasNoControls', async () => {
+  const { ctx } = await mount(shared('viewer'));
+  assert.match(text(ctx.root), /헬스체크를 추가한다/);
+  assert.match(text(ctx.root), /핸들러/);
+  assert.equal(byId(ctx.root, 'pv-item-i1-title'), undefined, 'no edit field for a viewer');
+  assert.equal(byId(ctx.root, 'pv-note'), undefined);
+  for (const label of ['저장', '다시 다듬기', '승인', '계획서 취소']) assert.equal(btn(ctx.root, label), undefined, label);
+  assert.match(text(ctx.root), /조회 권한/);
+  assert.ok(btn(ctx.root, '최종 문장 보기'), 'reading the final sentence stays possible');
+});
+
+test('TestPlanViewEditorEditsAndRefinesButCannotDecide', async () => {
+  const { ctx, state } = await mount(shared('editor'), { ['PUT /api/v1/plans/' + PID + '/doc']: () => structuredClone(state.plan) });
+  assert.ok(byId(ctx.root, 'pv-item-i1-title'), 'the editor gets the edit fields');
+  assert.deepEqual(barLabels(ctx.root), ['저장', '다시 다듬기']);
+  assert.equal(byId(ctx.root, 'pv-share'), undefined, 'only the owner manages sharing');
+  setField(ctx.root, 'pv-slice-s2-instruction', 'update the docs and the readme');
+  click(btn(ctx.root, '저장'));
+  await ctx.settle();
+  assert.equal(ctx.puts.length, 1);
+});
+
+test('TestPlanViewNonOwnerHasNoChainControls', async () => {
+  const slices = [{ id: 's1', title: 'a', ord: 1, depends_on: [], state: 'failed', task_id: 7, pr_iid: 0, attempts: 1, est_files: 1, est_lines: 1, large: false }];
+  for (const state of ['approved', 'running', 'paused']) {
+    const { ctx } = await mount(shared('editor', { state, approved_hash: 'a'.repeat(64), slices, paused_reason: 'cancelled', paused_kind: 'failure' }));
+    for (const label of ['시작', '승인 해제', '계획서 일시정지', '재개', '수정', '계획서 취소', '조각 s1 재시도 (1/3)', '조각 s1 건너뛰기']) {
+      assert.equal(btn(ctx.root, label), undefined, state + ': ' + label);
+    }
+    assert.ok(findAll(ctx.root, (e) => e.tagName === 'A' && text(e) === '← 계획서 목록').length === 1);
+    ctx.leave();
+  }
+});
+
+test('TestPlanViewOwnerSharesRemovesAndChangesRoles', async () => {
+  const withShares = shared('owner', { shares: [{ principal: 'session:mac-passkey', role: 'viewer', granted_by: 'session:home-passkey', at: '2026-12-15T01:00:00Z' }] });
+  const calls = [];
+  const { ctx, state } = await mount(withShares, {
+    ['/api/v1/plans/' + PID + '/shares']: () => ({ shares: state.plan.shares || [], candidates: [{ principal: 'session:mac-passkey', label: 'Mac' }, { principal: 'session:third', label: 'Third' }] }),
+    ['PUT /api/v1/plans/' + PID + '/shares']: (body) => { calls.push(['put', body]); state.plan = viewOf(Object.assign({}, withShares, { shares: [{ principal: body.principal, role: body.role, granted_by: 'session:home-passkey', at: '2026-12-15T01:01:00Z' }] })); return structuredClone(state.plan); },
+    ['POST /api/v1/plans/' + PID + '/shares/remove']: (body) => { calls.push(['remove', body]); state.plan = viewOf(Object.assign({}, withShares, { shares: undefined })); return structuredClone(state.plan); },
+  });
+  assert.ok(byId(ctx.root, 'pv-share'), 'the owner has a share panel');
+  assert.match(text(byId(ctx.root, 'pv-share')), /mac-passkey/);
+  assert.match(text(byId(ctx.root, 'pv-share')), /조회만/);
+  // add a new account as an editor
+  const det = findAll(ctx.root, (e) => e.tagName === 'DETAILS' && e.getAttribute('id') === 'pv-share')[0];
+  fire(det, 'toggle');
+  await ctx.settle();
+  setField(ctx.root, 'pv-share-who', 'session:third');
+  setField(ctx.root, 'pv-share-role', 'editor');
+  click(btn(ctx.root, '공유'));
+  await ctx.settle();
+  assert.deepEqual(calls.shift(), ['put', { principal: 'session:third', role: 'editor' }]);
+  // change an existing share's role
+  setField(ctx.root, 'pv-share-role-0', 'viewer');
+  await ctx.settle();
+  assert.deepEqual(calls.shift(), ['put', { principal: 'session:third', role: 'viewer' }]);
+  // remove it
+  click(btn(ctx.root, '해제'));
+  await ctx.settle();
+  assert.deepEqual(calls.shift(), ['remove', { principal: 'session:third' }]);
+});
+
+test('TestPlanViewShareTextIsHostileSafe', async () => {
+  const evil = 'session:<img src=x onerror=alert(1)>';
+  const { ctx } = await mount(shared('owner', { owner: evil, shares: [{ principal: evil, role: 'viewer', granted_by: evil, at: '' }] }));
+  for (const e of allElements(ctx.root)) assert.ok(!BAD_TAGS.includes(e.tagName), e.tagName);
+});
