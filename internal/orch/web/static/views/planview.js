@@ -74,8 +74,9 @@ export async function planDocView(ctx) {
   // ---- local edit model ----------------------------------------------------
   const docOf = () => (S.view && S.view.doc && typeof S.view.doc === 'object' ? S.view.doc : null);
   // docs/77: the caller's role. A missing field (an older server) means the owner, as before.
-  const roleOf = () => (S.view && ['owner', 'editor', 'viewer'].includes(S.view.my_role) ? S.view.my_role : 'owner');
+  const roleOf = () => (S.view && ['owner', 'approver', 'editor', 'viewer'].includes(S.view.my_role) ? S.view.my_role : 'owner');
   const isOwner = () => roleOf() === 'owner';
+  const canDecide = () => roleOf() === 'owner' || roleOf() === 'approver'; // approve, run, pause, retry, skip
   const canEdit = () => roleOf() !== 'viewer';
   const editable = () => !!S.view && S.view.state === 'reviewing' && !!docOf() && canEdit();
   const items = () => arr(docOf() && docOf().items).filter((x) => x && ITEM_ID.test(str(x.id)));
@@ -241,7 +242,7 @@ export async function planDocView(ctx) {
     if (v.state === 'paused') {
       const kind = has(PAUSED_KIND_TEXT, v.paused_kind) ? PAUSED_KIND_TEXT[v.paused_kind] : '멈춤';
       out.push(el('p', { class: 'lead', role: 'alert', id: 'pv-paused' }, '멈춤 · ' + kind + (str(v.paused_reason) ? ' (' + inline(v.paused_reason, 32) + ')' : '')));
-      for (const x of isOwner() ? rows.filter((y) => y.state === 'failed') : []) {
+      for (const x of canDecide() ? rows.filter((y) => y.state === 'failed') : []) {
         const exhausted = Number.isSafeInteger(x.attempts) && x.attempts >= SLICE_ATTEMPTS_MAX;
         const retry = el('button', { type: 'button', class: 'btn', 'data-focus-key': 'pv-retry-' + x.id, on: { click: () => onRetry(x.id) } }, '조각 ' + str(x.id) + ' 재시도 (' + (Number.isSafeInteger(x.attempts) ? x.attempts : 0) + '/' + SLICE_ATTEMPTS_MAX + ')');
         if (exhausted) retry.setAttribute('disabled', '');
@@ -402,7 +403,7 @@ export async function planDocView(ctx) {
   }
 
   // ---- sharing (docs/77, owner only) -----------------------------------------------------------------------------
-  const ROLE_TEXT = { viewer: '조회만', editor: '수정 가능' };
+  const ROLE_TEXT = { viewer: '조회만', editor: '수정 가능', approver: '승인 가능' };
   const sharesOf = () => arr(S.view && S.view.shares).filter((x) => x && typeof x === 'object' && typeof x.principal === 'string' && has(ROLE_TEXT, x.role));
   const shareCall = (label, fn) => run(label, async () => {
     const v = await fn();
@@ -444,7 +445,7 @@ export async function planDocView(ctx) {
       el('summary', {}, '공유 설정 · ' + rows.length + '명'),
       list.length ? el('ul', { class: 'plan-share-list' }, list) : el('p', { class: 'ui-sub' }, '아직 아무와도 공유하지 않았습니다. 공유하지 않으면 만든 사람만 볼 수 있습니다.'),
       el('div', { class: 'ui-actions' }, [who, role, add]),
-      el('p', { class: 'ui-sub' }, '조회만: 보기만 · 수정 가능: 내용 고치기와 다시 다듬기까지. 승인·시작·취소는 만든 사람만 할 수 있습니다.'),
+      el('p', { class: 'ui-sub' }, '조회만: 보기만 · 수정 가능: 내용 고치기와 다시 다듬기까지 · 승인 가능: 승인·시작·일시정지·재시도·건너뛰기까지. 취소와 공유 설정은 만든 사람만 할 수 있습니다.'),
     ]);
     if (S.shareOpen) det.setAttribute('open', '');
     return det;
@@ -457,7 +458,7 @@ export async function planDocView(ctx) {
     const round = Number.isSafeInteger(v.round) ? v.round : 0;
     const max = Number.isSafeInteger(v.max_rounds) && v.max_rounds > 0 ? v.max_rounds : PLAN_MAX_ROUNDS;
     const body = [];
-    const roleText = { owner: '내 계획서', editor: '공유받음 (수정 가능)', viewer: '공유받음 (조회만)' }[roleOf()];
+    const roleText = { owner: '내 계획서', approver: '공유받음 (승인 가능)', editor: '공유받음 (수정 가능)', viewer: '공유받음 (조회만)' }[roleOf()];
     body.push(el('div', { class: 'ui-page-head' }, [el('div', {}, [
       el('h1', { id: 'h-plan-doc' }, inline(v.requirement, 100) || '계획서'),
       el('p', { class: 'ui-sub', role: 'status' }, planStateText(state) + ' · 다듬기 ' + round + '/' + max + ' · ' + inline(v.project, 120) + ' (' + inline(v.branch, 60) + ')'),
@@ -493,31 +494,32 @@ export async function planDocView(ctx) {
     // buttons: the main action first, the rest after it, the destructive one alone at the far end
     const bar = [];
     const owner = isOwner();
+    const decide = canDecide();
     if (state === 'reviewing' && d && canEdit()) {
       h.save = el('button', { type: 'button', class: 'btn', id: 'pv-save', 'data-focus-key': 'pv-save', on: { click: onSave } }, '저장');
       const atLimit = round >= max;
       h.round = el('button', { type: 'button', class: 'btn', id: 'pv-round', 'data-focus-key': 'pv-round', on: { click: onRound } }, '다시 다듬기');
       if (atLimit) h.round.setAttribute('disabled', '');
-      if (owner) {
+      if (decide) {
         h.approve = el('button', { type: 'button', class: ['btn', 'primary'], id: 'pv-approve', 'data-focus-key': 'pv-approve', on: { click: onApprove } }, '승인');
         bar.push(h.approve);
       }
       bar.push(h.save, h.round);
-      h.dirtyHint = el('p', { class: 'ui-sub', role: 'status', hidden: true }, owner ? '고친 내용이 있습니다. 먼저 저장해야 승인할 수 있습니다.' : '고친 내용이 있습니다. 저장해야 만든 사람이 볼 수 있습니다.');
+      h.dirtyHint = el('p', { class: 'ui-sub', role: 'status', hidden: true }, decide ? '고친 내용이 있습니다. 먼저 저장해야 승인할 수 있습니다.' : '고친 내용이 있습니다. 저장해야 만든 사람이 볼 수 있습니다.');
       body.push(h.dirtyHint);
       if (atLimit) body.push(el('p', { class: 'lead', role: 'status' }, '다듬기를 ' + max + '번 모두 썼습니다. 더 다듬을 수 없습니다. 직접 고쳐서 승인하세요.'));
     }
     if (state === 'approved') {
-      body.push(el('p', { class: 'lead', role: 'status' }, '승인됨 · 지문 ' + inline(str(v.approved_hash).slice(0, 12), 12) + ' — 이 문서는 고정되었습니다. ' + (owner ? '「시작」을 눌러야 조각이 한 번에 하나씩 제출됩니다. 고치려면 승인을 해제하세요.' : '만든 사람이 시작하면 조각이 한 번에 하나씩 제출됩니다.')));
-      if (owner) {
+      body.push(el('p', { class: 'lead', role: 'status' }, '승인됨 · 지문 ' + inline(str(v.approved_hash).slice(0, 12), 12) + ' — 이 문서는 고정되었습니다. ' + (decide ? '「시작」을 눌러야 조각이 한 번에 하나씩 제출됩니다. 고치려면 승인을 해제하세요.' : '승인 권한이 있는 사람이 시작하면 조각이 한 번에 하나씩 제출됩니다.')));
+      if (decide) {
         bar.push(el('button', { type: 'button', class: ['btn', 'primary'], id: 'pv-start', 'data-focus-key': 'pv-start', on: { click: onStart } }, '시작'));
         bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-unapprove', 'data-focus-key': 'pv-unapprove', on: { click: onUnapprove } }, '승인 해제'));
       }
     }
-    if (state === 'running' && owner) {
+    if (state === 'running' && decide) {
       bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-pause', 'data-focus-key': 'pv-pause', on: { click: onPause } }, '계획서 일시정지'));
     }
-    if (state === 'paused' && owner) {
+    if (state === 'paused' && decide) {
       const failed = arr(v.slices).some((x) => x && x.state === 'failed');
       const resume = el('button', { type: 'button', class: ['btn', 'primary'], id: 'pv-resume', 'data-focus-key': 'pv-resume', on: { click: onResume } }, '재개');
       if (failed) resume.setAttribute('disabled', '');

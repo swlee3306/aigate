@@ -144,3 +144,26 @@ func TestDeletingAPlanDropsItsShares(t *testing.T) {
 		t.Fatalf("orphan shares: %d %v", n, err)
 	}
 }
+
+func TestApproverRoleAndWhoApproved(t *testing.T) {
+	s, _ := planStore(t)
+	ctx := context.Background()
+	if err := s.CreatePlan(ctx, newPlan("p_1", owA)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetShare(ctx, owA, "p_1", owB, ShareApprover, owA); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, role, err := s.PlanAccess(ctx, "p_1", owB); err != nil || role != ShareApprover {
+		t.Fatalf("approver: %q %v", role, err)
+	}
+	// approving records who approved, not whose plan it is
+	rows := []PlanSlice{{PlanID: "p_1", SliceID: "s1", Ord: 1, Title: "t", Instruction: "i", DependsOn: "[]"}}
+	if err := s.ApprovePlan(ctx, owA, owB, "p_1", `{"summary":"s"}`, "h", rows); err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := s.GetPlan(ctx, owA, "p_1")
+	if err != nil || p.ApprovedBy != owB {
+		t.Fatalf("approved_by %q %v", p.ApprovedBy, err)
+	}
+}

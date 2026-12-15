@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -201,5 +202,55 @@ func TestPlanShareByAnotherActorIsRefused(t *testing.T) {
 	if c == 200 {
 		// the socket peer is a different actor from alice: it must not be able to share alice's plan
 		t.Fatalf("a different actor shared alice's plan")
+	}
+}
+
+func TestPlanSharingApproverDecidesButOnlyTheOwnerCancelsAndShares(t *testing.T) {
+	e := newShareEnv(t)
+	pv := e.mustCreate(t, "alice")
+	if c, b := e.share(t, "alice", pv.ID, "token:bob", "approver"); c != 200 {
+		t.Fatalf("share as approver: %d %s", c, b)
+	}
+	if got := e.get(t, "bob", pv.ID); got.MyRole != "approver" {
+		t.Fatalf("role %q", got.MyRole)
+	}
+	edit := map[string]any{"edits": map[string]any{"items": []map[string]any{{"id": "i1", "comment": "bob was here"}}}}
+	if c, b := e.do(t, "bob", "PUT", "/api/v1/plans/"+pv.ID+"/doc", edit); c != 200 {
+		t.Fatalf("approver edit: %d %s", c, b)
+	}
+	if c, b := e.do(t, "bob", "POST", "/api/v1/plans/"+pv.ID+"/approve", map[string]any{}); c != 200 {
+		t.Fatalf("approver approve: %d %s", c, b)
+	}
+	// the approval names the approver, not the owner
+	p, _, err := e.d.handler.st.GetPlan(context.Background(), "token:alice", pv.ID)
+	if err != nil || p.ApprovedBy != "token:bob" {
+		t.Fatalf("approved_by %q %v", p.ApprovedBy, err)
+	}
+	got := e.get(t, "alice", pv.ID)
+	var approver string
+	for _, ev := range got.Events {
+		if ev.Kind == "approve" {
+			approver = ev.Actor
+		}
+	}
+	if approver != "token:bob" {
+		t.Fatalf("the approve event names %q", approver)
+	}
+	// start passes the role check (the chain is off in this environment, which is a different, 409 answer)
+	if c, b := e.do(t, "bob", "POST", "/api/v1/plans/"+pv.ID+"/start", map[string]any{}); c != 409 || v1Code(b) != "plan_chain_disabled" {
+		t.Fatalf("approver start: %d %s", c, b)
+	}
+	if c, b := e.do(t, "bob", "POST", "/api/v1/plans/"+pv.ID+"/unapprove", map[string]any{}); c != 200 {
+		t.Fatalf("approver unapprove: %d %s", c, b)
+	}
+	// still owner-only
+	if c, b := e.do(t, "bob", "POST", "/api/v1/plans/"+pv.ID+"/cancel", map[string]any{}); c != 403 || v1Code(b) != "plan_forbidden" {
+		t.Errorf("approver cancel: %d %s", c, b)
+	}
+	if c, _ := e.share(t, "bob", pv.ID, "token:carol", "viewer"); c != 403 {
+		t.Errorf("approver shares: %d", c)
+	}
+	if c, _ := e.do(t, "bob", "GET", "/api/v1/plans/"+pv.ID+"/shares", nil); c != 403 {
+		t.Errorf("approver lists shares: %d", c)
 	}
 }

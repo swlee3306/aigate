@@ -245,14 +245,14 @@ func TestApprovePlanIsOneTransactionOnTheSeenDocument(t *testing.T) {
 	}
 	rows := []PlanSlice{{PlanID: "p1", SliceID: "s1", Title: "t", Instruction: "i"}}
 	// the document changed after the rows were made: nothing is written
-	if err := s.ApprovePlan(ctx, "alice", "p1", `{"v":0}`, "h", rows); !errors.Is(err, ErrPlanState) {
+	if err := s.ApprovePlan(ctx, "alice", "alice", "p1", `{"v":0}`, "h", rows); !errors.Is(err, ErrPlanState) {
 		t.Fatalf("stale approve: %v", err)
 	}
 	got, sl, _ := s.GetPlan(ctx, "alice", "p1")
 	if got.State != PlanReviewing || got.ApprovedHash != "" || len(sl) != 0 {
 		t.Fatalf("a refused approve wrote something: %s %q %d rows", got.State, got.ApprovedHash, len(sl))
 	}
-	if err := s.ApprovePlan(ctx, "alice", "p1", `{"v":1}`, "h", rows); err != nil {
+	if err := s.ApprovePlan(ctx, "alice", "alice", "p1", `{"v":1}`, "h", rows); err != nil {
 		t.Fatal(err)
 	}
 	got, sl, _ = s.GetPlan(ctx, "alice", "p1")

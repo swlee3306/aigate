@@ -28,7 +28,7 @@ const progress = (p) => (Number.isSafeInteger(p.slices_total) && p.slices_total 
 export const planStateText = (s) => (Object.prototype.hasOwnProperty.call(PLAN_STATE_LABEL, s) ? PLAN_STATE_LABEL[s] : '알 수 없음');
 
 // docs/77: who made the plan, and for a plan shared with the caller, what the caller may do with it
-const SHARED_ROLE_TEXT = { viewer: '공유받음 (조회만)', editor: '공유받음 (수정 가능)' };
+const SHARED_ROLE_TEXT = { viewer: '공유받음 (조회만)', editor: '공유받음 (수정 가능)', approver: '공유받음 (승인 가능)' };
 function creatorText(p) {
   const name = inline(String(typeof p.owner === 'string' ? p.owner : '').replace(/^(session|token|socket):/, ''), 64) || '알 수 없음';
   return Object.prototype.hasOwnProperty.call(SHARED_ROLE_TEXT, p.role) ? name + ' · ' + SHARED_ROLE_TEXT[p.role] : name;

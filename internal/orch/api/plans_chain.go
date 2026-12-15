@@ -24,8 +24,8 @@ var (
 
 // planStart is POST /api/v1/plans/{id}/start: approved -> running (the chain's first evaluation submits slice one).
 func (h *handler) planStart(w http.ResponseWriter, r *http.Request) {
-	p, _, owner, ok := h.loadPlan(w, r)
-	if !ok || !h.planWriteSlot(w, owner) {
+	p, _, actor, ok := h.loadPlanApprover(w, r)
+	if !ok || !h.planWriteSlot(w, actor) {
 		return
 	}
 	if !h.chainEnabled() {
@@ -33,7 +33,7 @@ func (h *handler) planStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	switch err := h.st.StartPlan(ctx, owner, p.ID); {
+	switch err := h.st.StartPlan(ctx, p.Owner, p.ID); {
 	case errors.Is(err, store.ErrPlanProjectBusy):
 		writeErr(w, errPlanProjectBusy)
 		return
@@ -44,19 +44,19 @@ func (h *handler) planStart(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	h.planEvent(ctx, owner, p.ID, "start", "approved->running")
+	h.planEvent(ctx, actor, p.ID, "start", "approved->running")
 	h.chainRecord(p, "started", "", "", 0)
-	h.writeView(w, ctx, owner, p.ID)
+	h.writeView(w, ctx, actor, p.ID)
 }
 
 // planPause is POST /api/v1/plans/{id}/pause: running -> paused(user). A task already submitted keeps going.
 func (h *handler) planPause(w http.ResponseWriter, r *http.Request) {
-	p, _, owner, ok := h.loadPlan(w, r)
-	if !ok || !h.planWriteSlot(w, owner) {
+	p, _, actor, ok := h.loadPlanApprover(w, r)
+	if !ok || !h.planWriteSlot(w, actor) {
 		return
 	}
 	ctx := r.Context()
-	if err := h.st.PausePlan(ctx, owner, p.ID, "user", store.PausedUser); err != nil {
+	if err := h.st.PausePlan(ctx, p.Owner, p.ID, "user", store.PausedUser); err != nil {
 		if errors.Is(err, store.ErrPlanState) {
 			writeErr(w, errPlanState)
 		} else {
@@ -64,16 +64,16 @@ func (h *handler) planPause(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	h.planEvent(ctx, owner, p.ID, "pause", "running->paused")
+	h.planEvent(ctx, actor, p.ID, "pause", "running->paused")
 	h.chainRecord(p, "paused", "user", "", 0)
-	h.writeView(w, ctx, owner, p.ID)
+	h.writeView(w, ctx, actor, p.ID)
 }
 
 // planResume is POST /api/v1/plans/{id}/resume: paused -> running, once the policy allows and no slice waits for a
 // decision (retry or skip it first).
 func (h *handler) planResume(w http.ResponseWriter, r *http.Request) {
-	p, sl, owner, ok := h.loadPlan(w, r)
-	if !ok || !h.planWriteSlot(w, owner) {
+	p, sl, actor, ok := h.loadPlanApprover(w, r)
+	if !ok || !h.planWriteSlot(w, actor) {
 		return
 	}
 	if !h.chainEnabled() {
@@ -90,12 +90,12 @@ func (h *handler) planResume(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.resumeAndWrite(w, r, p, owner, "resume")
+	h.resumeAndWrite(w, r, p, actor, "resume")
 }
 
-func (h *handler) resumeAndWrite(w http.ResponseWriter, r *http.Request, p store.Plan, owner, kind string) {
+func (h *handler) resumeAndWrite(w http.ResponseWriter, r *http.Request, p store.Plan, actor, kind string) {
 	ctx := r.Context()
-	switch err := h.st.ResumePlan(ctx, owner, p.ID); {
+	switch err := h.st.ResumePlan(ctx, p.Owner, p.ID); {
 	case errors.Is(err, store.ErrPlanProjectBusy):
 		writeErr(w, errPlanProjectBusy)
 		return
@@ -109,9 +109,9 @@ func (h *handler) resumeAndWrite(w http.ResponseWriter, r *http.Request, p store
 	h.chain.mu.Lock()
 	delete(h.chain.blocked, p.ID)
 	h.chain.mu.Unlock()
-	h.planEvent(ctx, owner, p.ID, kind, "paused->running")
+	h.planEvent(ctx, actor, p.ID, kind, "paused->running")
 	h.chainRecord(p, "resumed", "", "", 0)
-	h.writeView(w, ctx, owner, p.ID)
+	h.writeView(w, ctx, actor, p.ID)
 }
 
 // sliceOf finds one slice row of the loaded plan.
@@ -127,8 +127,8 @@ func sliceOf(sl []store.PlanSlice, id string) (store.PlanSlice, bool) {
 // planSliceRetry is POST /api/v1/plans/{id}/slices/{sid}/retry: a failed slice goes back to waiting (its task is
 // made again, new attempt); the plan resumes when no other slice is failed.
 func (h *handler) planSliceRetry(w http.ResponseWriter, r *http.Request) {
-	p, sl, owner, ok := h.loadPlan(w, r)
-	if !ok || !h.planWriteSlot(w, owner) {
+	p, sl, actor, ok := h.loadPlanApprover(w, r)
+	if !ok || !h.planWriteSlot(w, actor) {
 		return
 	}
 	s, found := sliceOf(sl, r.PathValue("sid"))
@@ -148,8 +148,8 @@ func (h *handler) planSliceRetry(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errSliceState)
 		return
 	}
-	h.planEvent(ctx, owner, p.ID, "slice_retry", s.SliceID)
-	h.afterSliceDecision(w, r, p, sl, owner, "resume")
+	h.planEvent(ctx, actor, p.ID, "slice_retry", s.SliceID)
+	h.afterSliceDecision(w, r, p, sl, actor, "resume")
 }
 
 type planSkipRequest struct {
@@ -159,8 +159,8 @@ type planSkipRequest struct {
 // planSliceSkip is POST /api/v1/plans/{id}/slices/{sid}/skip: a failed or waiting slice is left out. Slices that
 // depend on it (directly or not) cannot run, so they are skipped with it, only when the person confirms.
 func (h *handler) planSliceSkip(w http.ResponseWriter, r *http.Request) {
-	p, sl, owner, ok := h.loadPlan(w, r)
-	if !ok || !h.planWriteSlot(w, owner) {
+	p, sl, actor, ok := h.loadPlanApprover(w, r)
+	if !ok || !h.planWriteSlot(w, actor) {
 		return
 	}
 	var req planSkipRequest
@@ -190,8 +190,8 @@ func (h *handler) planSliceSkip(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.planEvent(ctx, owner, p.ID, "slice_skip", s.SliceID)
-	h.afterSliceDecision(w, r, p, sl, owner, "resume")
+	h.planEvent(ctx, actor, p.ID, "slice_skip", s.SliceID)
+	h.afterSliceDecision(w, r, p, sl, actor, "resume")
 }
 
 // dependentsOf lists the not-yet-run slices that depend, directly or not, on id.
@@ -220,21 +220,21 @@ func dependentsOf(sl []store.PlanSlice, id string) []string {
 }
 
 // afterSliceDecision resumes a paused plan when no slice is failed any more; otherwise it just shows the plan.
-func (h *handler) afterSliceDecision(w http.ResponseWriter, r *http.Request, p store.Plan, _ []store.PlanSlice, owner, kind string) {
+func (h *handler) afterSliceDecision(w http.ResponseWriter, r *http.Request, p store.Plan, _ []store.PlanSlice, actor, kind string) {
 	ctx := r.Context()
 	if p.State == store.PlanPaused && h.chainEnabled() {
-		if _, sl, err := h.st.GetPlan(ctx, owner, p.ID); err == nil {
+		if _, sl, err := h.st.GetPlan(ctx, p.Owner, p.ID); err == nil {
 			failed := false
 			for _, s := range sl {
 				failed = failed || s.State == store.SliceFailed
 			}
 			if !failed {
-				h.resumeAndWrite(w, r, p, owner, kind)
+				h.resumeAndWrite(w, r, p, actor, kind)
 				return
 			}
 		}
 	}
-	h.writeView(w, ctx, owner, p.ID)
+	h.writeView(w, ctx, actor, p.ID)
 }
 
 // cancelIdleSlices marks the slices that never started (or are waiting for a decision) cancelled. Submitted

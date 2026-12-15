@@ -251,12 +251,12 @@ func (s *Store) transitionPlan(ctx context.Context, owner, id, from, to string, 
 	return tx.Commit()
 }
 
-// ApprovePlan approves the owner's plan in ONE transaction: it must be reviewing with exactly the document
+// ApprovePlan approves the owner's plan on behalf of `by` (the owner, or an approver it is shared with) in ONE transaction: it must be reviewing with exactly the document
 // expectDoc (the one the slice rows and the hash were made from); the slice rows are replaced and the state and
 // hash are set together. Another document or state is ErrPlanState and nothing is written.
-func (s *Store) ApprovePlan(ctx context.Context, owner, id, expectDoc, hash string, sl []PlanSlice) error {
+func (s *Store) ApprovePlan(ctx context.Context, owner, by, id, expectDoc, hash string, sl []PlanSlice) error {
 	if err := s.transitionPlanWithSlices(ctx, owner, id, PlanReviewing, PlanApproved, &expectDoc, sl, func(p *Plan) {
-		p.ApprovedHash, p.ApprovedBy = hash, owner
+		p.ApprovedHash, p.ApprovedBy = hash, by
 	}); err != nil {
 		return err
 	}

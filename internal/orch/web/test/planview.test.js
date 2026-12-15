@@ -416,3 +416,25 @@ test('TestPlanViewShareTextIsHostileSafe', async () => {
   const { ctx } = await mount(shared('owner', { owner: evil, shares: [{ principal: evil, role: 'viewer', granted_by: evil, at: '' }] }));
   for (const e of allElements(ctx.root)) assert.ok(!BAD_TAGS.includes(e.tagName), e.tagName);
 });
+
+test('TestPlanViewApproverDecidesButCannotCancelOrShare', async () => {
+  const { ctx } = await mount(shared('approver'));
+  assert.match(text(ctx.root), /만든 사람 home-passkey · 공유받음 \(승인 가능\)/);
+  assert.deepEqual(barLabels(ctx.root), ['승인', '저장', '다시 다듬기'], 'the approver approves, saves and refines; there is no cancel');
+  assert.equal(byId(ctx.root, 'pv-share'), undefined, 'only the owner manages sharing');
+  const slices = [{ id: 's1', title: 'a', ord: 1, depends_on: [], state: 'failed', task_id: 7, pr_iid: 0, attempts: 1, est_files: 1, est_lines: 1, large: false }];
+  const want = { approved: ['시작', '승인 해제'], running: ['계획서 일시정지'], paused: ['재개', '수정', '조각 s1 재시도 (1/3)', '조각 s1 건너뛰기'] };
+  for (const state of Object.keys(want)) {
+    const m = await mount(shared('approver', { state, approved_hash: 'a'.repeat(64), slices, paused_reason: 'cancelled', paused_kind: 'failure' }));
+    for (const label of want[state]) assert.ok(btn(m.ctx.root, label), state + ': ' + label);
+    assert.equal(btn(m.ctx.root, '계획서 취소'), undefined, state + ': no cancel for an approver');
+    m.ctx.leave();
+  }
+});
+
+test('TestPlanViewShareRolesIncludeApprover', async () => {
+  const { ctx } = await mount(shared('owner', { shares: [{ principal: 'session:mac-passkey', role: 'approver', granted_by: 'session:home-passkey', at: '' }] }));
+  assert.match(text(byId(ctx.root, 'pv-share')), /승인 가능/);
+  const opts = findAll(byId(ctx.root, 'pv-share'), (e) => e.tagName === 'OPTION').map((o) => o.getAttribute('value'));
+  assert.ok(opts.includes('approver') && opts.includes('editor') && opts.includes('viewer'), opts.join(','));
+});

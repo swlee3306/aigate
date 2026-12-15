@@ -230,6 +230,7 @@ type planNeed int
 const (
 	needViewer planNeed = iota
 	needEditor
+	needApprover
 	needOwner
 )
 
@@ -240,7 +241,9 @@ func roleAllows(role string, need planNeed) bool {
 	case needViewer:
 		return true
 	case needEditor:
-		return role == store.RoleOwner || role == store.ShareEditor
+		return role == store.RoleOwner || role == store.ShareEditor || role == store.ShareApprover
+	case needApprover:
+		return role == store.RoleOwner || role == store.ShareApprover
 	}
 	return role == store.RoleOwner
 }
@@ -277,6 +280,13 @@ func (h *handler) loadPlanAccess(w http.ResponseWriter, r *http.Request, need pl
 		return store.Plan{}, nil, "", "", false
 	}
 	return p, sl, actor, role, true
+}
+
+// loadPlanApprover is loadPlanAccess for the endpoints an approver may call too (approve, unapprove, start, pause,
+// resume, retry, skip); the returned string is the caller, which is not always the plan's owner.
+func (h *handler) loadPlanApprover(w http.ResponseWriter, r *http.Request) (store.Plan, []store.PlanSlice, string, bool) {
+	p, sl, actor, _, ok := h.loadPlanAccess(w, r, needApprover)
+	return p, sl, actor, ok
 }
 
 // loadPlan is loadPlanAccess for the endpoints only the owner may call; the returned string is the owner.
@@ -777,11 +787,11 @@ func hashText(s string) string {
 // planApprove is POST /api/v1/plans/{id}/approve: the slice list is fixed (in
 // execution order) and its hash recorded; the plan is then read-only until it is unapproved.
 func (h *handler) planApprove(w http.ResponseWriter, r *http.Request) {
-	p, old, owner, ok := h.loadPlan(w, r)
+	p, old, actor, ok := h.loadPlanApprover(w, r)
 	if !ok {
 		return
 	}
-	if !h.planWriteSlot(w, owner) {
+	if !h.planWriteSlot(w, actor) {
 		return
 	}
 	if p.State != store.PlanReviewing {
@@ -827,7 +837,7 @@ func (h *handler) planApprove(w http.ResponseWriter, r *http.Request) {
 	hash := plandoc.ApprovalHash(*doc, p.Class, p.Agent, p.Branch)
 	ctx := r.Context()
 	// rows, hash and state are written together, and only if the stored document is still the one they were made from
-	if err := h.st.ApprovePlan(ctx, owner, p.ID, p.Doc, hash, rows); err != nil {
+	if err := h.st.ApprovePlan(ctx, p.Owner, actor, p.ID, p.Doc, hash, rows); err != nil {
 		if errors.Is(err, store.ErrPlanState) {
 			writeErr(w, errPlanState)
 			return
@@ -835,18 +845,18 @@ func (h *handler) planApprove(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	h.planEvent(ctx, owner, p.ID, "approve", "reviewing->approved")
-	h.recordPlan(owner, p.ID, store.PlanReviewing, store.PlanApproved, p.Round, plan.Usage{}, true)
-	h.writeView(w, ctx, owner, p.ID)
+	h.planEvent(ctx, actor, p.ID, "approve", "reviewing->approved")
+	h.recordPlan(actor, p.ID, store.PlanReviewing, store.PlanApproved, p.Round, plan.Usage{}, true)
+	h.writeView(w, ctx, actor, p.ID)
 }
 
 // planUnapprove is POST /api/v1/plans/{id}/unapprove: back to reviewing, the fixed hash and slice rows dropped.
 func (h *handler) planUnapprove(w http.ResponseWriter, r *http.Request) {
-	p, rows, owner, ok := h.loadPlan(w, r)
+	p, rows, actor, ok := h.loadPlanApprover(w, r)
 	if !ok {
 		return
 	}
-	if !h.planWriteSlot(w, owner) {
+	if !h.planWriteSlot(w, actor) {
 		return
 	}
 	ctx := r.Context()
@@ -860,7 +870,7 @@ func (h *handler) planUnapprove(w http.ResponseWriter, r *http.Request) {
 	}
 	if keep {
 		// docs/75: "edit" of a paused chain keeps the rows of the slices that already ran.
-		err := h.st.TransitionPlan(ctx, owner, p.ID, p.State, store.PlanReviewing, func(x *store.Plan) {
+		err := h.st.TransitionPlan(ctx, p.Owner, p.ID, p.State, store.PlanReviewing, func(x *store.Plan) {
 			x.ApprovedHash, x.ApprovedBy, x.PausedReason, x.PausedKind = "", "", "", ""
 		})
 		if errors.Is(err, store.ErrPlanState) {
@@ -870,12 +880,12 @@ func (h *handler) planUnapprove(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
-		h.planEvent(ctx, owner, p.ID, "unapprove", p.State+"->reviewing")
-		h.recordPlan(owner, p.ID, p.State, store.PlanReviewing, p.Round, plan.Usage{}, true)
-		h.writeView(w, ctx, owner, p.ID)
+		h.planEvent(ctx, actor, p.ID, "unapprove", p.State+"->reviewing")
+		h.recordPlan(actor, p.ID, p.State, store.PlanReviewing, p.Round, plan.Usage{}, true)
+		h.writeView(w, ctx, actor, p.ID)
 		return
 	}
-	switch err := h.st.UnapprovePlan(ctx, owner, p.ID); {
+	switch err := h.st.UnapprovePlan(ctx, p.Owner, p.ID); {
 	case errors.Is(err, store.ErrPlanState):
 		writeErr(w, errPlanState)
 		return
@@ -883,9 +893,9 @@ func (h *handler) planUnapprove(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	h.planEvent(ctx, owner, p.ID, "unapprove", "approved->reviewing")
-	h.recordPlan(owner, p.ID, store.PlanApproved, store.PlanReviewing, p.Round, plan.Usage{}, true)
-	h.writeView(w, ctx, owner, p.ID)
+	h.planEvent(ctx, actor, p.ID, "unapprove", "approved->reviewing")
+	h.recordPlan(actor, p.ID, store.PlanApproved, store.PlanReviewing, p.Round, plan.Usage{}, true)
+	h.writeView(w, ctx, actor, p.ID)
 }
 
 // planCancel is POST /api/v1/plans/{id}/cancel: any plan that is not finished.

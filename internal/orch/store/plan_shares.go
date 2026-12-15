@@ -15,9 +15,11 @@ import (
 const (
 	// RoleOwner is the role of the plan's owner (never stored in plan_shares).
 	RoleOwner = "owner"
-	// ShareViewer reads. ShareEditor reads and edits.
-	ShareViewer = "viewer"
-	ShareEditor = "editor"
+	// ShareViewer reads. ShareEditor reads and edits. ShareApprover also approves and runs (start, pause, resume,
+	// retry, skip); cancelling and sharing stay with the owner.
+	ShareViewer   = "viewer"
+	ShareEditor   = "editor"
+	ShareApprover = "approver"
 
 	// MaxSharesPerPlan caps how many accounts one plan is shared with.
 	MaxSharesPerPlan = 10
@@ -70,7 +72,7 @@ func (s *Store) PlanAccess(ctx context.Context, id, principal string) (Plan, []P
 // SetShare shares the owner's plan with principal under role (replacing an earlier role). A plan that is not the
 // owner's is ErrNotFound.
 func (s *Store) SetShare(ctx context.Context, owner, planID, principal, role, grantedBy string) error {
-	if role != ShareViewer && role != ShareEditor {
+	if role != ShareViewer && role != ShareEditor && role != ShareApprover {
 		return ErrShareRole
 	}
 	if principal == owner {

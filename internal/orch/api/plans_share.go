@@ -113,7 +113,7 @@ func (h *handler) planSharePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m := sharePrincipalRe.FindStringSubmatch(req.Principal)
-	if m == nil || m[2] == signerIDOf(p.Owner) || (req.Role != store.ShareViewer && req.Role != store.ShareEditor) {
+	if m == nil || m[2] == signerIDOf(p.Owner) || (req.Role != store.ShareViewer && req.Role != store.ShareEditor && req.Role != store.ShareApprover) {
 		writeErr(w, errBadShare)
 		return
 	}
