@@ -51,6 +51,9 @@ var schemaV10 string
 //go:embed schema_v11.sql
 var schemaV11 string
 
+//go:embed schema_v12.sql
+var schemaV12 string
+
 // MaxAgentTail caps the stored agent_tail (bytes, cut on a rune boundary).
 const MaxAgentTail = 2048
 
@@ -171,6 +174,7 @@ var migrations = []func(tx *sql.Tx) error{
 	func(tx *sql.Tx) error { _, err := tx.Exec(schemaV9); return err }, // docs/62: chat tables
 	migrateV10, // docs/10 section 26: tasks.agent_tail
 	func(tx *sql.Tx) error { _, err := tx.Exec(schemaV11); return err }, // docs/71: plans (every statement is IF NOT EXISTS)
+	func(tx *sql.Tx) error { _, err := tx.Exec(schemaV12); return err }, // docs/77: plan shares (every statement is IF NOT EXISTS)
 }
 
 // migrateV10 adds tasks.agent_tail unless it is already there (a rollback that only lowered

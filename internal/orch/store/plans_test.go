@@ -34,8 +34,8 @@ func TestPlansMigrationIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v int
-	if err := s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v); err != nil || v != 11 {
-		t.Fatalf("schema version = %d, %v; want 11", v, err)
+	if err := s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v); err != nil || v != 12 {
+		t.Fatalf("schema version = %d, %v; want 12", v, err)
 	}
 	// A rollback that only lowers schema_version leaves the tables in place: the migration runs again.
 	if _, err := s.db.Exec(`UPDATE schema_version SET version = 10`); err != nil {

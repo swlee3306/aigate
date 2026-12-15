@@ -383,7 +383,7 @@ func TestMigrateV1ToV2KeepsTasks(t *testing.T) {
 	}
 	var v int
 	s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v)
-	if v != 11 { // schema v11 adds the plan tables (v10: tasks.agent_tail, v9: chat tables)
+	if v != 12 { // schema v12 adds plan_shares (v11: the plan tables (v10: tasks.agent_tail, v9: chat tables)
 		t.Fatalf("version %d", v)
 	}
 	if err := s.SetHeadSHA(context.Background(), 1, "deadbeef"); err != nil {
@@ -585,7 +585,7 @@ func TestMigrateV4ToV5BackfillsInfraFailures(t *testing.T) {
 	}
 	var v int
 	s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v)
-	if v != 11 { // schema v11 adds the plan tables (v10: tasks.agent_tail, v9: chat tables)
+	if v != 12 { // schema v12 adds plan_shares (v11: the plan tables (v10: tasks.agent_tail, v9: chat tables)
 		t.Fatalf("version %d", v)
 	}
 }
