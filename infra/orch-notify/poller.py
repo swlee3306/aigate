@@ -44,7 +44,7 @@ PLAN_DONE = "[orch] {repo} 계획서 {plan}: 모든 조각이 끝났습니다."
 PLAN_REASONS = frozenset([
     "failed", "needs_approval", "cancelled", "error", "pr_closed", "stalled", "policy_off", "queue_blocked",
     "no_pr", "task_missing", "blocked_dependency", "nothing_merged", "submit_invalid", "bad_instruction",
-    "sync_diverged", "sync_dirty", "sync_failed", "sync_ahead", "sync_detached", "sync_unsupported",
+    "pr_unreadable", "sync_diverged", "sync_dirty", "sync_failed", "sync_ahead", "sync_detached", "sync_unsupported",
 ])
 _PLAN_RE = re.compile(r"^p_[0-9a-f]{16}$")
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")

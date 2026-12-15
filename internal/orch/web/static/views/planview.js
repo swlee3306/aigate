@@ -69,6 +69,7 @@ export async function planDocView(ctx) {
   };
   let h = {};
   let poller = null;
+  let pollerFor = '';
   let armed = false;
 
   // ---- local edit model ----------------------------------------------------
@@ -516,6 +517,9 @@ export async function planDocView(ctx) {
         bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-unapprove', 'data-focus-key': 'pv-unapprove', on: { click: onUnapprove } }, '승인 해제'));
       }
     }
+    if (state === 'running' && arr(v.slices).some((x) => x && x.state === 'waiting_merge')) {
+      body.push(el('p', { class: 'ui-sub', role: 'status' }, '병합을 기다리는 중입니다. 프로젝트의 자동 병합이 꺼져 있거나 하루 상한에 걸렸다면 병합 요청을 직접 병합해야 다음 조각으로 넘어갑니다.'));
+    }
     if (state === 'running' && decide) {
       bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-pause', 'data-focus-key': 'pv-pause', on: { click: onPause } }, '계획서 일시정지'));
     }
@@ -540,11 +544,14 @@ export async function planDocView(ctx) {
 
   function paint() {
     h = {};
+    // a poller belongs to one state; once the state moved on (the pause button, a resume) it stops
+    if (poller && S.view.state !== pollerFor) { poller.stop(); poller = null; }
     replaceContent(ctx.root, buildContent());
     if (S.message) say(S.message.text, S.message.kind);
     refresh();
     // a running chain refreshes itself; the screen is redrawn only when something changed
     if (S.view.state === 'running' && !poller) {
+      pollerFor = 'running';
       poller = ctx.poll(async () => {
         const v = await ctx.get(base);
         if (!alive() || S.busy) return;
@@ -555,6 +562,7 @@ export async function planDocView(ctx) {
     }
     // a plan being drafted refreshes itself until the AI is done
     if (S.view.state === 'drafting' && !poller) {
+      pollerFor = 'drafting';
       poller = ctx.poll(async () => {
         const v = await ctx.get(base);
         if (!alive()) return;

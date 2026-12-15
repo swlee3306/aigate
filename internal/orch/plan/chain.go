@@ -18,6 +18,9 @@ const (
 	MergeWaitMax = 24 * time.Hour
 	// QueueBlockedMax is how long a refused (full queue) submit is retried before the plan pauses.
 	QueueBlockedMax = 30 * time.Minute
+	// TaskStuckGrace is how long a task may sit in needs_approval or error before the plan pauses on it; both can
+	// clear by themselves (a person approves, the error was transient), a failed or cancelled task cannot.
+	TaskStuckGrace = 10 * time.Minute
 	// SliceAttemptsMax is the submits one slice gets (the first and two retries).
 	SliceAttemptsMax = 3
 )
@@ -46,7 +49,11 @@ type SliceView struct {
 
 // TaskView is the current state of a slice's task (after following any auto-revise successor).
 type TaskView struct {
-	Exists  bool
+	Exists bool
+	// Unknown: the task could not be read just now (a transient store error), which says nothing about it.
+	Unknown bool
+	// Since is when the task last changed state (zero when unknown).
+	Since   time.Time
 	State   store.State
 	MRState string
 	MRIID   int64
@@ -99,6 +106,9 @@ func Decide(f Facts) Action {
 
 func decideSubmitted(f Facts, s SliceView) Action {
 	t, ok := f.Task[s.TaskID]
+	if ok && t.Unknown {
+		return Action{Kind: Noop}
+	}
 	if !ok || !t.Exists {
 		return pause(s.ID, "task_missing", store.PausedFailure)
 	}
@@ -111,7 +121,12 @@ func decideSubmitted(f Facts, s SliceView) Action {
 			return Action{Kind: Noop}
 		}
 		return pause(s.ID, "no_pr", store.PausedFailure)
-	case store.StateFailed, store.StateNeedsApproval, store.StateCancelled, store.StateError:
+	case store.StateNeedsApproval, store.StateError:
+		if !t.Since.IsZero() && f.Now.Sub(t.Since) < TaskStuckGrace {
+			return Action{Kind: Noop}
+		}
+		return pause(s.ID, string(t.State), store.PausedFailure)
+	case store.StateFailed, store.StateCancelled:
 		return pause(s.ID, string(t.State), store.PausedFailure)
 	}
 	return Action{Kind: Noop}

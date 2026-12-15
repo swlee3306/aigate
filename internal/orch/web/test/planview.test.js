@@ -438,3 +438,30 @@ test('TestPlanViewShareRolesIncludeApprover', async () => {
   const opts = findAll(byId(ctx.root, 'pv-share'), (e) => e.tagName === 'OPTION').map((o) => o.getAttribute('value'));
   assert.ok(opts.includes('approver') && opts.includes('editor') && opts.includes('viewer'), opts.join(','));
 });
+
+test('TestPlanViewStopsPollingWhenThePauseButtonMovesTheChain', async () => {
+  let paused = false;
+  const running = () => viewOf({ state: 'running', approved_hash: 'a'.repeat(64), slices: sliceRows(['submitted', 'waiting']) });
+  const pausedView = () => viewOf({ state: 'paused', approved_hash: 'a'.repeat(64), slices: sliceRows(['submitted', 'waiting']), paused_kind: 'user', paused_reason: 'user' });
+  const ctx = fakeCtx({
+    ['/api/v1/plans/' + PID]: () => (paused ? pausedView() : running()),
+    ['POST /api/v1/plans/' + PID + '/pause']: () => { paused = true; return pausedView(); },
+  }, { params: [PID] });
+  await V.planDocView(ctx);
+  await ctx.settle();
+  assert.equal(ctx.pollers[0].state, 'running');
+  fire(btn(ctx.root, '계획서 일시정지'), 'click');
+  await ctx.settle();
+  assert.match(text(ctx.root), /멈춤/);
+  assert.ok(ctx.pollers.every((p) => p.state === 'stopped'), 'no polling once the pause button moved the chain');
+  ctx.leave();
+});
+
+test('TestPlanViewTellsWhatAMergeWaitNeeds', async () => {
+  const { ctx } = await mount({ state: 'running', approved_hash: 'a'.repeat(64), slices: sliceRows(['waiting_merge', 'waiting']) });
+  assert.match(text(ctx.root), /병합을 기다리는 중[^]*직접 병합/);
+  ctx.leave();
+  const m = await mount({ state: 'running', approved_hash: 'a'.repeat(64), slices: sliceRows(['submitted', 'waiting']) });
+  assert.doesNotMatch(text(m.ctx.root), /직접 병합/);
+  m.ctx.leave();
+});

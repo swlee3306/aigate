@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -481,5 +482,67 @@ func TestChainPausesNoPRAfterSettleWindow(t *testing.T) {
 	p, _ := e.plan(t, "p_0000000000000001")
 	if p.State != store.PlanPaused || p.PausedReason != "no_pr" {
 		t.Fatalf("plan %s %q, want paused no_pr", p.State, p.PausedReason)
+	}
+}
+
+func TestChainUnreadableTaskDoesNotPauseOrBurnAnAttempt(t *testing.T) {
+	e := newChainEnv(t)
+	e.startPlan(t, "p_0000000000000001", 1)
+	e.tick()
+	e.h.chain.getTask = func(context.Context, int64) (store.Task, error) {
+		return store.Task{}, errors.New("database is locked")
+	}
+	e.tick()
+	p, sl := e.plan(t, "p_0000000000000001")
+	if p.State != store.PlanRunning || sliceState(sl, "s1") != store.SliceSubmitted {
+		t.Fatalf("a transient read error: plan %s %q, s1 %s", p.State, p.PausedReason, sliceState(sl, "s1"))
+	}
+	e.h.chain.getTask = nil
+	e.finishTask(t, e.taskOf(t, "p_0000000000000001", "s1"), store.StateDone, 81)
+	e.tick()
+	if _, sl := e.plan(t, "p_0000000000000001"); sliceState(sl, "s1") != store.SliceWaitingMerge {
+		t.Fatalf("after the read works again: %s", sliceState(sl, "s1"))
+	}
+}
+
+func TestChainBusyRepositoryPausesAfter30m(t *testing.T) {
+	e := newChainEnv(t)
+	e.sync = "busy"
+	e.startPlan(t, "p_0000000000000001", 1)
+	e.tick()
+	e.clk.set(20 * time.Minute)
+	e.tick()
+	if p, _ := e.plan(t, "p_0000000000000001"); p.State != store.PlanRunning {
+		t.Fatalf("paused after 20 minutes busy: %s", p.State)
+	}
+	e.clk.set(31 * time.Minute)
+	e.tick()
+	p, _ := e.plan(t, "p_0000000000000001")
+	if p.State != store.PlanPaused || p.PausedReason != "queue_blocked" {
+		t.Fatalf("after 31 minutes busy: %s %q", p.State, p.PausedReason)
+	}
+}
+
+func TestChainPermanentPRStateErrorPausesAtOnce(t *testing.T) {
+	for _, tc := range []struct {
+		code  string
+		pause bool
+	}{{"not_github", true}, {"not_found", true}, {"unavailable", false}} {
+		e := newChainEnv(t)
+		e.startPlan(t, "p_0000000000000001", 2)
+		e.tick()
+		e.finishTask(t, e.taskOf(t, "p_0000000000000001", "s1"), store.StateDone, 71)
+		e.tick() // records the PR
+		e.h.chain.prState = func(context.Context, string, int64) (string, error) { return "", errors.New(tc.code) }
+		e.clk.set(2 * time.Minute)
+		e.tick()
+		p, sl := e.plan(t, "p_0000000000000001")
+		if tc.pause {
+			if p.State != store.PlanPaused || p.PausedReason != "pr_unreadable" || p.PausedKind != store.PausedHumanWait || sliceState(sl, "s1") != store.SliceFailed {
+				t.Errorf("%s: plan %s %q %q, s1 %s", tc.code, p.State, p.PausedReason, p.PausedKind, sliceState(sl, "s1"))
+			}
+		} else if p.State != store.PlanRunning {
+			t.Errorf("%s (transient) paused the plan: %q", tc.code, p.PausedReason)
+		}
 	}
 }

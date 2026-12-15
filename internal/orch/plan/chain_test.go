@@ -197,3 +197,34 @@ func TestDecideFailedSliceInRunningPlanPauses(t *testing.T) {
 		t.Fatalf("failed slice: %+v", a)
 	}
 }
+
+func TestDecideTransientTaskStatesWaitBeforePausing(t *testing.T) {
+	for _, st := range []store.State{store.StateNeedsApproval, store.StateError} {
+		f := base()
+		f.Slices = []SliceView{{ID: "s1", State: "submitted", TaskID: 5}}
+		f.Task[5] = TaskView{Exists: true, State: st, Since: t0.Add(-time.Minute)}
+		if a := Decide(f); a.Kind != Noop {
+			t.Errorf("%s one minute ago: %+v, want noop", st, a)
+		}
+		f.Task[5] = TaskView{Exists: true, State: st, Since: t0.Add(-TaskStuckGrace - time.Second)}
+		if a := Decide(f); a.Kind != Pause || a.Reason != string(st) {
+			t.Errorf("%s past the grace: %+v, want pause", st, a)
+		}
+	}
+	// a task that failed or was cancelled is a real stop at once, however recent
+	f := base()
+	f.Slices = []SliceView{{ID: "s1", State: "submitted", TaskID: 5}}
+	f.Task[5] = TaskView{Exists: true, State: store.StateFailed, Since: t0.Add(-time.Second)}
+	if a := Decide(f); a.Kind != Pause || a.Reason != "failed" {
+		t.Errorf("failed: %+v", a)
+	}
+}
+
+func TestDecideUnreadableTaskIsNotMissing(t *testing.T) {
+	f := base()
+	f.Slices = []SliceView{{ID: "s1", State: "submitted", TaskID: 5}}
+	f.Task[5] = TaskView{Unknown: true}
+	if a := Decide(f); a.Kind != Noop {
+		t.Fatalf("a task that could not be read: %+v, want noop", a)
+	}
+}

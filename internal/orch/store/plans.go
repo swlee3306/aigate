@@ -452,7 +452,9 @@ func (s *Store) toRunning(ctx context.Context, owner, id, from string, needSlice
 		}
 	}
 	var busy int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM plans WHERE project = ? AND state = ? AND id <> ?`, p.Project, PlanRunning, id).Scan(&busy); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM plans WHERE project = ? AND id <> ? AND (state = ? OR
+		(state = ? AND EXISTS (SELECT 1 FROM plan_slices WHERE plan_id = plans.id AND state IN (?, ?))))`,
+		p.Project, id, PlanRunning, PlanPaused, SliceSubmitted, SliceWaitingMerge).Scan(&busy); err != nil {
 		return err
 	}
 	if busy > 0 {

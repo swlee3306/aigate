@@ -270,3 +270,38 @@ func TestApprovePlanIsOneTransactionOnTheSeenDocument(t *testing.T) {
 		t.Fatalf("second unapprove: %v", err)
 	}
 }
+
+func TestPausedPlanWithSliceInFlightKeepsTheProjectBusy(t *testing.T) {
+	s, _ := planStore(t)
+	ctx := context.Background()
+	mk := func(id string) {
+		if err := s.CreatePlan(ctx, newPlan(id, "alice")); err != nil {
+			t.Fatal(err)
+		}
+		rows := []PlanSlice{{PlanID: id, SliceID: "s1", Ord: 1, Title: "t", Instruction: "i", DependsOn: "[]"}}
+		if err := s.ApprovePlan(ctx, "alice", "alice", id, `{"summary":"s"}`, "h", rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("pa")
+	mk("pb")
+	if err := s.StartPlan(ctx, "alice", "pa"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSliceState(ctx, "pa", "s1", SliceWaiting, SliceSubmitted, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PausePlan(ctx, "alice", "pa", "user", PausedUser); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartPlan(ctx, "alice", "pb"); !errors.Is(err, ErrPlanProjectBusy) {
+		t.Fatalf("another chain started on a repository whose paused chain has a task in flight: %v", err)
+	}
+	// once that slice is no longer in flight the repository is free again
+	if err := s.SetSliceState(ctx, "pa", "s1", SliceSubmitted, SliceFailed, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartPlan(ctx, "alice", "pb"); err != nil {
+		t.Fatalf("project should be free: %v", err)
+	}
+}
