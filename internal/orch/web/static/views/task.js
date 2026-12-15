@@ -9,6 +9,7 @@ import {
   STATE_LABELS, stateLabel, safeExternalHref, whyBox,
 } from '../render.js';
 import { registerView } from '../router.js';
+import { autoMergeText } from '../automerge.js';
 import { replaceContent } from '../shell.js';
 import { progressBar, holdBars, openDialog, openTextDialog } from '../ui.js';
 import { makeRepair, repairBlock, repairPanel, repairShown } from './repair.js';
@@ -270,6 +271,15 @@ function mrBlock(t, extras) {
   return el('div', { class: ['sec', 'ui-section'], 'data-section': 'mr' }, [el('h2', {}, '병합 요청'), body, msg]);
 }
 
+// autoMergeBlock: what auto merge decided for this task (docs/79), from the fixed code the server stored. Nothing is shown
+// for a task without a record or a code of the wrong shape.
+function autoMergeBlock(t) {
+  const code = t && typeof t.auto_merge === 'string' ? t.auto_merge : '';
+  if (!/^[a-z_]{1,32}$/.test(code)) return null;
+  const body = code === 'merged' ? '자동으로 병합되었습니다.' : autoMergeText(code);
+  return el('div', { class: ['sec', 'ui-section'], 'data-section': 'auto-merge' }, [el('h2', {}, '자동 병합'), el('p', { class: 'note' }, body)]);
+}
+
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
 // --- base failure diagnosis (reference only; made by the server after a failed verification) ----
@@ -498,6 +508,7 @@ export function renderTask(data, extras) {
     ...actionNodes.filter((n) => n.tagName !== 'BUTTON'),
     act.msg ? el('p', { class: ['note', act.msg.kind === 'ok' ? 'ok' : 'err'], role: act.msg.kind === 'ok' ? 'status' : 'alert', 'data-focus-key': 'act-msg' }, act.msg.text) : null,
     mrBlock(t, extras),
+    autoMergeBlock(t),
     el('div', { class: ['sec', 'ui-section'] }, [el('h2', {}, '시간 분포'), renderTimeline(data && data.steps, { now: extras.now })]),
     depsLine(data && data.steps),
     reason,

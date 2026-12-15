@@ -10,16 +10,21 @@
 - **화면:** 병합 대기 조각의 코드에 맞춘 한 문장을 실행 중·정지 상태에서 보여 준다. 코드가 `merged`면 아무것도 안 보이고, 코드가 없으면 기존의 일반 안내를 보여 준다. 모르는 코드는 "사유 코드 X"로 보여 준다. 사람이 할 일(병합 요청을 직접 병합)을 항상 함께 적는다.
 - **용어:** "PR"·"원격" 대신 "병합 요청"(`ia_terms` 시험 규칙).
 
+## 작업 상세 화면 (같은 날 후속, 브랜치 `impl/task-automerge`)
+
+`GET /tasks/{id}`(상세)에만 `auto_merge`를 싣는다(목록에는 없음, 모양 검사는 같다). 작업 상세에 "자동 병합" 구역을 더해, `merged`면 "자동으로 병합되었습니다", 나머지는 계획서 화면과 같은 사유 문장을 보여 준다. 문장 표는 `static/automerge.js`로 빼서 계획서 화면과 작업 화면이 함께 쓴다. 기록이 없거나 코드 모양이 틀리면 구역을 그리지 않는다.
+
 ## 범위 밖
 
-작업 상세 화면과 알림(DM)에는 아직 넣지 않았다(`task_auto_merge`를 읽으면 되므로 후속으로 쉽게 붙일 수 있음). 과거 작업은 기록이 없어 일반 안내가 나온다.
+알림(DM)에는 넣지 않았다. 과거 작업은 기록이 없어 일반 안내가 나오거나 구역이 없다.
 
 ## 시험
 
 - store: `TestAutoMergeCodeIsRecordedPerTask`(upsert·조회·빈 목록)
 - steps: `TestAutoMergeRecordsTheBrokersAnswerAndNeverRetries`(저장된 코드가 원장 코드와 같음), `TestAutoMergeDoesNothingWithoutTheSwitch`(꺼져 있으면 저장 안 함)
 - api: `TestPlanViewCarriesTheAutoMergeCodeOfASlicesTask`
-- web: `TestPlanViewSaysWhyAutoMergeDidNotMerge`(사유별 문구, 모양이 틀린 코드·`merged`·코드 없음)
+- api: `TestAutoMergeCodeOnTaskDetailOnly`
+- web: `TestTaskDetailShowsWhyAutoMergeDidNotMerge`, `TestTaskDetailAutoMergeMergedAndMissing`, `TestAutoMergeTextIsSharedAndSafe`, `TestPlanViewSaysWhyAutoMergeDidNotMerge`(사유별 문구, 모양이 틀린 코드·`merged`·코드 없음)
 
 ## 반영
 

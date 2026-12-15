@@ -86,3 +86,46 @@ func TestAgentTailOnDetailOnly(t *testing.T) {
 		t.Fatalf("anonymous read: %d %s", code, b)
 	}
 }
+
+// The task detail carries the fixed code auto merge ended with (docs/79); the list and a task without one do not.
+func TestAutoMergeCodeOnTaskDetailOnly(t *testing.T) {
+	w, _ := adversaryEnv(t)
+	tok, csrf := w.newSession(t, "alice")
+	h := sessionHdr(tok, csrf)
+	ctx := context.Background()
+	mk := func(p string) int64 {
+		id, err := w.env.st.CreateTask(ctx, store.Task{Repo: w.repo, Base: "HEAD", Prompt: p, Class: "c", Agent: "claude"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	with, without := mk("with"), mk("without")
+	if err := w.env.st.SetAutoMerge(ctx, with, "cap_reached"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.env.st.SetAutoMerge(ctx, without, "Bad Code<img>"); err != nil {
+		t.Fatal(err)
+	}
+	get := func(id int64) map[string]any {
+		code, _, b := w.web(t, "GET", fmt.Sprintf("/api/v1/tasks/%d", id), "", h)
+		if code != 200 {
+			t.Fatalf("detail %d: %d %s", id, code, b)
+		}
+		var d map[string]any
+		if err := json.Unmarshal(b, &d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	if d := get(with); d["auto_merge"] != "cap_reached" {
+		t.Fatalf("with: %v", d["auto_merge"])
+	}
+	if d := get(without); d["auto_merge"] != nil {
+		t.Fatalf("a code of the wrong shape was sent: %v", d["auto_merge"])
+	}
+	code, _, b := w.web(t, "GET", "/api/v1/tasks", "", h)
+	if code != 200 || strings.Contains(string(b), "auto_merge") {
+		t.Fatalf("the list must not carry it: %d %s", code, b)
+	}
+}

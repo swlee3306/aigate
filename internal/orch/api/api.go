@@ -146,6 +146,8 @@ type ApprovalView struct {
 type TaskDetail struct {
 	TaskView
 	AgentTail string `json:"agent_tail"`
+	// AutoMerge is the fixed code auto merge ended with for this task (docs/79); absent when it did not run.
+	AutoMerge string `json:"auto_merge,omitempty"`
 }
 
 // detailOf reads the stored tail of t. It is used by GET /tasks/{id} and /tasks/{id}/events only.
@@ -154,7 +156,15 @@ func (h *handler) detailOf(ctx context.Context, t store.Task) (TaskDetail, error
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	return TaskDetail{TaskView: viewOf(t), AgentTail: tail}, nil
+	d := TaskDetail{TaskView: viewOf(t), AgentTail: tail}
+	codes, err := h.st.AutoMergeCodes(ctx, []int64{t.ID})
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	if c := codes[t.ID]; autoMergeCodeRe.MatchString(c) {
+		d.AutoMerge = c
+	}
+	return d, nil
 }
 
 func viewOf(t store.Task) TaskView {
