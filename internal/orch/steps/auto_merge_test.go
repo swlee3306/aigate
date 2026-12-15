@@ -242,6 +242,9 @@ func TestAutoMergeDoesNothingWithoutTheSwitch(t *testing.T) {
 		if m.count() != 0 || len(e.autoMergeEvents(t)) != 0 {
 			t.Fatalf("%s: merges %v ledger %v", name, m.merges, e.autoMergeEvents(t))
 		}
+		if got, _ := e.p.st.AutoMergeCodes(context.Background(), []int64{e.id}); len(got) != 0 {
+			t.Fatalf("%s: a switch that is off stored %v", name, got)
+		}
 	}
 }
 
@@ -257,6 +260,10 @@ func TestAutoMergeRecordsTheBrokersAnswerAndNeverRetries(t *testing.T) {
 		evs := e.autoMergeEvents(t)
 		if m.count() != 1 || len(evs) != 1 || evs[0].Payload["code"] != want {
 			t.Fatalf("answer %q: merges %v ledger %+v, want %s", answer, m.merges, evs, want)
+		}
+		// the same code is kept with the task so the console can say why it was not merged
+		if got, err := e.p.st.AutoMergeCodes(context.Background(), []int64{e.id}); err != nil || got[e.id] != want {
+			t.Fatalf("answer %q: stored %v %v, want %s", answer, got, err, want)
 		}
 	}
 }

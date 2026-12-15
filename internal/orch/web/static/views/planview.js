@@ -27,6 +27,41 @@ const SLICE_ATTEMPTS_MAX = 3;
 // docs/75: fixed words for a slice's state and for why a chain is paused (the server sends codes, never text we draw)
 const SLICE_STATE_TEXT = { waiting: '대기', submitted: '작업 중', waiting_merge: '병합 대기', merged: '병합됨', skipped: '건너뜀', failed: '멈춤(실패)', cancelled: '취소됨' };
 const SLICE_MARK = { waiting: '·', submitted: '▶', waiting_merge: '⏳', merged: '✔', skipped: '↷', failed: '✖', cancelled: '–' };
+// AUTO_MERGE_WHY: what the fixed codes auto merge records mean for a slice waiting on its merge (docs/79).
+const AUTO_MERGE_ACT = ' 확인한 뒤 병합 요청을 직접 병합하세요.';
+const AUTO_MERGE_WHY = {
+  cap_reached: '하루 자동 병합 상한에 걸려 자동으로 병합되지 않았습니다. 병합 요청을 직접 병합하세요.',
+  review_warn: '자동 리뷰에 경고가 있어 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  too_large: '변경이 너무 커서(파일 5개·150줄 초과) 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  review_incomplete: '자동 리뷰가 끝나지 않아 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  nothing_to_review: '리뷰할 변경이 없어 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  approval_history: '승인이 필요했던 작업이라 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  linked_task: '수정·복구 작업이라 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  not_ok: '검사 결과가 통과가 아니라 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  size_unknown: '변경 크기를 읽지 못해 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  check_failed: '검사를 끝내지 못해 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  unsupported: '자동 병합 기능이 연결되어 있지 않아 병합하지 않았습니다. 병합 요청을 직접 병합하세요.',
+  not_open: '병합 요청이 열려 있지 않아 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  draft: '병합 요청이 초안 상태라 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  sha_mismatch: '검사한 뒤 내용이 바뀌어 자동 병합하지 않았습니다.' + AUTO_MERGE_ACT,
+  not_mergeable: '병합할 수 없는 상태(충돌 등)라 자동 병합이 되지 않았습니다. 해결한 뒤 병합 요청을 직접 병합하세요.',
+  forbidden: '병합 권한이 없어 자동 병합하지 않았습니다. 병합 요청을 직접 병합하세요.',
+  api_error: '서버가 오류를 돌려줘 자동 병합하지 못했습니다.' + AUTO_MERGE_ACT,
+  unknown: '병합이 되었는지 확인하지 못했습니다.' + AUTO_MERGE_ACT,
+  internal_error: '내부 오류로 자동 병합하지 못했습니다.' + AUTO_MERGE_ACT,
+};
+const AUTO_MERGE_CODE = /^[a-z_]{1,32}$/;
+// mergeWaitNote: the sentence for the first slice waiting on its merge, or '' when none waits (or auto merge just merged it).
+function mergeWaitNote(slices) {
+  const w = slices.find((x) => x && x.state === 'waiting_merge');
+  if (!w) return '';
+  const code = typeof w.auto_merge === 'string' && AUTO_MERGE_CODE.test(w.auto_merge) ? w.auto_merge : '';
+  if (code === 'merged') return '';
+  if (code && AUTO_MERGE_WHY[code]) return AUTO_MERGE_WHY[code];
+  if (code) return '자동 병합이 되지 않았습니다(사유 코드 ' + code + '). 병합 요청을 직접 병합하세요.';
+  return '병합을 기다리는 중입니다. 프로젝트의 자동 병합이 꺼져 있거나 하루 상한에 걸렸다면 병합 요청을 직접 병합해야 다음 조각으로 넘어갑니다.';
+}
+
 const PAUSED_KIND_TEXT = { human_wait: '사람 확인 대기', cap_wait: '자동 병합 상한 대기', stalled: '24시간 넘게 병합을 기다림', policy_off: '정책이 꺼져 있음', failure: '조각 실패', queue_blocked: '대기열이 가득 참', user: '사용자가 멈춤' };
 const safeInt = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -517,8 +552,9 @@ export async function planDocView(ctx) {
         bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-unapprove', 'data-focus-key': 'pv-unapprove', on: { click: onUnapprove } }, '승인 해제'));
       }
     }
-    if (state === 'running' && arr(v.slices).some((x) => x && x.state === 'waiting_merge')) {
-      body.push(el('p', { class: 'ui-sub', role: 'status' }, '병합을 기다리는 중입니다. 프로젝트의 자동 병합이 꺼져 있거나 하루 상한에 걸렸다면 병합 요청을 직접 병합해야 다음 조각으로 넘어갑니다.'));
+    if (state === 'running' || state === 'paused') {
+      const note = mergeWaitNote(arr(v.slices));
+      if (note) body.push(el('p', { class: 'ui-sub', role: 'status' }, note));
     }
     if (state === 'running' && decide) {
       bar.push(el('button', { type: 'button', class: 'btn', id: 'pv-pause', 'data-focus-key': 'pv-pause', on: { click: onPause } }, '계획서 일시정지'));

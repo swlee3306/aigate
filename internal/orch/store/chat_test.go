@@ -31,7 +31,7 @@ func TestChatMigrationIsAdditive(t *testing.T) {
 	}
 	var v int
 	s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v)
-	if v != len(migrations) || v != 12 {
+	if v != len(migrations) || v != 13 {
 		t.Fatalf("version %d", v)
 	}
 }
@@ -163,7 +163,7 @@ func TestChatMigrationRollsForwardAgainAfterAVersionOnlyRollback(t *testing.T) {
 	}
 	var v int
 	s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v)
-	if v != 12 { // rolling forward from 8 now passes v9, v10, v11 and v12
+	if v != 13 { // rolling forward from 8 now passes v9 to v13
 		t.Fatalf("version %d", v)
 	}
 }

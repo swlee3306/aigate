@@ -72,6 +72,8 @@ type planSliceView struct {
 	TaskID   int64 `json:"task_id"`
 	PRIID    int64 `json:"pr_iid"`
 	Attempts int   `json:"attempts"`
+	// AutoMerge is the fixed code auto merge ended with for the slice's task (docs/79), empty when it did not run.
+	AutoMerge string `json:"auto_merge,omitempty"`
 }
 
 type planEventView struct {
@@ -179,6 +181,9 @@ func encodeDoc(d plandoc.Doc) (string, error) {
 	return string(b), err
 }
 
+// autoMergeCodeRe is the shape of the fixed codes auto merge records; anything else is never shown.
+var autoMergeCodeRe = regexp.MustCompile(`^[a-z_]{1,32}$`)
+
 func (h *handler) viewOf(ctx context.Context, p store.Plan, sl []store.PlanSlice, role string) (planView, error) {
 	doc, err := decodeDoc(p)
 	if err != nil {
@@ -203,6 +208,21 @@ func (h *handler) viewOf(ctx context.Context, p store.Plan, sl []store.PlanSlice
 			v.Slices = append(v.Slices, planSliceView{ID: s.SliceID, Title: s.Title, Ord: s.Ord, DependsOn: deps,
 				EstFiles: s.EstFiles, EstLines: s.EstLines, Large: s.Large, State: s.State,
 				TaskID: tid, PRIID: s.PRIID, Attempts: s.Attempts})
+		}
+		var ids []int64
+		for _, s := range v.Slices {
+			if s.TaskID > 0 {
+				ids = append(ids, s.TaskID)
+			}
+		}
+		codes, err := h.st.AutoMergeCodes(ctx, ids)
+		if err != nil {
+			return planView{}, err
+		}
+		for i := range v.Slices {
+			if c := codes[v.Slices[i].TaskID]; autoMergeCodeRe.MatchString(c) {
+				v.Slices[i].AutoMerge = c
+			}
 		}
 	}
 	evs, err := h.st.PlanEvents(ctx, p.Owner, p.ID)

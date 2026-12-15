@@ -546,3 +546,26 @@ func TestChainPermanentPRStateErrorPausesAtOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanViewCarriesTheAutoMergeCodeOfASlicesTask(t *testing.T) {
+	e := newChainEnv(t)
+	e.startPlan(t, "p_0000000000000001", 2)
+	e.tick()
+	task := e.taskOf(t, "p_0000000000000001", "s1")
+	e.finishTask(t, task, store.StateDone, 71)
+	e.tick()
+	if err := e.st.SetAutoMerge(context.Background(), task, "cap_reached"); err != nil {
+		t.Fatal(err)
+	}
+	var got planView
+	if c, b := e.do(t, "alice", "GET", "/api/v1/plans/p_0000000000000001", nil); c != 200 || json.Unmarshal([]byte(b), &got) != nil {
+		t.Fatalf("get: %d %s", c, b)
+	}
+	codes := map[string]string{}
+	for _, s := range got.Slices {
+		codes[s.ID] = s.AutoMerge
+	}
+	if codes["s1"] != "cap_reached" || codes["s2"] != "" {
+		t.Fatalf("auto_merge per slice = %v", codes)
+	}
+}

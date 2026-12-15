@@ -465,3 +465,33 @@ test('TestPlanViewTellsWhatAMergeWaitNeeds', async () => {
   assert.doesNotMatch(text(m.ctx.root), /직접 병합/);
   m.ctx.leave();
 });
+
+test('TestPlanViewSaysWhyAutoMergeDidNotMerge', async () => {
+  const cases = {
+    cap_reached: /하루 자동 병합 상한/,
+    review_warn: /경고/,
+    too_large: /너무 커서/,
+    review_incomplete: /리뷰가 끝나지 않/,
+    approval_history: /승인이 필요했던/,
+    not_mergeable: /병합할 수 없는 상태/,
+    some_new_code: /사유 코드 some_new_code/,
+  };
+  for (const [code, want] of Object.entries(cases)) {
+    const { ctx } = await mount({ state: 'running', approved_hash: 'a'.repeat(64), slices: sliceRows([{ state: 'waiting_merge', task_id: 5, pr_iid: 7, auto_merge: code }, 'waiting']) });
+    assert.match(text(ctx.root), want, code);
+    assert.match(text(ctx.root), /직접 병합/, code + ': says what to do');
+    ctx.leave();
+  }
+  // a code that is not a fixed word is never shown; a merged one needs no note; no code keeps the general hint
+  for (const code of ['<img src=x onerror=1>', 'Bad Code']) {
+    const { ctx } = await mount({ state: 'running', approved_hash: 'a'.repeat(64), slices: sliceRows([{ state: 'waiting_merge', task_id: 5, pr_iid: 7, auto_merge: code }]) });
+    assert.doesNotMatch(text(ctx.root), /img|Bad Code|사유 코드/, code);
+    ctx.leave();
+  }
+  const merged = await mount({ state: 'running', approved_hash: 'a'.repeat(64), slices: sliceRows([{ state: 'waiting_merge', task_id: 5, pr_iid: 7, auto_merge: 'merged' }]) });
+  assert.doesNotMatch(text(merged.ctx.root), /직접 병합/, 'merged: the chain moves on by itself');
+  merged.ctx.leave();
+  const none = await mount({ state: 'running', approved_hash: 'a'.repeat(64), slices: sliceRows([{ state: 'waiting_merge', task_id: 5, pr_iid: 7 }]) });
+  assert.match(text(none.ctx.root), /병합을 기다리는 중[^]*직접 병합/);
+  none.ctx.leave();
+});

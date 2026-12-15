@@ -34,8 +34,8 @@ func TestPlansMigrationIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v int
-	if err := s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v); err != nil || v != 12 {
-		t.Fatalf("schema version = %d, %v; want 12", v, err)
+	if err := s.db.QueryRow(`SELECT version FROM schema_version`).Scan(&v); err != nil || v != 13 {
+		t.Fatalf("schema version = %d, %v; want 13", v, err)
 	}
 	// A rollback that only lowers schema_version leaves the tables in place: the migration runs again.
 	if _, err := s.db.Exec(`UPDATE schema_version SET version = 10`); err != nil {
@@ -303,5 +303,27 @@ func TestPausedPlanWithSliceInFlightKeepsTheProjectBusy(t *testing.T) {
 	}
 	if err := s.StartPlan(ctx, "alice", "pb"); err != nil {
 		t.Fatalf("project should be free: %v", err)
+	}
+}
+
+func TestAutoMergeCodeIsRecordedPerTask(t *testing.T) {
+	s, _ := planStore(t)
+	ctx := context.Background()
+	if err := s.SetAutoMerge(ctx, 7, "cap_reached"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAutoMerge(ctx, 8, "review_warn"); err != nil {
+		t.Fatal(err)
+	}
+	// the last answer wins (a task is decided once, but a retry of the step must not fail)
+	if err := s.SetAutoMerge(ctx, 7, "merged"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.AutoMergeCodes(ctx, []int64{7, 8, 9})
+	if err != nil || len(got) != 2 || got[7] != "merged" || got[8] != "review_warn" {
+		t.Fatalf("codes = %v, %v", got, err)
+	}
+	if m, err := s.AutoMergeCodes(ctx, nil); err != nil || len(m) != 0 {
+		t.Fatalf("no ids: %v %v", m, err)
 	}
 }

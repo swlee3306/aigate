@@ -186,6 +186,10 @@ func (p *Provider) maybeAutoMerge(ctx context.Context, t store.Task, iid int64, 
 		}
 		log.Printf("orchd: auto merge %s task %d", code, t.ID)
 		p.recordAutoMerge(ctx, t.ID, code)
+		// kept with the task too (best effort) so the console can say why it was not merged
+		if err := p.st.SetAutoMerge(ctx, t.ID, code); err != nil {
+			log.Printf("orchd: auto merge result of task %d not stored", t.ID)
+		}
 	}()
 	code = p.autoMergeDecide(ctx, t, iid, rs, n)
 	if code != "" {
