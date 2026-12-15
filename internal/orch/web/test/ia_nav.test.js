@@ -63,18 +63,18 @@ test('TestCanonicalHashRewritesAliasesAndKeepsQueries', () => {
   assert.equal(parseRoute('#/projects?newproject=1&provider=gl&group=a').name, 'projects');
 });
 
-test('TestNavSixItemsInOrderAndHighlight', () => {
+test('TestNavSevenItemsInOrderAndHighlight', () => {
   const items = [...html.matchAll(/<a class="nav" href="([^"]+)" data-nav="([^"]+)">[^]*?<span class="lb">([^<]+)<\/span>/g)].map((m) => [m[1], m[2], m[3]]);
   assert.deepEqual(items, [
-    ['#/home', 'home', '홈'], ['#/tasks', 'tasks', '작업'], ['#/projects', 'projects', '프로젝트'],
+    ['#/home', 'home', '홈'], ['#/tasks', 'tasks', '작업'], ['#/plans', 'plans', '계획서'], ['#/projects', 'projects', '프로젝트'],
     ['#/connections', 'connections', '연결'], ['#/approvals', 'approvals', '승인'], ['#/server', 'server', '서버·설정'],
   ]);
   assert.ok(!html.includes('새 작업') && !html.includes('>제공자<') && !html.includes('>토큰<') && !html.includes('서버 상태'));
-  // every route highlights one of the six items
+  // every route highlights one of the seven items
   const lit = new Set(items.map((i) => i[1]));
   const lights = {
     '#/home': 'home', '#/tasks': 'tasks', '#/tasks/38': 'tasks', '#/tasks/new': 'tasks', '#/tasks/new/plan': 'tasks', '#/new': 'tasks',
-    '#/diff/38': 'tasks', '#/projects': 'projects', '#/connections': 'connections', '#/connections/tokens': 'connections',
+    '#/diff/38': 'tasks', '#/plans': 'plans', '#/plans/new': 'plans', '#/tasks/plans': 'plans', '#/projects': 'projects', '#/connections': 'connections', '#/connections/tokens': 'connections',
     '#/connections/providers': 'connections', '#/tokens': 'connections', '#/providers': 'connections', '#/approvals': 'approvals',
     '#/approvals/38': 'approvals', '#/server': 'server', '#/ops': 'server', '#/overview': 'home',
   };

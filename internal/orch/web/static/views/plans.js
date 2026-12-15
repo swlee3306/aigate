@@ -1,5 +1,5 @@
-// plans.js: the plan chain screens, part 1 (docs/71, docs/72): the list of plans (#/tasks/plans) and the form that
-// starts one (#/tasks/plans/new). The document screen is planview.js.
+// plans.js: the plan chain screens, part 1 (docs/71, docs/72): the list of plans (#/plans) and the form that
+// starts one (#/plans/new). The document screen is planview.js.
 //
 // Everything the server returns is hostile text: it is cut, made visible with inline()/sanitize() and put on the
 // page as text nodes, never as markup. A plan id becomes an address only when it has the server's exact shape.
@@ -76,7 +76,7 @@ function buildList(data, reload) {
       el('h1', { id: 'h-plans' }, '계획서'),
       el('p', { class: 'ui-sub' }, '한 줄 요구를 AI가 여러 조각의 계획서로 나눕니다. 사람이 고치고 승인한 뒤에만 다음 단계로 갑니다.'),
     ]),
-    enabled ? el('a', { class: ['btn', 'primary'], href: '#/tasks/plans/new', 'data-focus-key': 'plans-new' }, '새 계획서') : null,
+    enabled ? el('a', { class: ['btn', 'primary'], href: '#/plans/new', 'data-focus-key': 'plans-new' }, '새 계획서') : null,
   ]);
   const body = [head];
   if (!enabled) {
@@ -91,7 +91,7 @@ function buildList(data, reload) {
         const req = inline(p.requirement, 100) || '(요구 없음)';
         const round = Number.isSafeInteger(p.round) && p.round > 0 ? ' · 다듬기 ' + p.round + '/' + PLAN_MAX_ROUNDS : '';
         return el('tr', {}, [
-          el('td', {}, id ? el('a', { href: '#/tasks/plans/' + id }, req) : req),
+          el('td', {}, id ? el('a', { href: '#/plans/' + id }, req) : req),
           el('td', {}, repoLabel(typeof p.project === 'string' ? p.project : '')),
           el('td', {}, creatorText(p)),
           el('td', {}, planStateText(p.state) + round + progress(p)),
@@ -118,14 +118,14 @@ export async function plansNewView(ctx) {
         replaceContent(ctx.root, el('div', { class: ['panel', 'canvas'] }, [
           el('h1', { id: 'h-plans-new' }, '새 계획서'),
           el('p', { class: 'lead', role: 'status' }, '계획서를 만들 수 있는 저장소가 없습니다. 서버의 허용 경로 아래에 git 저장소가 있는지 확인하세요.'),
-          el('a', { class: 'btn', href: '#/tasks/plans' }, '← 계획서'),
+          el('a', { class: 'btn', href: '#/plans' }, '← 계획서'),
         ]));
         return;
       }
       renderForm(ctx, repos);
     } catch (err) {
       if (!alive()) return;
-      const pane = errorPane(err, '#/tasks/plans', '← 계획서');
+      const pane = errorPane(err, '#/plans', '← 계획서');
       pane.appendChild(el('button', { type: 'button', class: 'btn', 'data-focus-key': 'retry', on: { click: load } }, '다시 불러오기'));
       replaceContent(ctx.root, pane);
     }
@@ -221,7 +221,7 @@ function renderForm(ctx, repos) {
       if (!alive()) return;
       const id = out && typeof out.id === 'string' && PLAN_ID_RE.test(out.id) ? out.id : null;
       if (!id) { say('계획서는 만들어졌지만 주소를 알 수 없습니다. 목록에서 확인하세요.', 'error'); return; }
-      navigate('#/tasks/plans/' + id);
+      navigate('#/plans/' + id);
     } catch (err) {
       if (!alive()) return;
       say(msgOf(err), 'error');

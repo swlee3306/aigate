@@ -605,8 +605,8 @@ test('TestHomeCardListsPausedPlansOnly', async () => {
   assert.ok(c, 'a card for the paused plans');
   assert.equal(text(byCls(c, 'ui-home-card-title')[0]), '멈춘 계획서 2건', 'running plans and a malformed id are not counted');
   const hrefs = findAll(c, (e) => e.tagName === 'A').map((a) => a.getAttribute('href'));
-  assert.ok(hrefs.includes('#/tasks/plans/p_0123456789abcde0'), 'the most recently changed paused plan');
-  assert.ok(hrefs.includes('#/tasks/plans'));
+  assert.ok(hrefs.includes('#/plans/p_0123456789abcde0'), 'the most recently changed paused plan');
+  assert.ok(hrefs.includes('#/plans'));
   assert.ok(!text(c).includes('onerror'), 'no plan text is drawn on the card');
   ctx.leave();
 });

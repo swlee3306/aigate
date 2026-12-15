@@ -263,7 +263,7 @@ export function todoCards(src, repairs) {
   if (plans !== null) {
     const paused = plans.filter((p) => p.state === 'paused' && typeof p.id === 'string' && PLAN_ID_RE.test(p.id));
     const first = paused.slice().sort((a, b) => (typeof b.updated_at === 'string' ? b.updated_at : '').localeCompare(typeof a.updated_at === 'string' ? a.updated_at : ''))[0];
-    if (first) add('plans', paused.length, '멈춘 계획서 ' + paused.length + '건', '체인이 멈춰 사람의 선택을 기다리는 계획서입니다', '#/tasks/plans/' + first.id, '계획서 보기', paused.length > 1 ? { href: '#/tasks/plans', go: '계획서 목록 보기' } : null);
+    if (first) add('plans', paused.length, '멈춘 계획서 ' + paused.length + '건', '체인이 멈춰 사람의 선택을 기다리는 계획서입니다', '#/plans/' + first.id, '계획서 보기', paused.length > 1 ? { href: '#/plans', go: '계획서 목록 보기' } : null);
   }
   // the cards keep a fixed order whatever answered first
   const order = ['approvals', 'autostop', 'plans', 'repair', 'expiry', 'orphans', 'running'];

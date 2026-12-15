@@ -1,4 +1,4 @@
-// planview.js: the plan document screen (#/tasks/plans/<id>), docs/71 and docs/72.
+// planview.js: the plan document screen (#/plans/<id>), docs/71 and docs/72.
 //
 // States: drafting (the AI is working: read-only, the screen refreshes itself), reviewing (the person edits, answers,
 // asks for another round, approves), approved (frozen: read-only until 승인 해제), draft_failed and cancelled
@@ -47,7 +47,7 @@ export async function planDocView(ctx) {
   const id = ctx.params && ctx.params[0];
   ctx.setCrumb('계획서');
   if (typeof id !== 'string' || !PLAN_ID_RE.test(id)) {
-    ctx.root.append(errorPane({ status: 404 }, '#/tasks/plans', '← 계획서'));
+    ctx.root.append(errorPane({ status: 404 }, '#/plans', '← 계획서'));
     return;
   }
   ctx.root.append(el('p', { class: 'lead' }, '불러오는 중…'));
@@ -463,7 +463,7 @@ export async function planDocView(ctx) {
       el('h1', { id: 'h-plan-doc' }, inline(v.requirement, 100) || '계획서'),
       el('p', { class: 'ui-sub', role: 'status' }, planStateText(state) + ' · 다듬기 ' + round + '/' + max + ' · ' + inline(v.project, 120) + ' (' + inline(v.branch, 60) + ')'),
       el('p', { class: 'ui-sub' }, '만든 사람 ' + whoText(v.owner) + ' · ' + roleText),
-    ]), el('div', { class: 'ui-actions' }, [el('a', { class: 'btn', href: '#/tasks/plans' }, '← 계획서 목록')])]));
+    ]), el('div', { class: 'ui-actions' }, [el('a', { class: 'btn', href: '#/plans' }, '← 계획서 목록')])]));
     h.msg = el('p', { class: 'lead', role: 'status', hidden: true });
     body.push(h.msg);
 
@@ -571,7 +571,7 @@ export async function planDocView(ctx) {
     paint();
   } catch (err) {
     if (!alive()) return;
-    const pane = errorPane(err, '#/tasks/plans', '← 계획서');
+    const pane = errorPane(err, '#/plans', '← 계획서');
     replaceContent(ctx.root, pane);
   }
 }

@@ -4,7 +4,7 @@
 // Routes (docs/58 phases 3-4): #/home  #/tasks  #/tasks/ID  #/tasks/new  #/tasks/new/plan  #/projects  #/projects/add
 // #/projects/ID  #/connections/tokens #/connections/tokens/NAME #/connections/providers  #/server  #/approvals  #/approvals/ID  #/diff/ID.
 // Old addresses (ALIASES below, and the old projects queries translated by translateProjectsQuery) still parse.
-// View names: home, tasks, task, new, plan, plans, plans-new, plan-doc (#/tasks/plans[/new|/<id>], docs/72), projects, project, projects-add, providers, tokens, ops, approvals, approval, diff, login (and notfound).
+// View names: home, tasks, task, new, plan, plans, plans-new, plan-doc (#/plans[/new|/<id>], docs/72, 78; the old #/tasks/plans still opens), projects, project, projects-add, providers, tokens, ops, approvals, approval, diff, login (and notfound).
 // tokens and providers are the two tabs of the 연결 screen; ops is the 서버·설정 screen.
 
 import { ID_RE } from './render.js';
@@ -59,15 +59,12 @@ export function parseRoute(hash) {
     case 'approvals':
       if (rest.length === 0) return { name: 'approvals', params: [] };
       return rest.length === 1 && ID_RE.test(rest[0]) ? { name: 'approval', params: [rest[0]] } : bad;
+    case 'plans':
+      return planRoute(rest) || bad;
     case 'tasks':
       if (rest.length === 0) return { name: 'tasks', params: [] };
-      // docs/72: the plan chain screens: the list, the new-plan form, one plan document (p_ + 16 hex)
-      if (rest[0] === 'plans') {
-        if (rest.length === 1) return { name: 'plans', params: [] };
-        if (rest.length !== 2) return bad;
-        if (rest[1] === 'new') return { name: 'plans-new', params: [] };
-        return PLAN_ID_RE.test(rest[1]) ? { name: 'plan-doc', params: [rest[1]] } : bad;
-      }
+      // the plan screens used to live under #/tasks/plans; the old address keeps working
+      if (rest[0] === 'plans') return planRoute(rest.slice(1)) || bad;
       if (rest[0] === 'new') {
         if (rest.length === 1) return { name: 'new', params: [] };
         return rest.length === 2 && rest[1] === 'plan' ? { name: 'plan', params: [] } : bad;
@@ -92,6 +89,14 @@ export function parseRoute(hash) {
     default:
       return bad;
   }
+}
+
+// planRoute: the plan screens (docs/72, docs/78): #/plans, #/plans/new, #/plans/<id> (p_ + 16 hex); null when it is none of them.
+function planRoute(rest) {
+  if (rest.length === 0) return { name: 'plans', params: [] };
+  if (rest.length !== 1) return null;
+  if (rest[0] === 'new') return { name: 'plans-new', params: [] };
+  return PLAN_ID_RE.test(rest[0]) ? { name: 'plan-doc', params: [rest[0]] } : null;
 }
 
 // ALIASES: the old first segment of an address -> the segments that replace it. Pinned by test/router.test.js.
@@ -159,7 +164,7 @@ export function translateProjectsQuery(query) {
 // navItem is the main-menu entry a view name highlights.
 export function navItem(name) {
   return {
-    task: 'tasks', diff: 'tasks', new: 'tasks', plan: 'tasks', plans: 'tasks', 'plans-new': 'tasks', 'plan-doc': 'tasks', approval: 'approvals', project: 'projects', 'projects-add': 'projects',
+    task: 'tasks', diff: 'tasks', new: 'tasks', plan: 'tasks', plans: 'plans', 'plans-new': 'plans', 'plan-doc': 'plans', approval: 'approvals', project: 'projects', 'projects-add': 'projects',
     tokens: 'connections', providers: 'connections', ops: 'server',
   }[name] || name;
 }

@@ -17,16 +17,16 @@ const setField = (root, id, v) => { const n = byId(root, id); assert.ok(n, 'no e
 const click = (node) => { assert.ok(node, 'click: no node'); for (const fn of node.listeners.click || []) fn({ target: node, preventDefault() {} }); };
 const BAD_TAGS = ['IMG', 'SCRIPT', 'SVG', 'IFRAME', 'STYLE'];
 
-test('the three plan screens have routes under tasks and light the tasks menu item', () => {
-  assert.deepEqual(parseRoute('#/tasks/plans'), { name: 'plans', params: [] });
-  assert.deepEqual(parseRoute('#/tasks/plans/'), { name: 'plans', params: [] });
-  assert.deepEqual(parseRoute('#/tasks/plans/new'), { name: 'plans-new', params: [] });
-  assert.deepEqual(parseRoute('#/tasks/plans/' + PID), { name: 'plan-doc', params: [PID] });
-  for (const bad of ['#/tasks/plans/x', '#/tasks/plans/p_123', '#/tasks/plans/' + PID + '/x', '#/tasks/plans/new/x', '#/tasks/plans/P_0123456789abcdef', '#/plans']) {
+test('the three plan screens have routes under plans and light the plans menu item', () => {
+  assert.deepEqual(parseRoute('#/plans'), { name: 'plans', params: [] });
+  assert.deepEqual(parseRoute('#/plans/'), { name: 'plans', params: [] });
+  assert.deepEqual(parseRoute('#/plans/new'), { name: 'plans-new', params: [] });
+  assert.deepEqual(parseRoute('#/plans/' + PID), { name: 'plan-doc', params: [PID] });
+  for (const bad of ['#/plans/x', '#/plans/p_123', '#/plans/' + PID + '/x', '#/plans/new/x', '#/plans/P_0123456789abcdef', '#/tasks/plans/x']) {
     assert.equal(parseRoute(bad).name, 'notfound', bad);
   }
   assert.deepEqual(parseRoute('#/tasks/38'), { name: 'task', params: ['38'] });
-  for (const n of ['plans', 'plans-new', 'plan-doc']) assert.equal(navItem(n), 'tasks');
+  for (const n of ['plans', 'plans-new', 'plan-doc']) assert.equal(navItem(n), 'plans');
   assert.equal(getView('plans'), P.plansView);
   assert.equal(getView('plans-new'), P.plansNewView);
   assert.ok(getView('plan-doc'));
@@ -45,13 +45,13 @@ test('TestPlansListShowsStateAndProgress', async () => {
   });
   await P.plansView(ctx);
   await ctx.settle();
-  const links = findAll(ctx.root, (e) => e.tagName === 'A' && (e.getAttribute('href') || '').startsWith('#/tasks/plans/p_'));
-  assert.deepEqual(links.map((a) => a.getAttribute('href')), ['#/tasks/plans/' + PID, '#/tasks/plans/p_fedcba9876543210'], 'a plan with a malformed id gets no link');
+  const links = findAll(ctx.root, (e) => e.tagName === 'A' && (e.getAttribute('href') || '').startsWith('#/plans/p_'));
+  assert.deepEqual(links.map((a) => a.getAttribute('href')), ['#/plans/' + PID, '#/plans/p_fedcba9876543210'], 'a plan with a malformed id gets no link');
   const t = text(ctx.root);
   assert.match(t, /검토 중/);
   assert.match(t, /다듬기 2\/6/);
   assert.match(t, /승인됨/);
-  assert.ok(findAll(ctx.root, (e) => e.tagName === 'A' && e.getAttribute('href') === '#/tasks/plans/new').length === 1, 'a link to a new plan');
+  assert.ok(findAll(ctx.root, (e) => e.tagName === 'A' && e.getAttribute('href') === '#/plans/new').length === 1, 'a link to a new plan');
 });
 
 test('TestPlansDisabledShowsOffNote', async () => {
@@ -59,7 +59,7 @@ test('TestPlansDisabledShowsOffNote', async () => {
   await P.plansView(ctx);
   await ctx.settle();
   assert.match(text(ctx.root), /꺼져 있습니다/);
-  assert.equal(findAll(ctx.root, (e) => e.tagName === 'A' && e.getAttribute('href') === '#/tasks/plans/new').length, 0, 'no way to start while off');
+  assert.equal(findAll(ctx.root, (e) => e.tagName === 'A' && e.getAttribute('href') === '#/plans/new').length, 0, 'no way to start while off');
 });
 
 test('TestPlansListHostileTextStaysText', async () => {
@@ -113,7 +113,7 @@ test('TestPlansNewSendsSelectionID', async () => {
   const create = ctx.posts.find((p) => p.path === '/api/v1/plans');
   assert.deepEqual(create.body, { project: '/srv/repos/calc', text: '헬스체크 추가', selection_id: 'sel-1' });
   assert.equal(create.opts.noRetry429, true, 'a call that costs money is not retried');
-  assert.deepEqual(ctx.nav, ['#/tasks/plans/' + PID]);
+  assert.deepEqual(ctx.nav, ['#/plans/' + PID]);
 });
 
 test('TestPlansNewTextChangeAfterPreviewForcesANewPreview', async () => {
@@ -149,12 +149,10 @@ test('TestPlansNewNotAllowedRepoAndErrors', async () => {
   assert.deepEqual(ctx2.nav, [], 'a failed create stays on the form');
 });
 
-test('TestTaskListLinksToPlans', async () => {
+test('TestTaskListNoLongerCarriesThePlansLink', async () => {
   const { renderTasks } = await import('../static/views/tasks.js');
   const root = renderTasks([], { projects: [] });
-  const a = findAll(root, (e) => e.tagName === 'A' && e.getAttribute('href') === '#/tasks/plans');
-  assert.equal(a.length, 1);
-  assert.equal(text(a[0]), '계획서');
+  assert.equal(findAll(root, (e) => e.tagName === 'A' && /#\/(tasks\/)?plans/.test(e.getAttribute('href') || '')).length, 0, 'plans is a menu item now');
 });
 
 test('TestPlansListShowsProgress', async () => {
@@ -202,4 +200,13 @@ test('TestPlansListShowsTheCreatorAndSharedRole', async () => {
   assert.match(rows[1], /공유받음 \(조회만\)/);
   assert.match(rows[2], /공유받음 \(수정 가능\)/);
   for (const e of allElements(ctx.root)) assert.ok(!BAD_TAGS.includes(e.tagName), e.tagName);
+});
+
+test('TestPlansAreATopLevelMenuAndOldAddressesStillOpen', () => {
+  for (const [old, name, params] of [['#/tasks/plans', 'plans', []], ['#/tasks/plans/new', 'plans-new', []], ['#/tasks/plans/' + PID, 'plan-doc', [PID]]]) {
+    assert.deepEqual(parseRoute(old), { name, params }, old);
+    assert.deepEqual(parseRoute(old.replace('#/tasks/plans', '#/plans')), { name, params }, 'new address of ' + old);
+  }
+  for (const n of ['plans', 'plans-new', 'plan-doc']) assert.equal(navItem(n), 'plans', n);
+  assert.equal(navItem('task'), 'tasks');
 });
